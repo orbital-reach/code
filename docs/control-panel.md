@@ -2,7 +2,10 @@
 
 > **STATUS: MIXED.** **Section 11 (2026-11-18, D-072) is the user's newest
 > layout and overtakes sections 1 and 3 where they differ**: built and
-> tested on the demo laptop, nothing on the panel. Section 9 is EMPIRICAL: the panel as a teammate built
+> tested on the demo laptop, nothing on the panel. **Section 12 (2026-11-21)
+> is EMPIRICAL: the panel as rewired, measured from the demo laptop. Its
+> map overtakes section 9's, and `panel.yaml` does not match it yet.**
+> Section 9 is EMPIRICAL: the panel as a teammate built
 > it, a Raspberry Pi 1 on the cable network, every input on it measured
 > once on 2026-10-23, and how the station reads it (D-047), run in the GUI
 > on the screen arm the same day. Section 10 is FORWARD-LOOKING INTENT: a
@@ -425,6 +428,9 @@ their scripts:
   in 10 s was 47 ms.
 
 ### Which control lands where
+
+**Overtaken 2026-11-21: the panel was rewired, and section 12 has its
+map.** What follows is the panel of October.
 
 Measured 2026-10-23 with `scripts/panel_input_check.py`, the user working
 each control in turn. "Chip pin" is the 74HC165's own letter, so it is
@@ -1535,3 +1541,176 @@ Nothing ran on the OptiPlex, the panel's Pi, the arm or any light.
   once the station had closed; switch 1 off, `systemctl poweroff`. Its
   first run found the station it had started left a zombie, holding the
   power-off back for ever: fixed, and tested both ways.
+
+## 12. The rewired panel (EMPIRICAL, 2026-11-21)
+
+Since section 9 the teammate rewired the panel and added its output side
+(lights and displays), and drew it in *Capstone Control Board (1) 1.pdf*
+(on the demo laptop, `~/Downloads`, outside the repo). On 2026-11-21 the
+user brought it up from the demo laptop on a direct cable, at the panel and
+the soldering iron, while a session read it: `panel_input_check.py` (a
+scratch copy reading the ADC on bus 3, below) and short read-only probes
+over SSH. Nothing was installed on the Pi, and nothing drove the arm or a
+light. Times are the laptop's clock; the Pi's is wrong (section 9).
+
+**The station's own map, `panel.yaml`'s `wiring:`, is still October's.**
+Until it is changed to the table below (and `test_panel.py`'s `MEASURED_*`
+tables with it, section 9), most controls would do something else in the
+GUI.
+
+### How it is powered (the diagram, and what was measured)
+
+- **The Pi, from its own micro-USB socket.** The diagram wires nothing to
+  header pins 2 and 4 (5 V); the Pi's pin 1 (3.3 V) feeds the panel.
+- **3.3 V for all the logic is the Pi's pin 1**, carried to the output
+  board by a two-wire link (3.3 V and GND), as section 10 planned. A slider
+  at its top read 3.30 V through the ADC.
+- **12 V** comes in on the power cable to the output board, through a glass
+  fuse, for the lights.
+- **5 V** for the MAX7219s and the 74HCT125 enters at a terminal the
+  diagram marks "+5.5V"; it does not say from where. Not measured. 5.5 V is
+  the top of the MAX7219's range (section 10).
+- **One display showed gibberish and two stayed dark.** Nothing has sent
+  them anything: no program drives GPIO 8, 10 or 11, and `config.txt`
+  does not switch SPI on. Why one lit is not known.
+
+### The Pi's pins, as found
+
+- **The ADC is on GPIO 20 and 21, as I2C bus 3**, from this line the
+  teammate added to `/boot/config.txt`:
+
+  ```
+  dtoverlay=i2c-gpio,bus=3,i2c_gpio_sda=21,i2c_gpio_scl=20
+  ```
+
+  SDA is on 21 and SCL on 20: the reverse of the diagram's labels and of
+  section 11's step 1. It works as configured (the ADS1115 answered at
+  0x48 on bus 3 with its power-on settings, `0x8385` as `read_word_data`
+  returns them), so the labels or the wires were swapped. Not traced.
+- **`dtparam=i2c_arm=on` is still set, and the sleep/wake switch is on pin
+  3 (GPIO 2, SDA1)** in the diagram. GPIO 2 read 0 both times it was read. With SDA held
+  low, bus 1 answers every address with zeros: `read_word_data(0x48, 1)`
+  on bus 1 returned 0, and the checker read all three sliders at exactly
+  0.000 V. A halted Pi wakes only from pin 5, GPIO 3 (section 10), so as
+  drawn this switch cannot wake it.
+- **The station would read the sliders on the wrong bus.** It starts
+  `panel_sender.py` with `--port` alone (`starter.py`, the `remote_args`
+  default) and `--i2c-bus` defaults to 1, and `panel.toml` has no setting
+  for it. Read from the code; the station was not run against this Pi.
+  `panel_input_check.py` has bus 1 written in (`smbus.SMBus(1)`).
+
+### The map, by function
+
+Each control was found by the order of a press test, and confirmed in two
+or more of the day's sweeps, except where the last column says otherwise.
+Chip pins are the 74HC165's letters (A is pin 11, E is pin 3).
+
+| Control | `panel.yaml` name | Input | |
+|---|---|---|---|
+| Help / Freeze | `big` | IR3.B | |
+| Forward | `forward` | IR2.G | missed in all four full sweeps; clean after its wiring was worked on |
+| Backward | `backward` | IR2.E | |
+| Open gripper | `a4` | IR2.F | |
+| Close gripper | `a2` | IR2.H | |
+| Swing left | `a3` | IR4.F | moved there from IR4.E (below) |
+| Swing right | `a1` | IR4.H | |
+| Go home | `square_3` | IR5.H | |
+| Go to rest | `square_2` | IR3.D | |
+| Switch joint | `square_1` | IR3.C | |
+| SCREENS | `switch_2` | IR4.A | |
+| CAMERA FEED | `switch_3` | IR4.B | |
+| LIGHTS | `switch_4` | IR4.D | |
+| REAL ARM | `switch_5` | IR3.A | chattered until its wiring was worked on |
+| PANEL | `switch_6` | IR4.C | |
+| Head knob, left / right | `head` | IR5.E / IR5.F | once, after rewiring; the middle reads neither |
+| Mode knob, left / right | `mode` | IR4.G / IR5.G | once, after rewiring; the middle reads neither |
+| Gripper-spin knob | `knob` | IR3.E and IR3.F | turning clockwise, IR3.E changes first (once); at rest both high or both low |
+| Move stick, up / right / down / left | `j3` | IR1.D / A / C / B | |
+| Aim stick, up / right / down / left | `j2` | IR1.F / G / E / H | |
+| Tilt and turn, up / right / down / left | `j1` | IR2.D / A / C / B | four runs agree; a fifth had right and left swapped, very likely the order pushed |
+| Sliders: Volume / Arm speed / Flashlight | | A1 / A0 / A2 | each read 0.00 V to about 3.3 V |
+
+Free: IR3.G, IR3.H and IR5.A-D. **Leave IR4.E unused** (the lessons).
+`pots:` today gives the speed bands channel 1, which is now Volume.
+
+### Not fixed at the end of the day
+
+1. **The load line is marginal.** Clean at 19:33; from 19:51, after the
+   3-way knobs were rewired, most reads missed the load: of 500 reads with
+   the readers' instant pulse, 424 read every input high, 7 patterns in
+   all. Held low for 0.1 ms, 1 ms or 10 ms, 200 reads of 200 agreed; held
+   not at all, 105. A high-resistance joint on the load line would do it
+   (inferred). Both readers pulse load with no hold
+   (`panel_input_check.py` and `panel_sender.py`, `read_serial`), so the
+   station would see chatter. The knobs were mapped with a scratch copy
+   holding it 0.2 ms: no change in 9 s at rest.
+2. **The sleep/wake switch is on pin 3**, not pin 5 (above).
+3. **IR1's SER (pin 10) reads high**, where the diagram ties it to ground:
+   every 48-bit read once the chain worked ended in eight 1s. Harmless to
+   the 40 inputs, but a sixth chip there would read wrong (section 10).
+4. **Groups of inputs on several chips flickered together** while the panel
+   was handled, at times through the afternoon. Not traced; IR4.E and the
+   load wire (the lessons) very likely account for some of it.
+
+### Lessons (2026-11-21)
+
+Each starts with what the Pi saw, for a later search by symptom.
+
+- **Every input high, presses invisible, a 48-bit read all 1s, and the data
+  pin high even under the Pi's pull-down: clock inhibit was not at
+  ground.** The user measured 0.38 V between pins 15 and 16 on every 165,
+  so pin 15 sat near 3.3 V: a loose ground wire from the Pi to the pin-15
+  bus. With clocking inhibited each 165's output shows its own input H, so
+  the Pi reads IR5's H forty times, and whatever control is on it drops
+  all 40 together (very likely the 1.15 s all-LOW at 12:57:52).
+- **Every bit 0, and the data pin following whichever pull the Pi sets:
+  the data wire (IR5 pin 9 to Pi pin 18) was open.** A chip's output
+  overrides the Pi's weak pull; a pin that follows the pull is connected
+  to nothing.
+- **One chip's eight inputs moving as one: that chip was not loading.**
+  IR1, all LOW from 15:32:14 (most back at 15:45:25), and again at
+  15:57:50, 16:17:01 and 17:02:04, each during stick pushes or wire work
+  near it. Its pin 1 (load) was loose.
+- **The load line reading high under the Pi's pull-down: pin 1 shorted to
+  pin 16 (3.3 V)**, opposite each other across the chip, after the pin 1
+  repair. Every load pulse then pulled GPIO 23 against 3.3 V; driven low
+  and high afterwards, its pad read 0 of 200 and 200 of 200, so it
+  survived.
+- **After clearing that, nothing registered while GPIO 23 drove its pad
+  normally: the load wire was open past the pad.** Help registered at
+  18:22:39, once the pin 1 to GPIO 23 connection was redone.
+- **One input chattering whenever the panel is handled, and the inputs read
+  after it disturbed less the further along: a flaky input.** In a tap
+  test IR4.E changed 1,638 times, the inputs after it 282 down to 162, and
+  those before it 0 to 50. Swing left, moved to IR4.F, was clean at once.
+  Why its chatter spread along the chain was not measured.
+- **Inputs held LOW at rest that nobody is pressing: the panel was upside
+  down on the bench**, its own controls against it, from about 15:44 to
+  15:53. Rest it on its back or its frame before reading it.
+- **A continuity beep is not a connection that holds.** Forward and REAL
+  ARM each passed the meter, and still read nothing or chattered until
+  their wiring was worked on again.
+- **The Pi did not come back from power disturbed with the board on it.**
+  The power-on at 15:00:31, during the soldering, never answered in 9
+  minutes and left nothing in the Pi's persistent journal; plugging the
+  ribbon onto the running Pi at about 15:14 lost it again; plugged in
+  first and then powered, at 15:24:46, it answered by 15:25:36. The board
+  read 0.7 kOhm from 3.3 V to GND, so not a short. Why was not measured.
+  **Connect the ribbon, then power the Pi; unplug the Pi before plugging
+  the ribbon or soldering.** Repeated pulls also left the boot partition
+  marked dirty (`Automatically removing dirty bit` at the next boot).
+- **A "done" can come before the steps could have been done.** Twice a
+  "done" came about 25 s after a list that needed 45 s (17:23, 18:23), so
+  whether those steps fell in the window watched is not known.
+  Mark the checker's time when asking, start with one control ("hold Help
+  for 3 s") to prove the chain reads, and compare a silent window with the
+  steps first. Name probe points as chip and pin ("IR2 pin 5"), never by
+  the line's job alone.
+- **The probes that found these**, all read-only and on the chain's own
+  three pins: 48 bits instead of 40 (with SER grounded the extra 8 read 0
+  only if the chain shifts, so on this panel it said less); the data pin
+  under the Pi's pull-down and pull-up (driven or open); the load and clock
+  lines under both pulls (a short to 3.3 V, or to each other); load held
+  0, 0.1, 1 and 10 ms; and, in the checker's log, counting inputs that
+  change within 20 ms of each other, which tells a board-wide glitch from a
+  press. The scripts were scratch files, not in the repo.

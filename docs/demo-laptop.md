@@ -138,6 +138,16 @@ PANEL ON (with switch 5, the bottom one, on).
    keeps the internet. `.221`, not the
    OptiPlex's `.220`, so it cannot clash if this laptop is ever on the
    trailer's router. Undo: `nmcli connection delete panel-direct`.
+   **A different USB adapter gets no address** (2026-11-21): `panel-direct`
+   is tied to its adapter by name (`enx00e05c0a2709`). Another adapter
+   (`enx00e04c6871d6`) fell to `Wired connection 1`, which asked the cable
+   for DHCP for its 45 s, gave up, and left the port with no address at
+   all, IPv6 link-local included. A copy for the second adapter:
+   `nmcli connection clone panel-direct panel-direct-2`, then
+   `nmcli connection modify panel-direct-2 connection.interface-name <its name>`
+   and `nmcli connection up panel-direct-2`. It came back by itself after
+   every Pi power cycle that evening. Undo: `nmcli connection delete
+   panel-direct-2`.
 3. **Where the panel is:** `~/.config/arm_station/panel.toml`:
    ```toml
    host = "192.168.0.73"
