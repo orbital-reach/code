@@ -30,8 +30,8 @@
 > Section 20 (2026-11-21, D-078): the LIDAR side's corner and overhead
 > views off (kept in code), a choice to remember only the last 10, 50 or
 > 200 sweeps, and an empty cloud sent as the lidar's nodes stop. Tested in
-> unit tests, offscreen and with the node run as a process; **not yet seen
-> from the icon.**
+> unit tests, offscreen, with the node run as a process, and in a scratch
+> RViz; **not yet seen from the icon.**
 
 A Slamtec RPLIDAR C1: a 2D lidar that spins one laser and measures distance
 around a single flat circle, ten times a second. It is here to try an idea
@@ -1560,8 +1560,8 @@ The user: "when switching to another end effector after using the lidar,
 the most recent lidar scan stays onteh 3d sim view and cant be cleared
 because the end effector has been switched already..."
 
-**Cause.** Read from the code and shown by the test below; not seen on
-the station. RViz shows the last `/lidar/cloud` and `/lidar/live` it was
+**Cause.** Read from the code, and shown by the test and the scratch RViz
+below; not seen on the station. RViz shows the last `/lidar/cloud` and `/lidar/live` it was
 sent for as long as it runs (`station_arm.rviz`, Decay Time 0), and only
 `cloud_builder` sends them. A TOOL change stops the old stack with
 SIGTERM to its process group (`run_robot.sh`'s `cleanup`, about 5 s
@@ -1590,6 +1590,23 @@ run first (2 passed). Both cases fail, `assert [] == [0]`, and each
 failure's output names the copy's `cloud_builder.py` as the one loaded:
 the old node exits 0 without sending anything, which is the user's
 report.
+
+**Seen in RViz, 2026-11-22.** A scratch `rviz2` on `station_arm.rviz`,
+the station's own config, ran on private domain 212, localhost only,
+started under `env -i`. A stand-in node put `lidar_link` 0.18 m above
+`base_link` and sent a ring scan for 12 s, and `cloud_builder` ran from
+`src/` with `recording:=true`. RViz's own window (`("rviz2" "rviz2")`,
+1200x846, 32 bits per pixel) was captured with `xwd`, and the pixels
+whose channels spread more than 120 apart were counted. While scanning
+there were 16,142: the green live slice, drawn over the cloud's same
+points, and the red beams.
+Three seconds after SIGTERM there were 434, and the 3D view was black;
+by eye, the rest are the toolbar's icons. The same rig with the
+`cloud_builder` from before the fix (`78ecfa3~1`) gave 16,142 while
+scanning and 18,690 after SIGTERM: the ring still drawn and the beams
+gone, which is the user's report. CLEAR SCAN rests on the same RViz
+behaviour, an empty cloud replacing the one drawn, which until then only
+the node's own log had shown ("cleared 1278 points", s10).
 
 **Not covered:** a builder that is SIGKILLed, or dies, still leaves its
 last cloud. So would a stack the station stops some other way than
