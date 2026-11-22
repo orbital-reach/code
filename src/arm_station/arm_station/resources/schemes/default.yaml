@@ -80,8 +80,10 @@ modes:
     # the gripper axis while pressed: held, the jaws move; the magnet and
     # the lidar take a press as one click (arm_teleop's axis_push), and
     # CLOSE pressed twice quickly reverses the magnet for 2 s. The words,
-    # and the state that lights CLOSE, follow the tool on the arm. Written
-    # once here and repeated below by name (&open_button, &close_button).
+    # and the state that lights each, follow the tool on the arm: with a
+    # gripper, OPEN or CLOSE while gripper_teleop moves the jaws that way
+    # (control_panel's GRIPPER_LIT, 2026-11-21). Written once here and
+    # repeated below by name (&open_button, &close_button).
     - &open_button
       kind: hold
       semantic: gripper
@@ -90,6 +92,9 @@ modes:
       tool_labels:
         magnet: Magnet off
         lidar: Pause scan
+      tool_lit_by:
+        flexible_gripper: gripper_opening
+        adaptive_gripper: gripper_opening
     - &close_button
       kind: hold
       semantic: gripper
@@ -99,6 +104,8 @@ modes:
         magnet: Magnet on
         lidar: Record scan
       tool_lit_by:
+        flexible_gripper: gripper_closing
+        adaptive_gripper: gripper_closing
         magnet: magnet_on
         lidar: lidar_recording
     - kind: button

@@ -19,11 +19,11 @@ from arm_station.ui.log_strip import (CURRENT, HINT_TEXT, IDLE_TEXT, LogStrip,
 from arm_station.ui.theme import load_stylesheet
 
 CATALOG = {
-    'CONTROLLERS_READY': {'title': 'ALL SYSTEMS GO', 'detail': 'Ready to fly.', 'manual_page': 1},
+    'CONTROLLERS_READY': {'title': 'ALL SYSTEMS GO', 'detail': 'Ready to fly.', 'manual': 'What the MISSION LOG says'},
     'ARM_NOT_RESPONDING': {'title': 'THE ARM IS NOT RESPONDING',
-                           'detail': 'Ask a grown-up to restart.', 'manual_page': 3},
-    'ARM_READY': {'title': 'ARM ONLINE', 'detail': 'All good.', 'manual_page': 1},
-    'CONTROLS_READY': {'title': 'CONTROLS CONNECTED', 'detail': 'All good.', 'manual_page': 1},
+                           'detail': 'Ask a grown-up to restart.', 'manual': 'Restart the station'},
+    'ARM_READY': {'title': 'ARM ONLINE', 'detail': 'All good.', 'manual': 'What the MISSION LOG says'},
+    'CONTROLS_READY': {'title': 'CONTROLS CONNECTED', 'detail': 'All good.', 'manual': 'What the MISSION LOG says'},
 }
 
 HEALTHY = [
@@ -190,11 +190,12 @@ def test_clicking_the_line_at_the_top_explains_it(strip):
     assert 'Ask a grown-up to restart.' in strip.help_label.text()
 
 
-def test_help_cites_the_manual_page(strip):
-    # The printed manual and the screen have to agree. contracts section 3.
+def test_help_names_the_manual_page(strip):
+    # The manual and the screen have to agree. contracts section 3. The
+    # manual is a website, so its pages have titles, not numbers.
     strip.apply_findings(ARM_DEAD)
     click(strip.message_label)
-    assert 'Manual page 3' in strip.help_label.text()
+    assert '(Manual: Restart the station)' in strip.help_label.text()
 
 
 def test_help_on_the_top_line_follows_the_state_while_it_is_open(strip):
@@ -226,7 +227,7 @@ def test_clicking_a_history_line_explains_that_line_not_the_top_one(shown):
     click_row(shown, row)
     assert shown.help_visible
     assert shown.explained is shown.entry_at(row)
-    assert shown.help_label.text() == 'ARM ONLINE: All good.  (Manual page 1)'
+    assert shown.help_label.text() == 'ARM ONLINE: All good.  (Manual: What the MISSION LOG says)'
     assert 'Ask a grown-up' not in shown.help_label.text()
 
 
@@ -297,7 +298,7 @@ def test_clicking_the_top_line_after_a_history_line_explains_the_top_one(shown):
     click(shown.message_label)
     assert shown.explained is CURRENT
     assert shown.history.selectedItems() == []
-    assert shown.help_label.text() == 'Ask a grown-up to restart.  (Manual page 3)'
+    assert shown.help_label.text() == 'Ask a grown-up to restart.  (Manual: Restart the station)'
 
 
 def test_the_messages_show_they_can_be_clicked(strip):

@@ -122,7 +122,7 @@ the twin's views (`docs/assisted-mode.md` s8).
 | `/station/arm/screen_request` | `std_msgs/Bool` (true = fly the arm on the screen, false = the real arm) | reliable, depth 1, **volatile** | the GUI (D-028) |
 | `/station/arm/force_off` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (FORCE SHUT DOWN, D-051) |
 | `/station/arm/power` | `std_msgs/String` | transient-local, depth 1 | `arm_power` |
-| `/station/lidar/clear` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (CLEAR SCAN, in the ARM VIEW and, since D-054, on the cameras window's LIDAR side); `arm_lidar`'s `cloud_builder` answers by emptying `/lidar/cloud` |
+| `/station/lidar/clear` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (CLEAR SCAN, in the ARM VIEW and, since D-054, on the cameras window's LIDAR side while a tile there draws the cloud, none since D-078); `arm_lidar`'s `cloud_builder` answers by emptying `/lidar/cloud` |
 | `/station/lidar/keep_sweeps` | `std_msgs/Int32` (how many sweeps the lidar's cloud remembers, 0 = every one) | **transient-local**, depth 1 | the GUI (SCAN OPTIONS, D-078); `arm_lidar`'s `cloud_builder` keeps only what its last n kept sweeps saw |
 | ~~`/station/lidar/step_mode`~~ | ~~`std_msgs/Bool`~~ | | **Retired 2026-10-31 (D-054).** Was the Step & scan box (D-031). Every scanning mode now keeps still scans only, so the GUI no longer publishes it and `cloud_builder` no longer listens |
 | `/station/arm/tool_request` | `std_msgs/String` (`flexible_gripper`, `lidar` or `none`) | reliable, depth 1, **volatile** | the GUI's TOOL dropdown (D-031); `arm_power` answers |
@@ -378,7 +378,9 @@ draws the same parts, so TurboWarp shows what the SIMULATION views show.
 
 The code in `message` is the seam. Kid-facing text is **never** transmitted — it is
 looked up locally from `resources/student_logs.yaml`, so wording can change without
-touching a node, and the printed mission manual stays in sync via `manual_page`.
+touching a node, and the teachers' manual stays in sync via `manual`: the title of
+the manual page that covers it (a page number until 2026-11-22, when the manual
+turned out to be a website with no page numbers).
 
 **`/objects`, `arm_interfaces/SceneObjects` (D-053).** Every object the arm
 may pick up or put something on, in base_link, the whole list in each
@@ -416,6 +418,7 @@ Held up by `arm_teleop/test/test_set_topics.py`.
 | `/arm_teleop/park_result` | `std_msgs/String` | **published by** `cartesian_teleop`, volatile: what a `set_park` came to, one word from `PARK_RESULTS` (`SET`, `NO_STORE`, `MOVING`, `NO_POSITION`, `NO_HOME`, `OUTSIDE_LIMITS`, `PATH_TOO_LOW`, `NOT_SAVED`). `arm_power` re-reads its park pose on `SET` |
 | `/arm_teleop/set_home` | `std_msgs/Empty` | SET HOME (D-044): a **request**, volatile, never latched, as `set_park` is. Make where the arm is now HOME's pose for what is fitted; answered on `/arm_teleop/home_result` |
 | `/arm_teleop/home_result` | `std_msgs/String` | **published by** `cartesian_teleop`, volatile: what a `set_home` came to, one word from `HOME_RESULTS` (`SET`, `NO_STORE`, `MOVING`, `NO_POSITION`, `OUTSIDE_LIMITS`, `OUTSIDE_WALLS`, `PATH_TOO_LOW`, `NOT_SAVED`). Nothing else listens: `arm_power` never uses HOME |
+| `/arm_teleop/gripper_state` | `std_msgs/String` | **published by** `gripper_teleop`, transient-local: what it is doing to the jaws' command, one word from `GRIPPER_STATES` (`OPENING`, `CLOSING`, `IDLE`), sent when it changes, and `IDLE` as it starts. The command, not the jaws: CLOSE held on jaws already round something says `CLOSING` until the command reaches closed, then `IDLE`. The station lights OPEN or CLOSE from it while a gripper is fitted, and puts both out while `/station/arm/power` is BUSY (2026-11-21) |
 
 **ARM POSES** (D-044) is one menu in the ARM VIEW, shown while
 `/station/arm/power` is `ON` or `ON_PARKED`: GO HOME, GO TO REST POSE, then

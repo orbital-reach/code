@@ -27,6 +27,19 @@ TOOL_RESTED_TOPIC, which is what PARK waits for. A halt, a toggle, a hold or
 assisted mode's own command cancels the answer, as each cancels the other's
 stroke; PARK asks again while it waits.
 
+And it says what it is doing, on GRIPPER_STATE_TOPIC (latched, sent only
+when it changes): OPENING or CLOSING while this node moves its command that
+way, whatever moved it (the toggle, the hold, assisted mode, PARK), and IDLE
+otherwise. The station lights OPEN or CLOSE from it. It is the COMMAND, not
+the jaws, on purpose: with the jaws already round something, holding CLOSE
+moves the command on toward closed with little or nothing to see (the user,
+2026-11-21: "they are just squeezing it tighter"), and that is the case the
+light is for. Once the command is at closed, holding on sends nothing more,
+and it says IDLE. The real flexible gripper's jaws trail every command by
+0.13-0.27 s (MEASURED 2026-10-13, docs/gripper-handoff.md, "The jaws, read
+while they move"), so CLOSING ends about that much before they stop; the
+adaptive gripper's are not measured.
+
 Why not button 5, "grasp": that stays reserved for the assisted-mode
 sequencer's grasp STEP, which will want to decide for itself when to close.
 Same precedent as button 3, which JOINT_EDIT and HEAD also stayed off.
@@ -84,6 +97,13 @@ AXIS_GRIPPER = 9             # r opens (+), v closes (-)
 # 0.13-0.2 s (MEASURED 2026-10-13, docs/gripper-handoff.md, "The jaws, read
 # while they move"); the adaptive gripper's are not measured.
 REST_SETTLE_S = 0.2
+# What this node is doing to the jaws' command, one word, latched: the
+# station's OPEN and CLOSE are lit from it (control_panel's GRIPPER_LIT).
+GRIPPER_STATE_TOPIC = '/arm_teleop/gripper_state'
+GRIPPER_OPENING = 'OPENING'
+GRIPPER_CLOSING = 'CLOSING'
+GRIPPER_IDLE = 'IDLE'
+GRIPPER_STATES = (GRIPPER_OPENING, GRIPPER_CLOSING, GRIPPER_IDLE)
 
 
 def gripper_joint_limits(robot, name):
@@ -175,6 +195,13 @@ class GripperTeleop(Node):
         # Volatile both ways, for the same reason as the line above.
         self.create_subscription(Empty, TOOL_REST_TOPIC, self._on_rest, 10)
         self.rested_pub = self.create_publisher(Empty, TOOL_RESTED_TOPIC, 10)
+        # What it is doing (GRIPPER_STATE_TOPIC). Latched, so a station opened
+        # later hears it, and IDLE at once, so a restarted node puts out any
+        # light the one before it left on.
+        self.state = None
+        self.state_pub = self.create_publisher(String, GRIPPER_STATE_TOPIC,
+                                               latched)
+        self._report(GRIPPER_IDLE)
 
         self.dt = 1.0 / TICK_RATE_HZ
         self.create_timer(self.dt, self._tick)
@@ -312,11 +339,37 @@ class GripperTeleop(Node):
         return (self.get_clock().now() - stamp).nanoseconds * 1e-9
 
     def _tick(self):
+        self._report(self._drive())
+
+    def _motion(self, before, after):
+        """Which way one step moves the command, as a GRIPPER_STATES word."""
+        if after == before:
+            return GRIPPER_IDLE
+        # By the direction, not by the distance to `closed`: a command
+        # reseeded from jaws read past closed opens TOWARD it.
+        if (after - before) * (self.closed - self.open) > 0.0:
+            return GRIPPER_CLOSING
+        return GRIPPER_OPENING
+
+    def _report(self, state):
+        """Say what the node is doing, when that changes."""
+        if state != self.state:
+            self.state = state
+            self.state_pub.publish(String(data=state))
+
+    def _drive(self):
+        """
+        Move the command one tick; return which way, a GRIPPER_STATES word.
+
+        Judged from the step itself, after any _reseed: a hold's first tick
+        starts from where the jaws are, and comparing with the command as
+        it was before would give a stale command's way, not the hold's.
+        """
         if self.g_cmd is None or self.halted:
-            return
+            return GRIPPER_IDLE
         js_age = self._age(self.last_js_time)
         if js_age is None or js_age > JOINT_STATE_TIMEOUT:
-            return
+            return GRIPPER_IDLE
         if self.rest_settle is not None:
             self.rest_settle -= 1
             if self.rest_settle <= 0:
@@ -340,7 +393,7 @@ class GripperTeleop(Node):
                 # description starts them one start_margin inside the URDF
                 # limit, which is this same margin), so holding "open" there
                 # must publish nothing at all rather than nudge them.
-                return
+                return GRIPPER_IDLE
             step = abs(axis) * self.max_step
         else:
             if self.holding:
@@ -348,12 +401,13 @@ class GripperTeleop(Node):
                 self.get_logger().info(
                     f'gripper stopped at {self.percent_open(self.g_cmd):.0f}% open')
             if self.goal is None:
-                return
+                return GRIPPER_IDLE
             target, step = self.goal, self.max_step
 
         new = self.g_cmd + max(-step, min(step, target - self.g_cmd))
         if abs(target - new) <= GOAL_REACHED:
             new = target
+        moved = self._motion(self.g_cmd, new)
         if new != self.g_cmd:
             self.g_cmd = new
             self._publish(new)
@@ -363,6 +417,7 @@ class GripperTeleop(Node):
                 'gripper open' if self.g_cmd == self.open else 'gripper closed')
             if self.resting and self.rest_settle is None:
                 self.rest_settle = max(1, round(REST_SETTLE_S * TICK_RATE_HZ))
+        return moved
 
     def _publish(self, position):
         msg = JointTrajectory()

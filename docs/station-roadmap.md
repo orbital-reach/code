@@ -3539,15 +3539,16 @@ one word, far off; at 0.25, 0.4 and 0.6 of the letter height, whole lines.
 - [ ] 0.4 of the letter height was chosen on a 642x281 px ARM VIEW, where
   the letters are a few pixels tall; not yet looked at full size
 
-## Station Lite, for school laptops · `IN PROGRESS` 2026-11-12 (D-069), designed, nothing built
+## Station Lite, for school laptops · `IN PROGRESS` 2026-11-12 (D-069), step 1 done 2026-11-21
 
 The station's own GUI and arm logic in one Windows process, all simulated,
 for laptops with 8 GB of RAM. The design, the measurements behind it and
-the lessons are in `docs/station-lite.md`; the code will be in `lite/`.
+the lessons are in `docs/station-lite.md`; the code is in `lite/`, and
+`python3 lite/run_lite.py` starts it.
 
-- [ ] 1. The stand-ins, on the OptiPlex: `rclpy` and the messages, a numpy
+- [x] 1. The stand-ins, on the OptiPlex: `rclpy` and the messages, a numpy
       PyKDL, the screen arm. Done when the station's GUI flies the arm
-      with no ROS on the path
+      with no ROS on the path. Done 2026-11-21, on this Linux machine
 - [ ] 2. The drawn ARM VIEW and scenes. Done when Block Tower Training can
       be finished
 - [ ] 3. The laptop layout, and hardware-only controls hidden
@@ -3558,6 +3559,18 @@ the lessons are in `docs/station-lite.md`; the code will be in `lite/`.
 picture drawn with QPainter and no graphics card, 6,080 triangles in
 10.5 ms a frame and 12,160 in 21.3 ms (`lite/tools/draw_bench.py`,
 `docs/station-lite.md` s6). Nothing has run on Windows.
+
+**Step 1's evidence** (2026-11-21, `docs/station-lite.md` s6 and s7):
+`lite/tests/test_lite_runs.py` starts Lite whole, offscreen, from a shell
+with no ROS; the splash lifts in under 0.75 s, the on-screen stick moves
+the arm, and while it flies /proc shows no socket and no child process,
+and nothing is written outside Lite's own folder. Teleop's parameters are
+robot.launch.xml's for the screen arm, evaluated by launch's own parser
+and read by the real rcl (`test_launch_params.py`). 94 passed in
+`lite/tests`, 197 passed and 2 skipped in `lite/tests_against_real`.
+Flying freely, a teleop tick costs about 5 ms of its 20 in Lite; held
+against a wall, 94-125 ms (16.6-22.6 ms on ROS), and the window still
+keeps time. Open, the user's: which PyKDL Lite ships (s7).
 
 ## One window on each monitor · `BUILT 2026-11-16`, opened from the icon
 

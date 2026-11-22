@@ -435,7 +435,8 @@ stdin, so a watch on the link's stdin saw it close at once; and that watch's
 3. With Automatic ticked, **SCAN THE ROOM** appears beside SCAN OPTIONS ▾. While
    the arm scans it reads **STOP SCAN n%**, and pressing it stops the arm.
 4. In the cameras window, **LIDAR** appears beside CAMERAS and SIMULATION
-   once the lidar's nodes run; that side has its own **CLEAR SCAN**.
+   once the lidar's nodes run. Its own **CLEAR SCAN** shows only while a
+   tile there draws the cloud: none since D-078 (s20).
 
 On the arm on the screen the scans come from the simulated lidar, on the
 real arm from the real one. Nothing else to set.
@@ -1505,10 +1506,21 @@ reads the entries back out of the comments, so they stay whole, and
 `test_the_views_are_not_started_unless_asked` holds the launch.
 
 Rendered offscreen at 1280x800 from the tree's `cameras.yaml`, with a
-drawn slice, the LIDAR side holds one tile, 1246x727, and no strip. Its
-CLEAR SCAN stays. It empties the cloud, which is now drawn only in the
-ARM VIEW, so nothing on this side changes when it is pressed. The LIDAR
-button's tooltip now says "What the lidar sees around it right now".
+drawn slice, the LIDAR side holds one tile, 1246x727, and no strip. The
+LIDAR button's tooltip now says "What the lidar sees around it right now".
+
+**The LIDAR side's CLEAR SCAN is hidden (2026-11-22).** It empties the
+cloud, now drawn only in the ARM VIEW, so pressing it changed nothing in
+the cameras window: the slice view draws the lidar's last five turns,
+never the cloud. Asked whether to hide it, the user said "sure". It shows
+only while a tile on that side is not in `camera_view.py`'s
+`LIDAR_LIVE_IDS` (the slice, `lidar`), so it comes back with the cloud
+views if they are uncommented. Clear scan stays in SCAN OPTIONS, in the
+ARM VIEW. `test_clear_scan_stays_hidden_beside_the_slice_alone` and
+`test_the_shipped_lidar_side_has_no_clear_scan` hold it; on a copy with
+the old rule (shown on every LIDAR side), both fail and the unbroken
+copy, run first, passes. Rendered offscreen as before: the header holds
+RESTART CAMERAS, the switch and CAMERAS AT ONCE, no CLEAR SCAN.
 
 What it saves, from s12's measurements, not re-measured: `cloud_views`
 used 33-56% of a core with all six tiles watched, and it sent

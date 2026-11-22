@@ -292,8 +292,8 @@ class LogStrip(ExpandablePanel):
             return
 
         text = entry.detail or f'No help has been written for {entry.code} yet.'
-        if entry.manual_page is not None:
-            text = f'{text}  (Manual page {entry.manual_page})'
+        if entry.manual:
+            text = f'{text}  (Manual: {entry.manual})'
         # A line from the history is not the one just above the box: say
         # which it is.
         if not current:

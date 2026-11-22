@@ -33,7 +33,12 @@ past the panel's 299 px, measured offscreen at the station's 1260 x 350
 (2026-11-05), and a scroll bar came on. Their words follow the tool on the arm
 (`set_tool`, from /station/arm/tool): Open and Close for the gripper,
 Magnet off and Magnet on, Pause scan and Record scan; and CLOSE is lit from
-the state its tool names (`set_state`: magnet_on, lidar_recording).
+the state its tool names (`set_state`: magnet_on, lidar_recording). With a
+gripper fitted, OPEN or CLOSE is lit while gripper_teleop moves the jaws
+that way, whatever moved them: these buttons, a gamepad, the physical
+panel, assisted mode or PARK (`set_gripper`, from /arm_teleop/gripper_state;
+the user, 2026-11-21, for jaws already round something, where closing more
+shows little or nothing).
 
 **Laid out like a game controller** (2026-10-20, the operator found the old
 one "like all the buttons were just dumped in the panel"). The sticks and
@@ -123,6 +128,20 @@ ARM_OFF_REST_FIRST_SCREEN = ('To rest it first, press No, then SWITCH TO REAL '
 # move, whichever input asked for it.
 ARM_AT_REST_TEXT = ('The arm is on, in its resting position. Press GO HOME '
                     'in ARM POSES when you are ready to start.')
+# Said beside STOP for as long as the arm moves by itself: going home,
+# or to its rest pose, which goes home first (the user, 2026-11-21: warn
+# students "when they are homing to be careful ... make sure it is not gonna
+# hit something as it automatically moves", and GO TO REST POSE the same,
+# with no PIN). Drawn from the mode the arm reports, not from a press: the
+# physical panel's Go home and the gamepad's Back reach teleop on /joy and
+# the station never sees them, and TURN ARM ON and block code send it home
+# too. On either arm. STOP does stop both moves: teleop's tick returns while
+# halted, before HOME's and PARK's. SCAN also moves by itself, and was not
+# asked for.
+AUTO_MOVE_MODES = ('HOME', 'PARK')
+AUTO_MOVE_WARNING = ('Careful! The arm is moving by itself.\n'
+                     'Watch it, and make sure it will not hit anything. '
+                     'If it might, press STOP.')
 ARM_POWER_STATUS = {
     # As the station opens, reading the arm's plug: 47 s on 2026-11-02
     # (arm_power's log, UNKNOWN to "plug reads ON"). Said nothing until then.
@@ -175,6 +194,15 @@ SPEED_SEMANTICS = {
     'normal': 'speed_normal',
     'fast': 'speed_fast',
     'fastest': 'speed_fastest',
+}
+
+# What gripper_teleop says it is doing (/arm_teleop/gripper_state), against
+# the state each word lights: OPEN's and CLOSE's while a gripper is fitted
+# (default.yaml's tool_lit_by). Keys are gripper_teleop's GRIPPER_* words;
+# test_control_panel.py holds them against it.
+GRIPPER_LIT = {
+    'OPENING': 'gripper_opening',
+    'CLOSING': 'gripper_closing',
 }
 
 # Every family of choice buttons the arm reports on. Each choice row is lit
@@ -385,6 +413,11 @@ class ControlPanel(QFrame):
         self.power_label.setObjectName('controlCaption')
         self.power_label.setWordWrap(True)
         self.power_label.setVisible(False)
+        # AUTO_MOVE_WARNING, while the arm goes home or to rest.
+        self.auto_move_label = QLabel(AUTO_MOVE_WARNING)
+        self.auto_move_label.setObjectName('autoMoveWarning')
+        self.auto_move_label.setWordWrap(True)
+        self.auto_move_label.setVisible(False)
 
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
@@ -434,6 +467,11 @@ class ControlPanel(QFrame):
         left_layout = QVBoxLayout(self.left_zone)
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.setSpacing(GROUP_GAP)
+        # Where the sticks are, in the two modes that have none, so it sits
+        # beside STOP: above the controls it pushed STOP 39 px down while
+        # the arm went home (offscreen at 1260x350, 2026-11-21), and STOP
+        # keeps its place in every mode (default.yaml's always).
+        left_layout.addWidget(self.auto_move_label, 0)
         left_layout.addWidget(self.sticks_zone, 1)
         self.sliders_row = QHBoxLayout()
         self.sliders_row.setContentsMargins(0, 0, 0, 0)
@@ -580,6 +618,7 @@ class ControlPanel(QFrame):
         if mode == 'HOME' and self._at_rest:
             self._at_rest = False
             self._draw_arm_power()
+        self._draw_auto_move()
         self._render()
         index = self.mode_box.findData(mode)
         if index >= 0 and not self._on_startup:
@@ -644,6 +683,11 @@ class ControlPanel(QFrame):
         """The arm reported its speed. Unknown words light nothing."""
         self._choose(SPEED_SEMANTICS.values(), SPEED_SEMANTICS.get(level))
 
+    def set_gripper(self, state) -> None:
+        """gripper_teleop said what it is doing. Unknown words light nothing."""
+        for word, semantic in GRIPPER_LIT.items():
+            self.set_state(semantic, state == word)
+
     def set_joint_palette(self, palette) -> None:
         """Colors for the joint buttons, from `joints.load_palette`."""
         self._joint_palette = list(palette) if palette else None
@@ -683,6 +727,11 @@ class ControlPanel(QFrame):
         """
         previous, self._arm_power = self._arm_power, state
         live = previous is not None
+        if state in arm_power.BUSY:
+            # Every stack swap is under a BUSY report, and stops the
+            # gripper_teleop that was lighting OPEN or CLOSE wherever it was.
+            # The next one says IDLE as it starts; this covers the gap.
+            self.set_gripper(None)
         if state == arm_power.ON_PARKED:
             asked = (live and previous == arm_power.CONNECTING
                      and self._arm_power_wanted is True
@@ -714,6 +763,14 @@ class ControlPanel(QFrame):
             text = ARM_AT_REST_TEXT
         self.power_label.setText(text)
         self.power_label.setVisible(bool(text) and not self._collapsed)
+
+    def _draw_auto_move(self) -> None:
+        """AUTO_MOVE_WARNING while the arm moves by itself.
+
+        It is in the controls' scroll area, so folded, or with the Startup
+        switches in the controls' place, it is hidden with them, as STOP is.
+        """
+        self.auto_move_label.setVisible(self._mode in AUTO_MOVE_MODES)
 
     def can_switch_arm(self) -> bool:
         return (self._arm_power is not None and self._arm_power != arm_power.UNKNOWN

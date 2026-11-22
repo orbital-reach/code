@@ -635,6 +635,18 @@ QLabel#editorProblems {
 QScrollArea#controlScroll { background-color: transparent; border: none; }
 QScrollArea#controlScroll > QWidget > QWidget { background-color: transparent; }
 
+/* Beside STOP while the arm goes home or to rest by itself
+   (control_panel.AUTO_MOVE_WARNING). Amber: red is STOP's. */
+QLabel#autoMoveWarning {
+    color: $warn;
+    font-size: 16px;
+    font-weight: bold;
+    background-color: $panel_light;
+    border-left: 3px solid $warn;
+    border-radius: 3px;
+    padding: 8px 10px;
+}
+
 QLabel#controlCaption {
     color: $muted;
     font-size: 12px;
@@ -705,8 +717,17 @@ QPushButton#virtualHold:hover {
     border: 1px solid $accent;
 }
 
-QPushButton#virtualButton:pressed, QPushButton#virtualHold:pressed {
+QPushButton#virtualButton:pressed {
     background-color: $accent_dim;
+}
+
+/* A hold button held down is outlined, not filled: its fill is the lit
+   one below, and with a gripper that is "the jaws are being moved", so a
+   held CLOSE whose jaws have gone as far as they will must look different
+   from one still closing (2026-11-21). Lit, later in this file, wins. */
+QPushButton#virtualHold:pressed {
+    border: 1px solid $accent;
+    color: $accent;
 }
 
 /* A choice row's buttons (controls.ChoiceRow). */

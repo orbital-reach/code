@@ -210,6 +210,34 @@ def test_the_arms_speed_arrives_as_a_qt_signal(qapp, ros_context):
     assert received[0] == 'fast'
 
 
+def test_the_grippers_state_arrives_though_sent_before_the_station_opened(
+        qapp, ros_context):
+    """OPEN and CLOSE are lit from it; latched, so a later station hears it."""
+    from arm_teleop.gripper_teleop import GRIPPER_CLOSING, GRIPPER_STATE_TOPIC
+    from rclpy.qos import DurabilityPolicy, QoSProfile
+    from std_msgs.msg import String
+
+    publisher_node = Node('gripper_state_test_publisher')
+    # gripper_teleop's own QoS, as its __init__ builds it.
+    publisher = publisher_node.create_publisher(
+        String, GRIPPER_STATE_TOPIC,
+        QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+    publisher.publish(String(data=GRIPPER_CLOSING))     # once, and never again
+
+    received = []
+    bridge = StationBridge(node_name='station_gui_gripper_test')
+    bridge.gripper_state_changed.connect(received.append)
+    bridge.start()
+
+    arrived = _pump(qapp, publisher_node, lambda: bool(received))
+
+    publisher_node.destroy_node()
+    bridge.stop()
+
+    assert arrived, 'the latched gripper state never reached the Qt thread'
+    assert received == [GRIPPER_CLOSING]
+
+
 def test_publishing_before_start_is_safe(qapp, ros_context):
     """station_app --no-ros never starts the bridge, but the timer may tick."""
     bridge = StationBridge(node_name='never_started_joy')

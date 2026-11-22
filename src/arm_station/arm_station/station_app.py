@@ -352,6 +352,9 @@ def main(argv=None) -> int:
             lambda on: panel.set_state('magnet_on', on))
         bridge.lidar_recording_changed.connect(
             lambda on: panel.set_state('lidar_recording', on))
+        # And with a gripper, OPEN or CLOSE while its jaws are being moved
+        # that way, by whatever moved them (2026-11-21).
+        bridge.gripper_state_changed.connect(panel.set_gripper)
         bridge.heading_lock_changed.connect(panel.set_heading_lock)
         bridge.speed_changed.connect(panel.set_speed)
         panel.mode_requested.connect(bridge.request_mode)

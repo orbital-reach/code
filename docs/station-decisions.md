@@ -4265,7 +4265,7 @@ build: then the phrases move to `~/.config/arm_station/`, edited from
 Options.
 
 ### D-069 · Station Lite: the station's own code on school laptops, all simulated, with ROS swapped out
-*2026-11-12. Designed, nothing built. `docs/station-lite.md`.*
+*2026-11-12. Designed; step 1 built 2026-11-21, the station's GUI flying the screen arm with no ROS (`docs/station-lite.md` s7).*
 
 The user was asked about scaling the station so more children can use it:
 one arm and one computer serve one group at a time. Asked for: "a
@@ -4734,7 +4734,9 @@ cleared". `docs/lidar.md` s20.
   Their five entries stay in `cameras.yaml`, commented out, and
   `lidar_views.launch.xml` starts `cloud_views` only with
   `cloud_views:=true`, which the station never passes. The LIDAR side
-  holds the slice view alone and keeps its CLEAR SCAN. **Superseded:**
+  holds the slice view alone. Its CLEAR SCAN shows only while a tile
+  there draws the cloud, so it is hidden too (2026-11-22, the user:
+  "sure"); Clear scan stays in the ARM VIEW's SCAN OPTIONS. **Superseded:**
   the five cloud views of D-054's "A LIDAR side in the cameras window";
   the side itself and the slice stay. Rejected: deleting them (the user
   wants them for later); leaving the node running with no tiles (it
