@@ -4766,13 +4766,68 @@ the entries and pass the argument, s20); the counts meaning little in
 use; stacks being stopped by SIGKILL as a rule.
 
 ### D-079 · Panel switch 6 is SCREEN MODE: the arm freezes and the panel drives the screen
-*2026-11-21. Stub: claimed before the work is written up.*
+*2026-11-21. Built and tested offscreen on the `screen-mode` branch, and
+run once offscreen against a probe; never with the panel, never by a
+child. `docs/control-panel.md` s13 has how it behaves and the evidence.*
 
-The user: "lets change the functionality of the bottom toggle switch, which
-initially froze panel input. lets make it instead toggle screen mode (and
-when screen mode is on, maybe the arm is frozen?)"; one stick a mouse,
-another jumping "between highlightable boxes", "actually intuivite to use
-for kids"; the panel's inputs able to "cnotrol lunar lander as well"; and,
-for the panel's old off, THE SCREEN IS IN CHARGE (behind the PIN) now
-ignores the panel's sticks and buttons too, the freeze excepted.
-`docs/control-panel.md` s13.
+The user: things on screen are "selectable in teh gui only via mouse";
+"i still want joystick controlled mouse... maybe one of the joysticks is a
+mouse and another jumps between highlightable boxes"; "we cant add any
+more buttons... lets change the functionality of the bottom toggle
+switch, which initially froze panel input. lets make it instead toggle
+screen mode (and when screen mode is on, maybe the arm is frozen?)"; the
+jump "actually intuivite to use for kids"; and the panel able to "cnotrol
+lunar lander as well". Asked what replaces the panel's off, the user chose
+THE SCREEN IS IN CHARGE.
+
+**Decided:**
+- **Switch 6 is SCREEN MODE.** On, the arm is frozen and the panel's
+  sticks and two buttons drive the screen: the far right stick a pointer,
+  the far left a jump from button to button, the middle a scroll; Open
+  gripper presses, Close gripper goes back. Off, the panel flies the arm
+  again. All of it is `panel.yaml`'s `screen:` section.
+- **The freeze is teleop's absolute `/arm_teleop/set_halted`**, published
+  by the GUI for the first time. SCREEN MODE off lets go only of a freeze
+  it made; Help pressed during it keeps the arm frozen; a teleop that
+  comes back unfrozen meanwhile is frozen again; a panel gone quiet leaves
+  it frozen.
+- **The panel's off is THE SCREEN IS IN CHARGE** (the user's choice):
+  behind the PIN and kept across restarts, it now ignores the panel's
+  sticks, buttons and SCREEN MODE as well as its switches 3-5, the freeze
+  never. Unchecked, the panel counts whenever it is heard.
+- **One pointer, two ways to move it, and the ring always on what OPEN
+  will press.** A press lands where the child is looking, whichever stick
+  moved it.
+- **Inside the station's own windows**: the pointer is drawn by the
+  station and its presses are Qt events sent to the station's widgets.
+- **Rules for children**, each from a test on the station's own pages:
+  one push one button, a slow repeat (never three a second), "right" the
+  next in the same row, a sloppy diagonal read as meant, the ring landing
+  on a page's main button or a list's first row and never on BACK, a bump
+  when there is nowhere to go (s13).
+- **Exploration Descent gets the panel through its stdin** while it is
+  open in SCREEN MODE: one line a panel message, never waited on. No
+  topic, as D-034 wanted.
+
+**Rejected:**
+- **A real system mouse** (a uinput device): it would reach RViz, the game
+  and TurboWarp, but it is a device for a node of its own (invariant 5), a
+  udev rule and sudo on the OptiPlex, cannot be tested offscreen, and lets
+  a child wander onto the desktop. The user had no preference. It can
+  come later behind the same `ScreenState`.
+- **Jumping only, no pointer**: the user asked for a mouse.
+- **A held button changing what a stick does**: the user's other idea.
+  Three sticks give each job its own, with no chord to learn.
+- **The freeze through `/joy`'s STOP**: it toggles, so a missed edge lets
+  the arm go, and Help's own press, toggling too, would undo SCREEN
+  MODE's freeze.
+- **The ring starting on the biggest button**: the cameras window's PATH
+  tab is as tall as the window. **On the one nearest the pointer**: BACK,
+  after CHOOSE A MISSION, and a second press went straight back.
+- **Switch 6 as both the panel's off and SCREEN MODE**: one switch, one
+  job.
+
+**What would overturn it:** children who lose the ring or cannot reach
+what they need (a bigger ring, more of the page as buttons, or the system
+mouse); a need to drive RViz's view or TurboWarp from the panel (the
+system mouse); a teacher who needs the panel off without the PIN.

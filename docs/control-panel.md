@@ -5,6 +5,9 @@
 > tested on the demo laptop, nothing on the panel. **Section 12 (2026-11-21)
 > is EMPIRICAL: the panel as rewired, measured from the demo laptop. Its
 > map overtakes section 9's, and `panel.yaml` does not match it yet.**
+> **Section 13 (2026-11-21, D-079) is BUILT and tested offscreen: switch 6
+> is SCREEN MODE, overtaking section 11's switch 6. Never run with the
+> panel, and never tried by a child.**
 > Section 9 is EMPIRICAL: the panel as a teammate built
 > it, a Raspberry Pi 1 on the cable network, every input on it measured
 > once on 2026-10-23, and how the station reads it (D-047), run in the GUI
@@ -1271,7 +1274,7 @@ the panel to go dark, then the master switch.
 | 3 CAMERA FEED | Toggles showing the camera feed in the GUI; the cameras start with the GUI anyway | Off: the real cameras' tiles say CAMERA FEED OFF. The cameras run on; the simulation's views are not touched | the GUI |
 | 4 LIGHTS | The lights to whatever the GUI has set; they start with the GUI anyway | Off: every strip sent dark, TEST LIGHTS too; on: what was asked for, again. The strips' plug stays on | the GUI's lighting director |
 | 5 REAL ARM | Off: the sim arm and the GUI's simulation view; on: the real arm and the camera view | On: TURN ARM ON from off, SWITCH TO REAL ARM from the screen arm; off: SWITCH TO SIMULATION. The cameras window follows the arm flown, as it already did. Acted on once per move, never retried by itself | the GUI |
-| 6 PANEL | Off: no input from the panel whatsoever, the GUI is master, and lit buttons do not light when pressed. On: the panel is master unless the GUI's master control box is checked. Freeze always works | Off: as T5 was (`on_while`), except the freeze. "Master" decides switches 3-5 | the GUI |
+| 6 PANEL | Off: no input from the panel whatsoever, the GUI is master, and lit buttons do not light when pressed. On: the panel is master unless the GUI's master control box is checked. Freeze always works | Off: as T5 was (`on_while`), except the freeze. "Master" decides switches 3-5. **Overtaken 2026-11-21 (D-079, s13): SCREEN MODE**; the panel's off is THE SCREEN IS IN CHARGE | the GUI |
 
 | Light | Where | The user's words, as `panel/startup.py` works them out |
 |---|---|---|
@@ -1311,7 +1314,9 @@ room's strips. `test_startup_switches.py` holds both ends to it.
 
 The screen has switches 3, 4 and 5 of its own. **The panel's count while
 it is connected, its switch 6 is on, and THE SCREEN IS IN CHARGE is not
-checked**; the screen's count otherwise, so with no panel at all the
+checked** (overtaken by D-079, s13: switch 6 no longer counts, and the
+box also turns off the panel's sticks and buttons); the screen's count
+otherwise, so with no panel at all the
 station behaves as it did before (feed on, lights on, the screen arm).
 While the panel is in charge the screen's switches follow it, so a
 handover changes nothing until somebody moves one. Checking the box asks
@@ -1716,3 +1721,184 @@ Each starts with what the Pi saw, for a later search by symptom.
   0, 0.1, 1 and 10 ms; and, in the checker's log, counting inputs that
   change within 20 ms of each other, which tells a board-wide glitch from a
   press. The scripts were scratch files, not in the repo.
+
+## 13. SCREEN MODE: switch 6 drives the screen (D-079, BUILT 2026-11-21)
+
+**Status: built and tested offscreen, on the `screen-mode` branch; run
+once, offscreen, against a probe standing in for the panel and teleop.
+Never run with the panel, and never tried by a child: every time and
+speed below is ESTIMATED.** It overtakes s11's switch 6.
+
+The user, 2026-11-21: things on the screen are "selectable in teh gui only
+via mouse"; "the joysticks move the cursor around, and like open gripper
+selects"; "i still want joystick controlled mouse... maybe one of the
+joysticks is a mouse and another jumps between highlightable boxes"; "we
+cant add any more buttons... lets change the functionality of the bottom
+toggle switch, which initially froze panel input. lets make it instead
+toggle screen mode (and when screen mode is on, maybe the arm is
+frozen?)"; the jump "actually intuivite to use for kids"; and "i would
+like the panel inputs to be able to cnotrol lunar lander as well". For
+the panel's old off, the user picked THE SCREEN IS IN CHARGE.
+
+### What each control does in SCREEN MODE
+
+| Control | Does | `panel.yaml` |
+|---|---|---|
+| Switch 6 | On: the arm frozen, and the panel on the screen. Off: the panel flies the arm again | `screen_while: switch_6` |
+| Far right stick | The pointer: slow at first, to stop on a small button, faster while held | `screen: pointer: j3` |
+| Far left stick | Jump: the ring and the pointer to the next button that way | `jump: j1` |
+| Middle stick | Scroll the list under the pointer, or else the page's | `scroll: j2` |
+| Open gripper | Press what the ring is on; held, it drags (a slider) | `click: a4` |
+| Close gripper | Back: shuts a box (its No or Cancel), else presses the page's BACK | `back: a2` |
+| Help / Freeze | Freeze, as always; and the arm stays frozen after SCREEN MODE | `always: big: halt` |
+| Everything else | Nothing | |
+
+The sticks are named as `panel.yaml` names them, and **its `wiring:` is
+still October's (s12)**: until that is corrected, "far right" may be
+another stick on the real panel. The MISSION LOG's SCREEN MODE ON names
+the sticks by place, so correct the wiring before trying this.
+
+### The arm while it is on
+
+- **SCREEN MODE on freezes the arm**, through teleop's absolute
+  `/arm_teleop/set_halted`, which the GUI publishes for the first time
+  (`bridge.request_halted`); `/joy`'s STOP toggles, so it cannot say
+  "frozen". Light E follows `/arm_teleop/halted`, so it comes on, and a Go
+  home or a park under way stops as at a STOP (both from the code, not
+  seen).
+- **While it is on the arm stays frozen**: a teleop that reports itself
+  let go (a new arm stack starts unfrozen; STOP pressed on screen with a
+  mouse) is frozen again.
+- **Off lets go of a freeze it made.** An arm already frozen as SCREEN
+  MODE came on (by Help) stays frozen, and so does one Help froze during
+  it: Help's own press toggles, so in SCREEN MODE it is kept out of
+  `/joy` and the station decides (`ui/screen_mode.py`).
+- **A panel gone quiet in SCREEN MODE leaves the arm frozen**; STOP on
+  the screen lets it go.
+- **A stick held as SCREEN MODE goes off does nothing until it is let
+  go**, as after any mode change (`gamepad.py`'s hold-off).
+
+### The panel's off: THE SCREEN IS IN CHARGE
+
+Switch 6 was the panel's off (s11). Its job went to the box on CONTROLS'
+Startup switches page, behind the PIN and kept across restarts: checked,
+the panel's switches 3-5 (as before), its sticks and buttons, and SCREEN
+MODE are all ignored, its freeze never. Handing back lists SCREEN MODE
+when the panel's is on, since the arm then freezes. Unchecked, the panel
+counts whenever it is heard (`on_while: heard`).
+
+### The lights
+
+J is on in SCREEN MODE. The knobs' lights are on only while the panel
+flies the arm. In SCREEN MODE a held button lights only if it does
+something: Open, Close and Help.
+
+### The ring, made for children
+
+`control/screen_nav.py` decides, `ui/screen_pointer.py` draws and presses.
+Each rule was found on the station's own pages offscreen, and a test holds
+it:
+
+- **One push, one button.** Held, the jump repeats after 0.6 s, then every
+  0.4 s: 2.5 a second at most, under the 3 a second nothing here may flash
+  at (s11).
+- **"Right" is the next button in the same row**, not merely the nearest
+  to the right. With nothing level, the nearest within 60 deg of the push:
+  a button a little to the right and far below is "down" (the first try
+  went there).
+- **A push is read as meant.** A stick is four switches, and a push to
+  the right often closes "up" as well: the direction is read 60 ms after
+  the first switch closes, and brushing another once moving does not turn
+  it.
+- **The ring is on what OPEN will press**, the button under the pointer,
+  whichever stick moved it: yellow with a dark edge, steady, never
+  blinking.
+- **Where it lands**, when SCREEN MODE comes on, a press or BACK changes
+  the page, or a box opens or shuts: the page's main button (CHOOSE A
+  MISSION, START MISSION, NEXT); on a page with a list, its chosen row or
+  its first (it first landed on BACK, and a second press went straight
+  back); else the button nearest the pointer that is not BACK, among those
+  the new page brought where the old page was. On the splash it waits
+  until there is something to press.
+- **Something always answers**: a push with nowhere to go leans the ring
+  that way and back, and so does BACK with nothing to go back to.
+- **While a box is up**, only its buttons can be jumped to.
+- **Never jumped to**: CONTROLS (its arm controls do nothing while the arm
+  is frozen), Options and Hidden. The pointer still reaches them.
+- **A banner**, "SCREEN MODE - the arm is frozen", sits at the bottom of
+  each station window while it is on.
+
+The walk a child takes, rendered offscreen with the seed missions: the
+welcome page opens with the ring on CHOOSE A MISSION; OPEN, and the ring
+is on the first mission; two pushes down, Build the Rocket; OPEN, and its
+briefing opens with the ring on START MISSION.
+
+### What it cannot reach
+
+Only the station's own windows and the boxes they put up: it sends Qt
+events to the station's own widgets. **Not RViz's 3D view** (another
+program's window adopted into ours: our events do not reach it, and it is
+drawn over our pointer), not other programs, and not a combo box's list.
+The panel's pointer is drawn by the station; the desktop's mouse pointer
+is a separate one. A real system mouse was weighed and left (D-079).
+
+### The game
+
+While Exploration Descent is open, SCREEN MODE gives it the panel and the
+pointer waits: any stick leans, any stick pushed up fires, and OPEN held
+fires too; on its start page OPEN is START and CLOSE is CLOSE GAME. The
+station writes one line a panel message to the game's stdin and never
+waits on it (`lander/launcher.py`'s `panel_line`). An OPEN already held as
+the game takes over (the one that pressed PLAY) is not a press of START.
+With SCREEN MODE off, the panel flies the arm and the game has only its
+keys, mouse and fingers: D-034's reason for keeping the gamepad out.
+
+### Evidence (2026-11-21, the OptiPlex, the branch's worktree)
+
+- Tests: `test_screen_nav.py` 33, `test_screen_pointer.py` 22,
+  `test_screen_mode.py` 14, `test_panel.py` 112, `test_startup_switches.py`
+  171. The whole `arm_station` suite from the worktree: 3311 passed and 19
+  failed, all 19 in `test_station_launcher.py`, `install is missing - run
+  'colcon build' first` (the worktree was never built); that file run in
+  the main checkout with the snap variables stripped: 92 passed.
+- The station GUI from the branch, offscreen, on domain 97, its Gazebo
+  twin switched off, with a probe in place of the panel and teleop, the
+  two started together: the probe saw the station subscribe to
+  `/station/panel/joy` 3.6 s later. Then, on the probe's clock from
+  there: 3 s of the panel at rest sent nothing on `/arm_teleop/set_halted`;
+  switch 6 on from 3.01 s, `true` heard at 3.03 s; switch 6 off from
+  6.03 s, `false` heard at 6.04 s.
+- A game started by the station's own launcher was sent 50 PANEL lines,
+  each write accepted, and kept running with no traceback in its log.
+
+### Not done, and not known
+
+- Never run with the panel, or with teleop answering.
+- **Correct `panel.yaml`'s `wiring:` first** (s12).
+- Every time and speed is ESTIMATED: watch children use it, and change
+  them in `control/screen_nav.py`.
+- The banner sits over the middle of the MISSION LOG's bottom line in the
+  1600x1000 render: a long line goes under it.
+- Not seen under X11 with RViz in the ARM VIEW, or across the trailer's
+  two monitors.
+
+### Lessons (2026-11-21)
+
+Each starts with what was seen, for a later search by symptom.
+
+- **A scroll that scrolls nothing, sent to a button in a list:** Qt 5 does
+  not pass on a wheel event it did not make itself (`qapplication.cpp`,
+  "Synthesized events shouldn't propagate"). Send it to the scroll area's
+  viewport.
+- **A viewport with `visibleRegion()` empty while it is plainly on
+  screen:** its content covers it. "On screen" is the rectangle clipped by
+  its parents (`screen_pointer.on_screen`).
+- **BACK on a QMessageBox finishing with 0, not its No:**
+  `escapeButton()` is only a button the code set; the box works out its
+  own for ESC. Send ESC.
+- **Offscreen, every window sits at the same place:** a press found by
+  position went to the cameras window under the ops window. Press the
+  ringed widget itself.
+- **A ring restarted the moment its button vanished landed by chance** (a
+  test that failed 5 of 6 combined runs): the press that hid it knew what
+  the new page brought. Leave it to the page check.

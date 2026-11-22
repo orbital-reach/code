@@ -242,6 +242,15 @@ three times a second or more** (`panel/startup.py`'s
 `MOST_FLASHES_PER_S`; the fastest is 0.4 s a cycle), for the reason
 `Blink.msg` gives the room's strips.
 
+**Switch 6 is SCREEN MODE** (D-079, `control-panel.md` s13). The GUI reads
+it out of `/station/panel/joy` too: on, it freezes the arm on
+`/arm_teleop/set_halted`, and the panel's sticks and two buttons drive the
+GUI's own windows instead of the on-screen controls, so nothing of the
+panel reaches `/joy`: there even the freeze button's press is kept off it,
+and the arm simply stays frozen. THE SCREEN IS IN CHARGE, behind the
+PIN, is the panel's off: its sticks, buttons and switches ignored, its
+freeze never.
+
 **`/station/code/joy` is a Scratch program, the same way round again**
 (D-050). `block_bridge` takes TurboWarp's blocks over a WebSocket on
 `localhost:8000`, from TurboWarp's Origin only (and serves the blocks
@@ -320,7 +329,11 @@ own (invariant 5), not built yet; nothing subscribes today. A light that
 needs more than on and off is the signal for an `arm_interfaces` message
 (invariant 2), not a second meaning for this Bool. The finished page's PLAY
 LUNAR LANDER starts a game in its own process and needs no topic at all:
-`docs/lander.md`. `test_lander_station.py` holds both.
+`docs/lander.md`. `test_lander_station.py` holds both. Since D-079 the
+station also writes the control panel to the game's stdin while SCREEN
+MODE is on, one line a panel message, `PANEL lean=<-1|0|1> rocket=<0|1>
+press=<0|1> back=<0|1>` (`lander/launcher.py`'s `panel_line`), never
+waiting on it; `test_screen_mode.py` holds it.
 
 **`/station/sim_scene` is the open mission's simulation scene** (D-038). The
 GUI publishes the mission's `sim_scene` from the moment it opens until it
@@ -392,7 +405,7 @@ Held up by `arm_teleop/test/test_set_topics.py`.
 | `/arm_teleop/set_heading_lock` | `std_msgs/String` | `none` / `ground-parallel` / `ground-facing`. A lock is taken only in HEAD: asked for in any other mode, or before the first joint state, it is refused with a warning and nothing is published (2026-10-15; it used to be remembered). A switch that re-asserts its position should do it in HEAD only |
 | `/arm_teleop/set_gravity_lock` | `std_msgs/Bool` | Nothing on the station sends it since 2026-10-15: its "Stay upright" switch is gone, and `ground-parallel` levels the moves itself. The keyboard's `g` still toggles it |
 | `/arm_teleop/set_enclosure` | `std_msgs/Bool` | |
-| `/arm_teleop/set_halted` | `std_msgs/Bool` | |
+| `/arm_teleop/set_halted` | `std_msgs/Bool` | absolute: true freezes, false lets go. **The GUI publishes it since D-079**, for the control panel's SCREEN MODE (`bridge.request_halted`): on freezes, off lets go of a freeze SCREEN MODE made. Answered on `/arm_teleop/halted` |
 | `/arm_teleop/set_contact_stop` | `std_msgs/Bool` | whether a `HARD` on `/arm/contact` holds the arm and latches the halt: true unless the station's Options say otherwise (D-066, amended 2026-11-11). **Transient-local at both ends**, unlike the other `set_*` topics, because every SWITCH TO REAL ARM starts a teleop after the station has sent it. Answered on `/arm_teleop/contact_stop` |
 | `/arm_teleop/contact_stop` | `std_msgs/Bool` | **published by** `cartesian_teleop`, transient-local: the stop in force, true at start. The supervisor reads it to choose `ARM_PUSHING_HARD` over `ARM_HIT_HARD` |
 | `/arm_teleop/set_speed` | `std_msgs/String` | `slow` / `normal` / `fast` / `fastest`. The station's "Speed" row sends `/joy` buttons 15-17, and 19 for Fastest (2026-10-28), instead, as the lock row sends 0-2; this is for scripts and missions. Added 2026-10-07 |
@@ -721,6 +734,7 @@ on the contents of config files rather than trusting them.
 | `arm_gazebo/test/test_sim_scenes.py` | the scenes' rules (picked up only by closing jaws, carried, let go upright, stacked, tipped off an edge, a block on the floor sent back); the twin's FK against KDL; each gripper's jaw width against its URDF; every scene file builds, starts its blocks where the arm can take them, and its goal can be reached by IK with the gripper pointing down (D-038) |
 | `test_lander_station.py` | MISSION ACCOMPLISHED sets `/station/attention`, latched, and leaving it clears it, told only on a change; `lander_game` migrates from version 3 as false, round-trips, and shows PLAY LUNAR LANDER only where ticked; clearing the high scores asks for the PIN (D-034) |
 | `test_lander_game.py`, `test_lander_scores.py`, `test_lander_window.py`, `test_lander_launcher.py` | the game's rules, and an autopilot landing every world; the board and the Space Cadet count; a score saved at GAME OVER or on closing mid-game; one game window, brought forward and closed by the station (`docs/lander.md`) |
+| `test_screen_nav.py`, `test_screen_pointer.py`, `test_screen_mode.py` | SCREEN MODE (D-079): where a jump lands and how a held stick repeats (never three a second); the ring and presses on real widgets and on the station's own pages; the freeze sent, kept and let go; the game's PANEL lines read from its stdin |
 | `test_set_topics.py` | every `set_*` topic reaches the same private setter its `/joy` button does, and is idempotent |
 | `test_p2_demo.py` | the roadmap's P2 demo, executable: author through the picker, hide, search, fly to MISSION ACCOMPLISHED, restart, still there |
 | `test_packaging.py` | every file under `resources/` and `missions_seed/` is named in `setup.py`'s `package_data`, so `colcon build` actually installs it |

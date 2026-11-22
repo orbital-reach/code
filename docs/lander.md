@@ -106,7 +106,11 @@ python3 -m arm_station.lander        # whichever arm_station is on sys.path
   decoy `arm_station`.
 - **The station talks to it with signals only.** SIGUSR1 brings it forward,
   SIGTERM closes it the way the window's close button does, which is what
-  saves a game in progress. No topic, no socket.
+  saves a game in progress. No topic, no socket. **And one pipe since
+  D-079**: the control panel in SCREEN MODE, one `PANEL` line a message
+  on the game's stdin, which the station never waits on and the game reads
+  in its own loop (`PanelInput`). Run by hand from a terminal, stdin is
+  the terminal and it reads nothing.
 - **PyQt5 and QPainter**, nothing new to install. The scenery (sky, planet,
   ground) is drawn once per level and window size into a pixmap; each frame
   draws the lander, pads, stars, sparks and the readouts over it.

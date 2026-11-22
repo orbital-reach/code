@@ -2769,6 +2769,24 @@ demo laptop; nothing wired or run on the OptiPlex or the panel's Pi.
 - [ ] The displays; the volume and flashlight sliders; the knobs as
   "master"; MISSION LOG lines for the switches
 
+**SCREEN MODE, 2026-11-21 (D-079, `control-panel.md` s13):** switch 6
+drives the screen with the arm frozen, and plays Exploration Descent.
+Built on the `screen-mode` branch; never run with the panel.
+- [x] Decision entry, stub committed first (D-079, `f9042fd`)
+- [x] The engine: `on_while: heard`, `screen_while`, the `screen:`
+  section; THE SCREEN IS IN CHARGE as the panel's off (`set_ignored`)
+- [x] The pointer and ring over the station's windows, with the rules for
+  children, tested on the station's own pages offscreen
+- [x] The freeze on `/arm_teleop/set_halted`, Help kept; J, the knobs'
+  and the buttons' lights; MISSION LOG lines
+- [x] Exploration Descent from the panel, through the game's stdin
+- [x] The station from the branch, offscreen, against a probe: frozen on
+  switch 6 on, let go on off
+- [ ] `panel.yaml`'s `wiring:` corrected to s12's map, before trying it
+- [ ] On the panel, with children: the times and speeds, the ring's size,
+  the banner's place
+- [ ] Under X11 with RViz in the ARM VIEW, and across the two monitors
+
 A panel without a panel:
 - [ ] `arm_interfaces` `PanelState` and the outputs message (the arm half
   went without them: `sensor_msgs/Joy`, D-047; still wanted for the station
