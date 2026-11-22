@@ -4197,6 +4197,81 @@ with `load_stylesheet()`, `resize(1854, 1011)`, a frame into every tile,
 three `processEvents()` passes, and `grab()`. For the LIDAR side,
 `set_lidar_available(True)` before `set_group('lidar')`.
 
+### Lessons from the warning while the arm moves by itself (2026-11-21)
+
+The user asked for a warning to students while the arm goes home, the same
+for the rest pose, with no PIN. `control_panel.AUTO_MOVE_WARNING`, an amber
+box beside STOP for as long as teleop reports HOME or PARK (`15fe026`,
+merged as `8d1c03a`).
+
+**Above the controls, it moved STOP, and the test for STOP's place could
+not see it.** The first place was a line under the CONTROLS title, over the
+power line. Offscreen at the station's 1260x350, STOP's top-left went from
+(899, 44) to (899, 83) in HOME and PARK: 39 px down, while the arm moves by
+itself, which is when STOP is wanted. `test_stop_is_in_the_same_place_in_every_mode`
+cannot see it: its `MODES` are CARTESIAN, HEAD, JOINT_EDIT and ASSIST, so
+"every mode" leaves out HOME, PARK and SCAN. With the warning put back
+above the controls (patched in memory), `test_control_panel.py` passed all
+90. HOME, PARK and SCAN draw no sticks (the sticks zone hidden, measured),
+so the left zone above Flashlight and Volume is empty there and level with
+STOP. The warning went there, and STOP stayed at (899, 44) in all six
+modes. `test_auto_move_warning.py` holds STOP's place in HOME and PARK; the
+old test's list is unchanged. A test named "every" is a claim about a list:
+read the list.
+
+**A test that could not fail, found by breaking the code for it.**
+`test_all_of_it_shows` (the label's `heightForWidth` within its height)
+passed with the warning's font at 60 px, the break meant for it. A
+word-wrapped QLabel in a layout gets the height its text needs, so what
+failed was STOP's place and the box's top beside it. A height cap of 30 px
+failed it. It stays, with the cap in its docstring as what it guards. Every
+one of the file's 12 test functions failed under at least one break, each
+patched in memory after collection, with a print that the patched module
+was the tests' own (the commit message has the counts).
+
+**Said to the user: the warning "goes away when the arm finishes or is
+stopped".** Not when stopped. Teleop's `_tick` returns while halted, before
+`_tick_home`, and the mode stays HOME, which the session's own new
+`test_halt_holds_home_where_it_is` asserts (`arm.node.mode == MODE_HOME`
+after the halt). So the warning stays while STOP is lit, and rightly: by
+the code, STOP's second press lets the tick reach `_tick_home` again, and
+the arm carries on by itself. It goes when the arm arrives, or when GO HOME
+is pressed again (teleop goes back to its base mode). Found while writing
+these lessons, and corrected to the user then. A behaviour described from
+the design is a claim, and here the test that disproved it was the
+session's own.
+
+**A comment left behind by a move.** The constants' comment began "Said
+under the title", written for the first place, and still said so after the
+move beside STOP. `_draw_auto_move`'s docstring had been rewritten with the
+move; the comment 300 lines above it had not. Caught on re-reading the
+diff before the commit. When a widget moves, grep for every comment that
+says where it is.
+
+**`arm_teleop` lints and `arm_station` does not.** `test_park.py`'s new
+docstring had its summary on the `"""` line, as `arm_station`'s files do
+(`control_panel.py` had 30 pep257 findings at HEAD before the change), and
+`arm_teleop`'s `test_pep257.py` failed it (D213) before the commit.
+
+**From a worktree, only the package you `cd` into is the worktree's.**
+Moved mid-task to a branch in `~/arm_ws_branches/` (the user, 2026-11-22),
+the tests were run there. `python3 -m pytest` from the worktree's
+`src/arm_station` imported `arm_station` from the worktree (`-m` puts the
+current folder first on `sys.path`) and `arm_teleop` from
+`~/arm_ws/build/arm_teleop/arm_teleop`, a link to `~/arm_ws/src`. So a
+test that imports a sibling package reads the main checkout's copy. Put
+every package the branch changes first, and print where each loaded:
+
+```bash
+export PYTHONPATH=<worktree>/src/arm_station:<worktree>/src/arm_teleop:$PYTHONPATH
+```
+
+with a pytest plugin (`-p`) whose `pytest_collection_finish` imports each
+module and prints its `__file__`. Before the merge, `git merge-tree
+--write-tree --name-only main <branch>` tried it without touching any
+working tree (exit 0, no conflicts listed); `main` had moved one commit,
+which touched none of the branch's files.
+
 ## 5. What the Pi actually has
 
 ```
