@@ -2,8 +2,8 @@
 Step 2 of docs/station-lite.md s7: Block Tower Training can be finished in Lite.
 
 tower_drive.py starts Lite whole, offscreen, from a shell with no ROS, opens
-the mission and works its CONTROLS panel as a child would, in assisted mode,
-through the six waypoints. Here: every step went as it should, the tower
+the mission and flies it as a child does in Lite, from the keyboard, in
+assisted mode, through the six waypoints. Here: every step went as it should, the tower
 stands red, green, blue on the pad, and the goal is met.
 
 About two minutes, so it runs only when asked for:

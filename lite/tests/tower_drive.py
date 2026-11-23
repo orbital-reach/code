@@ -5,18 +5,19 @@ Finish Block Tower Training in Station Lite through its GUI, in assisted mode. J
     QT_QPA_PLATFORM=offscreen python3 tower_drive.py
 
 Lite starts as lite_drive.py starts it. Once the splash lifts, the mission is
-opened as a tap on it opens it, and the CONTROLS panel is worked as a child
-works it, by the controls' own calls: the mission's six waypoints in turn
-(red block, pad, green block, red block, blue block, green block). The
-station's assisted mode only takes the arm OVER a waypoint (GO TO; "the
-child picks up and puts down by hand", docs/assisted-mode.md), so each step
-is: hold "Forward and back" until teleop's leg has arrived over the thing;
-let go, and hold it again, which now goes straight down the tool, until the
-jaws are at the block, or just over what it is to be put on; hold Close or
-Open; pull back to lift; press Next. "At the block" is read off the twin's
-grasp point and the scene, where a child would judge it by eye.
+opened as a tap on it opens it, and the arm is flown as a child flies it in
+Lite, from the KEYBOARD (keyboard.py), by Qt key events on the window: the
+mission's six waypoints in turn (red block, pad, green block, red block,
+blue block, green block). The station's assisted mode only takes the arm
+OVER a waypoint (GO TO; "the child picks up and puts down by hand",
+docs/assisted-mode.md), so each step is: hold W until teleop's leg has
+arrived over the thing; let go, and hold W again, which now goes straight
+down the tool, until the jaws are at the block, or just over what it is to
+be put on; hold V to close or R to open; hold S to lift; X for the next
+waypoint. "At the block" is read off the twin's grasp point and the scene,
+where a child would judge it by eye.
 
-First, Next and then Previous: the mission's plan reaches teleop before the
+First, X and then Z (next, previous): the mission's plan reaches teleop before the
 scene's things do (docs/station-lite.md s9), and its first leg is planned
 again only by those, or by moving the arm. A child would see "cannot get to
 red_block" and press them.
@@ -35,6 +36,7 @@ from PyQt5.QtCore import QTimer
 
 STEPS = (('red_block', 'Close'), ('pad', 'Open'), ('green_block', 'Close'),
          ('red_block', 'Open'), ('blue_block', 'Close'), ('green_block', 'Open'))
+HAND_KEYS = {'Close': 'v', 'Open': 'r'}
 LEG_TIMEOUT_S = 60.0
 LOWER_TIMEOUT_S = 20.0
 LIFT_S = 2.0
@@ -47,10 +49,18 @@ report = drive.report
 kept = drive.kept
 
 
-def widget(label):
-    panel = kept['shell'].ops_view.control_panel
-    found = [w for w in panel.widgets if w.control.label == label]
-    return found[0] if found else None
+def key(char, down):
+    """A key pressed or let go on the station's window, as Qt delivers a real one."""
+    from PyQt5.QtTest import QTest
+    from station_lite.keyboard import QT_KEYS
+    code = next(k for k, c in QT_KEYS.items() if c == char)
+    handle = kept['shell'].windows[0].windowHandle()
+    (QTest.keyPress if down else QTest.keyRelease)(handle, code)
+
+
+def tap(char):
+    key(char, True)
+    key(char, False)
 
 
 def where_to_stop(world, target, hand):
@@ -77,45 +87,47 @@ def script():
     mission = MissionStore(data_root()).load('block_tower')
     kept['shell'].ops_view.mission_panel.start_mission(mission)
     drive.note('opened block_tower')
+    window = kept['shell'].windows[0]
+    window.activateWindow()
+    from PyQt5.QtWidgets import QApplication
+    QApplication.setActiveWindow(window)
     yield 1.5
     stack = kept['stack']
-    for label in ('Next ▶', '◀ Previous'):
-        widget(label).press()
+    for char in ('x', 'z'):
+        tap(char)
         yield 0.6
     world = stack.scene.world
     report['steps'] = []
     for index, (target, hand) in enumerate(STEPS):
         began = time.monotonic()
-        widget('Forward and back').set_value(1.0)
+        key('w', True)
 
         def arrived():
             leg = stack.teleop.assist_leg
-            if widget('Forward and back') is not None:
-                widget('Forward and back').set_value(1.0)
             return (leg is not None and leg.arrived) or time.monotonic() - began > LEG_TIMEOUT_S
         yield arrived
-        widget('Forward and back').set_value(0.0)
+        key('w', False)
         leg = stack.teleop.assist_leg
         yield 0.3
         stop_z = where_to_stop(world, target, hand)
         lowered = time.monotonic()
 
+        key('w', True)
+
         def low_enough():
-            widget('Forward and back').set_value(1.0)
             tcp, _gap = stack.scene.tcp_and_gap()
             return (tcp is not None and tcp[2, 3] <= stop_z) or stack.teleop.blocked \
                 or time.monotonic() - lowered > LOWER_TIMEOUT_S
         yield low_enough
-        widget('Forward and back').set_value(0.0)
+        key('w', False)
         yield 0.3
-        button = widget(hand)
-        button.pressed.emit()
+        key(HAND_KEYS[hand], True)
         yield 1.5
-        button.released.emit()
+        key(HAND_KEYS[hand], False)
         yield 0.8
-        widget('Forward and back').set_value(-1.0)
+        key('s', True)
         yield LIFT_S
-        widget('Forward and back').set_value(0.0)
+        key('s', False)
         yield 0.5
         report['steps'].append({
             'target': target, 'hand': hand,
@@ -126,7 +138,7 @@ def script():
             'goal_met': world.goal_met})
         drive.note(f'step {index + 1}: {target} {hand}')
         if index + 1 < len(STEPS):
-            widget('Next ▶').press()
+            tap('x')
             yield 0.8
     report['goal_met'] = world.goal_met
     used = os.times()

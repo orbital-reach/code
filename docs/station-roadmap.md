@@ -3593,8 +3593,10 @@ one screen with its code unchanged: as many camera views at once as the
 width takes (4 on a 1366 laptop: the window's least width 1,268 px
 against the station's 1,574), only the twin's views, and no control that
 needs the trailer. Lite's screen arm also now follows a trajectory as the
-real mock arm does, held against it by `test_mock_arm.py`. Open, the
-user's: CONTROLS scrolls sideways at 1366 with PATH open.
+real mock arm does, held against it by `test_mock_arm.py`. And, the
+user's word, Lite is flown from the keyboard: the CONTROLS panel takes no
+room, F1 shows the keys, and Block Tower Training was finished by keys
+alone (`test_tower_runs.py`).
 
 ## One window on each monitor · `BUILT 2026-11-16`, opened from the icon
 

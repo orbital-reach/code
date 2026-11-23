@@ -36,6 +36,9 @@ The user's rules, in the order they were given:
   choosing Lite's own arm maths, s7): nothing for whoever installs Lite to
   do but install it. Anything Lite must do to suit a slow laptop, it works
   out for itself as it runs.
+- "controls for lite should be keyboard based, not mouse/gui, so it
+  shouldnt take up room on the view" (2026-11-22): the CONTROLS panel is
+  hidden, and the arm is flown from the station's keys (s4).
 
 No school laptop can be borrowed yet, so nothing below may depend on
 testing on one. A first plan, a web page, was turned down by the first
@@ -171,12 +174,18 @@ fitted (`ui/views.py`), and SCAN OPTIONS for a lidar cloud, neither of
 which Lite has; why the other two do not show was not read. The
 station's code is unchanged.
 
-**Open, the user's to choose:** at 1366 wide with PATH open, CONTROLS has
-under 500 px and scrolls sideways, so its right-hand column (STOP,
-Invisible walls, Speed, Previous and Next) is behind a scroll bar. All of
-it is there; STOP is not always in sight. Keeping it in sight means a
-narrower arrangement of the station's CONTROLS, which is the station's
-code.
+**Flown from the keyboard** (the user, 2026-11-22, s1; `station_lite/keyboard.py`).
+The CONTROLS panel is hidden, and the mission panel has its height. The
+keys are the station's own (arm_teleop's keyboard_teleop.py: W S A D Q E
+to move, SPACE to stop, F and R V for the gripper, H home, M Head mode, 3
+Assisted mode, and the rest), with Z and X added for the previous and
+next waypoint, which had none. Each drives the hidden panel through its
+public calls, as the station's gamepad does, so the panel still sends the
+one /joy frame. F1 shows every key over the window, and the title says
+so; nothing else takes room. Keys are taken only while the window has the
+focus and no text box or dialog does, and SPACE does not also click a
+button. Before this, at 1366 wide with PATH open, CONTROLS had under 500 px
+and its STOP was behind a sideways scroll bar.
 
 ## 5. What IT gets
 
@@ -521,7 +530,10 @@ Steps 1 to 3 need no Windows machine.
    window: one maximized window, each trailer-only control a widget the
    station builds and none showing, only the twin's six tiles, no Startup
    switches; four breaks of a copy each failed it. Not on a real laptop:
-   sized offscreen at 1356x700.*
+   sized offscreen at 1356x700. Flown from the keyboard since the same day
+   (s4): Block Tower Training finished by keys alone (test_tower_runs.py, 1
+   passed in 101.1 s), and four breaks of the keyboard each failed
+   test_keyboard.py or test_lite_runs.py.*
 4. **Windows.** Sound, file paths, packaging, and a run in a small Windows
    virtual machine with no graphics card. *Not started.*
 5. **The IT package,** and a school laptop when one can be had. *Not
@@ -602,7 +614,10 @@ it. The station's packages are imported from `src/`, not copied.
   path, for `sim_scenes.py`, `twin_scene.py`, `sim_objects.py` and
   `sim_view_objects.py`; the package finder still never finds arm_gazebo.
 - `lite/tests/tower_drive.py` finishes Block Tower Training through the
-  GUI; `lite/tests/tower.py` builds the tower through the scene alone.
+  GUI, by keys; `lite/tests/tower.py` builds the tower through the scene
+  alone.
+- `station_lite/laptop.py` fits the station's window to one screen, and
+  `station_lite/keyboard.py` flies the arm from the keys (s4).
 
 `.gitignore` ignores any folder named `build`, `bin` or `lib`, at any
 depth: do not name one so under `lite/`.
@@ -904,3 +919,27 @@ laptop.py hides is hidden, taking the names from laptop.py: drop a name
 there and the test drops it too. One ended `... or slots == 6`. Both
 rewritten, the names fixed in the test, and each break of a copy then
 failed them.
+
+### 2026-11-22, the keyboard
+
+**A hidden panel still sends.** Whether the station's CONTROLS panel, once
+hidden, would go on sending what it was driven to was asked of it before
+anything was built on it: driven and pressed while hidden, its next frames
+carried the axes and the STOP. So the keys drive the hidden panel, and
+there is still one sender of /joy.
+
+**A key is taken once, at the window.** A filter on the whole application
+is handed a key event for the window and again for the widget it goes to,
+as Qt documents its delivery (not counted here); taking it where it
+reaches the window's QWindow takes it once,
+and keeps it from the widgets, so SPACE stops the arm and does not also
+click the button that has the focus. Typing into a text box is left
+alone, and a test types a W into one and checks the arm was not asked.
+
+**A crash at exit, once.** The first keyboard run of the tower met the goal
+and then ended in a segmentation fault (exit 139). Very likely the
+keyboard's filter on the whole application, handed a deactivate as the app
+quit, reaching into a panel Qt had already destroyed; both of Lite's
+application filters now come off at `aboutToQuit`, and the keyboard's
+checks that its panel and window still exist. Two runs after that exited
+cleanly, and the test since: likely, not proven.

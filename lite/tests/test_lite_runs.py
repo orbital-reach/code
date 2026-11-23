@@ -30,8 +30,9 @@ def flown(tmp_path_factory):
     home = tmp_path_factory.mktemp('home')
     lite_home = home / 'lite'
     lite_home.mkdir()
+    # Flown as Lite is, from the keyboard (keyboard.py): Q, up, held.
     env = {'HOME': str(home), 'PATH': '/usr/bin:/bin', 'QT_QPA_PLATFORM': 'offscreen',
-           'STATION_LITE_HOME': str(lite_home)}
+           'STATION_LITE_HOME': str(lite_home), 'LITE_KEY': 'q'}
     # stdin from nowhere: a shell's own stdin can be a socket (lite_drive's
     # sockets()), and it would be counted as Lite's.
     done = subprocess.run([sys.executable, str(DRIVE), '3'], capture_output=True,
@@ -55,8 +56,9 @@ def test_the_splash_lifted_and_teleop_said_its_mode(flown):
     assert 'ready, mode HEAD' in events, events
 
 
-def test_the_on_screen_stick_flew_the_arm(flown):
+def test_the_keyboard_flew_the_arm(flown):
     report, _log, _files = flown
+    assert report['pushed'] == ['key', 'q'] and report['held_keys'] == ['q']
     assert report['heard_joy']
     moved = max(abs(report['after'][j] - report['before'][j]) for j in ARM)
     assert moved > 0.05, (report['before'], report['after'])
@@ -91,6 +93,8 @@ def test_it_fits_a_laptop_and_shows_nothing_that_needs_the_trailer(flown):
     assert fit['named'] == ['blockCode', 'cameraGroup', 'cameraRestart', 'shutdownButton']
     # ...and none of them, nor the flashlight, is showing as the run ends.
     assert fit['named_showing'] == [] and not fit['flashlight_showing']
+    # Flown from the keyboard: the CONTROLS panel takes no room (the user, 2026-11-22).
+    assert not fit['controls_showing']
     assert fit['tiles'] == ['sim_back_left', 'sim_back_right', 'sim_front_left',
                             'sim_front_right', 'sim_overhead', 'sim_wrist']
     assert 'Startup switches' not in fit['modes'] and fit['modes']

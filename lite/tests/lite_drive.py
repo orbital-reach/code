@@ -45,6 +45,7 @@ import run_lite  # noqa: E402,I100
 run_lite.set_path()
 
 from PyQt5.QtCore import QTimer  # noqa: E402
+from PyQt5.QtTest import QTest  # noqa: E402
 from PyQt5.QtWidgets import QApplication  # noqa: E402
 
 from station_lite import app as lite_app  # noqa: E402
@@ -55,6 +56,7 @@ CONTROL = sys.argv[2] if len(sys.argv) > 2 else None
 MISSION = os.environ.get('LITE_MISSION')
 GRAB = os.environ.get('LITE_GRAB')
 SIZE = os.environ.get('LITE_SIZE')       # e.g. 1366x728: each window, before the grab
+KEY = os.environ.get('LITE_KEY')         # a key held for the push, in place of a control
 GIVE_UP_S = 60.0
 report = {'events': []}
 kept = {}
@@ -160,10 +162,18 @@ def probe(qt_app):
                     kept['shell'].ops_view.mission_panel.start_mission(mission)
                     note(f'opened {MISSION}')
                 report['before'] = joints()
-                pushed = control(panel)
-                report['pushed'] = [pushed.control.label, list(pushed.control.semantics)]
-                state['label'] = pushed.control.label
-                hold(pushed, 1.0)
+                if KEY:
+                    state['window'] = window = kept['shell'].windows[0]
+                    window.activateWindow()
+                    QApplication.setActiveWindow(window)
+                    QTest.keyPress(window.windowHandle(), qt_key(KEY))
+                    report['pushed'] = ['key', KEY]
+                    state['label'] = None
+                else:
+                    pushed = control(panel)
+                    report['pushed'] = [pushed.control.label, list(pushed.control.semantics)]
+                    state['label'] = pushed.control.label
+                    hold(pushed, 1.0)
                 state['phase'] = 'pushing'
                 state['until'] = now + PUSH_S
                 state['mid'] = now + PUSH_S / 2
@@ -173,9 +183,11 @@ def probe(qt_app):
                 return
         elif state['phase'] == 'pushing':
             # Found again each time: a change of mode builds the panel anew.
-            now_widget = control(panel, state['label'])
+            now_widget = control(panel, state['label']) if state['label'] else None
             if now_widget is not None:
                 hold(now_widget, 1.0)
+            if KEY and 'held_keys' not in report:
+                report['held_keys'] = sorted(kept['shell'].lite_keyboard.held)
             if 'sockets' not in report and now >= state['mid']:
                 report['sockets'] = sockets()
                 report['children'] = children()
@@ -183,6 +195,8 @@ def probe(qt_app):
             if now >= state['until']:
                 if now_widget is not None:
                     hold(now_widget, 0.0)
+                if KEY:
+                    QTest.keyRelease(state['window'].windowHandle(), qt_key(KEY))
                 report['mode_at_end'] = panel.mode
                 note('let go')
                 state['phase'] = 'settling'
@@ -204,6 +218,7 @@ def probe(qt_app):
                 'named': sorted({w.objectName() for w in named}),
                 'named_showing': sorted({w.objectName() for w in named if w.isVisible()}),
                 'flashlight_showing': shell.ops_view.control_panel.flashlight.isVisible(),
+                'controls_showing': shell.ops_view.control_panel.isVisible(),
                 'grid': list(shell.lite_grid) if shell.lite_grid else None,
                 'tiles': sorted(shell.cameras_view.panel._tiles),
                 'modes': [box.itemText(i) for i in range(box.count())],
@@ -236,6 +251,10 @@ def probe(qt_app):
             qt_app.quit()
             return
         QTimer.singleShot(50, step)
+
+    def qt_key(char):
+        from station_lite.keyboard import QT_KEYS
+        return next(k for k, c in QT_KEYS.items() if c == char)
 
     def control(panel, label=None):
         if label is None and CONTROL is None:

@@ -37,6 +37,8 @@ is not changed for it: this is applied to the window the station builds.
       shutdownButton  SHUT DOWN: the trailer's plugs; Lite ends with its window
       blockCode       BLOCK CODE: TurboWarp, a second program, not in Lite yet (s3)
       the CONTROLS panel's Flashlight: the twin's flashlight is not drawn
+      the CONTROLS panel itself: Lite is flown from the keyboard (the user,
+                      2026-11-22), keyboard.py driving the hidden panel
 
   and the Startup switches page (D-072) is taken out of the CONTROLS mode
   list: they are the trailer's control panel's.
@@ -161,11 +163,23 @@ def fit(shell, screen_width=None) -> list:
     keeper = _KeepHidden(shell.windows[0])
     shell._lite_keep_hidden = keeper        # kept alive with the shell
     QApplication.instance().installEventFilter(keeper)
+    QApplication.instance().aboutToQuit.connect(
+        lambda: QApplication.instance().removeEventFilter(keeper))
     hidden = hidden_widgets(shell)
     keeper.widgets = [w for w in hidden if w.objectName() not in HIDDEN_NAMES]
     for widget in hidden:
         widget.hide()
     drop_startup_page(shell.ops_view.control_panel)
+    # The arm from the keys, not the screen (keyboard.py). The panel is
+    # hidden and kept so, and goes on sending what the keys drive.
+    from arm_station.control.contract import JoyContract
+    from station_lite.keyboard import KeyboardInput
+    panel = shell.ops_view.control_panel
+    panel.hide()
+    keeper.widgets.append(panel)
+    window = shell.windows[0]
+    shell.lite_keyboard = KeyboardInput(panel, JoyContract.load(), window, parent=window)
+    window.setWindowTitle(f'{window.windowTitle()}  -  F1: the keys')
     from arm_station.cameras.registry import GROUP_SIMULATION
     from PyQt5.QtCore import QTimer
     shell.lite_grid = None
