@@ -31,6 +31,10 @@ The user's rules, in the order they were given:
 - "dont forget this new "lite" program should be indepent in its operation
   from the original" (the same day, while the first code was being
   written). How that is read: "Independent of the station", in section 2.
+- "people should just be able to hit install and it work" (2026-11-22,
+  choosing Lite's own arm maths, s7): nothing for whoever installs Lite to
+  do but install it. Anything Lite must do to suit a slow laptop, it works
+  out for itself as it runs.
 
 No school laptop can be borrowed yet, so nothing below may depend on
 testing on one. A first plan, a web page, was turned down by the first
@@ -360,6 +364,42 @@ gripper, and no drawn ARM VIEW yet).
 **Not measured:** the station GUI's own memory as the station runs it,
 with RViz.
 
+**Lite's screen arm beside the real one** (2026-11-22, with the user's
+leave; `lite/tests_against_real/test_mock_arm.py`, `LITE_REAL_MOCK=1`).
+mock_arm_drive.py starts the four programs control.launch.xml starts for
+the screen arm, on a private ROS domain, LOCALHOST, each in its own
+session, and stops each by its process group; then Lite's ScreenArm; and
+puts each through a 0.5 s step, a teleop-like stream (a point every 20 ms,
+20 ms out, joint1 at 0.4 rad/s), a gripper move and a trajectory for the
+wrong joints.
+
+| | real, run 1 | real, run 2 | Lite before | Lite after |
+|---|---|---|---|---|
+| Half of the step at | 254.2 ms | 253.7 ms | 265.6 ms | 255.3 ms |
+| Share of the step at 0.25 s | 0.501 | 0.503 | 0.473 | 0.499 |
+| Behind the stream, median and 90th percentile | 5.34, 8.01 mrad | 5.34, 8.0 | 12.46, 12.64 | 5.25, 8.0 |
+| /joint_states' names | sorted | sorted | the description's order | sorted |
+
+Rate (10.0 ms), starting positions, velocity (0, -0 on a negative mimic),
+effort (0, NaN where a joint has no effort interface), the gripper's mimic
+joints and the refusal (nothing moved) agreed from the first run. "Lite
+before" is the first comparison, on 2026-11-21's screen arm; "Lite after"
+is with the trajectory started where the joints were commanded as it
+arrived and sampled one period ahead, and the names sorted. The step's
+delay, fitted by least squares to its straight part, says it best: real
+-0.73 and -1.32 ms, Lite now 0.52, 0.30 and 0.32, Lite sampling at the
+update again 10.33 and 10.32. The test holds that within 5 ms, the stream
+within 1.5 mrad and the share at 0.25 s within 0.02; an unbroken copy
+passed all 9, the copy sampling at the update failed the step and stream
+tests, and one with the old name order failed 3 (of 8, before the 9th,
+below). Each real run's programs were stopped, and none of their names was
+left in `ps`.
+
+Once, a copy with the break passed every test, under the same stream limit
+it fails now; why was not found. The 9th test since asserts that Lite's
+side imported the workspace's own screen_arm.py (CLAUDE.md, "A mutation
+patched into a module the tests load by file path lands in a second copy").
+
 **Step 2: the twin and the ARM VIEW drawn** (2026-11-22, the OptiPlex, load
 average under 1 unless said):
 
@@ -402,26 +442,23 @@ Steps 1 to 3 need no Windows machine.
    folder and the launcher (2026-11-21). 94 passed in `lite/tests`, 197
    passed and 2 skipped in `lite/tests_against_real`. Not built: a TF
    listener (only nodes Lite leaves out use one), the lidar and the magnet
-   as tools. Not compared with the real thing: the screen arm against the
-   real mock stack (screen_arm.py says what is unknown), which needs a
-   private ros2_control stack on the station host and so the user's yes.*
+   as tools.*
 
-   **The arm maths' speed, re-measured** (s6, "What a teleop tick costs").
-   The 2026-11-13 table that made this a question had no walls in it. With
-   the station's, Lite's tick is about 5 ms of 20 flying freely and 94-125
-   ms only while held against a wall, and the window keeps time then. Not
-   yet put to the user, whose choice it is:
+   *The screen arm compared with the real mock stack, 2026-11-22, with the
+   user's leave (s6, "Lite's screen arm beside the real one"), and made to
+   match it.*
 
-   - *Keep the numpy PyKDL*, and measure again in step 4 on a machine
-     slowed to a school laptop's guess (a laptop's core is slower than the
-     OptiPlex's by a factor nobody has measured). Nothing to package.
-     Recommended now, on the new numbers.
-   - *Use the real PyKDL on Windows*, from conda-forge, which lists a win-64
-     build: the station's speed and answers. Whether it packages cleanly is
-     unknown. Recommended on 2026-11-13, on the table now superseded.
-   - *Make the numpy one faster*: perhaps half, ESTIMATED, not tried.
-   - *Run teleop in a second process*: measured not needed for the window's
-     sake (s6, "The window while teleop is slow").
+   **The arm maths: Lite's own numpy PyKDL, the user's choice on
+   2026-11-22.** With the station's walls, Lite's tick is about 5 ms of 20
+   flying freely and 94-125 ms only while held against a wall, and the
+   window keeps time then (s6, "What a teleop tick costs"). Step 4
+   measures it again on a machine slowed to a school laptop's guess (a
+   laptop's core is slower than the OptiPlex's by a factor nobody has
+   measured): a measurement made while Lite is built, never a step for
+   whoever installs it (s1). Not taken: the real PyKDL from conda-forge
+   (whether it packages cleanly was unknown); making the numpy one faster
+   (ESTIMATED at perhaps half, not tried); teleop in a second process
+   (measured not needed for the window, s6).
 2. **The drawn ARM VIEW and scenes, on the OptiPlex.** Done when Block
    Tower Training can be finished. *Done, 2026-11-22: finished through the
    GUI in assisted mode, the tower red, green, blue on the pad and the goal

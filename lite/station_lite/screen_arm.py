@@ -15,29 +15,32 @@ WHAT IS KEPT, because teleop and the GUI lean on it:
 - **Each controller listens on `/<controller>/joint_trajectory`**, RELIABLE
   and VOLATILE as joint_trajectory_controller's own subscription is, and
   takes a trajectory only for exactly its joints, in any order.
-- **A trajectory is followed from where the joints are.** It starts at its
-  stamp, or as it arrives when the stamp is zero, as teleop's always is. From
-  the joints' place at the first update after it arrives, it goes in straight
-  lines to each point at its `time_from_start`, which is how the controller
-  interpolates points that carry positions only, and holds the last. A new
-  trajectory replaces the one before.
-- **The mock arm's one-update lag.** Each update reads the joints as the last
-  update commanded them, says them on `/joint_states`, then lets the
-  controllers command the next: ros2_control's read, update, write.
-- **`/joint_states` every update, 100 a second**, for every joint with a state
-  interface, a mimic joint following its joint by the description's
-  multiplier and offset.
+- **A trajectory is followed from where the joints were commanded as it
+  arrived** (`interpolate_from_desired_state`). It starts at its stamp, or
+  as it arrives when the stamp is zero, as teleop's always is, and goes in
+  straight lines to each point at its `time_from_start`, which is how the
+  controller interpolates points that carry positions only, and holds the
+  last. A new trajectory replaces the one before.
+- **One update read, one sampled ahead.** Each update reads the joints as
+  the last update commanded them, says them on `/joint_states`, then lets
+  the controllers command the trajectory where it will be one period on:
+  so what is said is where the trajectory is now, no later.
+- **`/joint_states` every update, 100 a second**, every joint with a state
+  interface, SORTED BY NAME as the joint_state_broadcaster sends them
+  (`gripper_joint`, its mimic joints, then `joint1` to `joint6`); a mimic
+  joint follows its joint by the description's multiplier and offset;
+  velocity 0 (-0 on a mimic with a negative multiplier), effort 0 where
+  the joint has the interface and NaN where not.
 - **`/robot_description`, latched**, as robot_state_publisher says it: the
   GUI's joint buttons are made from it.
 
-NOT COMPARED with the real mock stack, all written from how ros2_control is
-documented and remembered: the order of `/joint_states`' names (here the
-description's), its velocity and effort (0.0 where the joint has the
-interface, NaN where not; nothing on the station reads them, by grep,
-2026-11-21), whether the controller samples at the update's time or one
-period on, and the refusals' exact words. Running both and comparing is
-how they would be settled; it needs a private ros2_control stack on the
-station host, which is the user's to allow (CLAUDE.md).
+COMPARED with the real mock stack on 2026-11-22, with the user's leave
+(lite/tests_against_real/test_mock_arm.py, mock_arm_drive.py): the same
+four programs control.launch.xml starts, on a private domain, and Lite's,
+put through one set of trajectories. The first run found the names in
+another order and Lite about 10 ms behind (half of a 0.5 s step at 265.6
+ms against 254.2; 12.5 mrad behind a teleop-like stream against 5.3).
+What is above is what it found. Not compared: the refusals' exact words.
 
 NOT HERE: /tf and /tf_static (nothing in Lite reads them yet; Lite's drawn
 view works the arm out from /joint_states), the controllers' state topics,
@@ -139,8 +142,11 @@ class Follower:
         self._before = None      # (t s, [positions]) where the joints were as it began
         self.received = 0
 
-    def take(self, msg, now: float):
-        """Take a trajectory, or return why the controller would refuse it."""
+    def take(self, msg, now: float, desired: list):
+        """Take a trajectory, or return why the controller would refuse it.
+
+        `desired` is where the joints are commanded as it arrives: its start.
+        """
         names = list(msg.joint_names)
         if not names:
             return 'Empty joint names.'
@@ -164,7 +170,7 @@ class Follower:
         if stamp != 0.0 and start + points[-1][0] < now:
             return 'Received trajectory with non-zero start time that ends in the past.'
         self._plan = (start, points)
-        self._before = None
+        self._before = (now, [float(v) for v in desired])
         self.received += 1
         return None
 
@@ -173,13 +179,11 @@ class Follower:
         if self._plan is None:
             return positions
         start, points = self._plan
-        if self._before is None:
-            self._before = (now, list(positions))
         t = now - start
         if t >= points[-1][0]:
             return list(points[-1][1])
-        # The joints' place as the trajectory began is its first point, at
-        # the time it was taken (which may be after the trajectory's start).
+        # Where the joints were commanded as the trajectory arrived is its
+        # first point, at the time it arrived.
         knots = [(self._before[0] - start, self._before[1])] + points
         for (ta, qa), (tb, qb) in zip(knots, knots[1:]):
             if t <= tb:
@@ -252,7 +256,7 @@ class ScreenArm(Node):
         return {j.name: j.position for j in self._joints}
 
     def _on_trajectory(self, follower, msg):
-        why = follower.take(msg, self._now())
+        why = follower.take(msg, self._now(), [self._command[j] for j in follower.joints])
         if why is not None:
             self.get_logger().error(f'{follower.name}: {why}', throttle_duration_sec=5.0)
 
@@ -268,14 +272,17 @@ class ScreenArm(Node):
         self._broadcast()
         for follower in self.followers.values():
             where = [self._by_name[j].position for j in follower.joints]
-            for name, value in zip(follower.joints, follower.command(now, where)):
+            ahead = follower.command(now + self.period, where)
+            for name, value in zip(follower.joints, ahead):
                 self._command[name] = value
 
     def _broadcast(self):
         msg = JointState()
         msg.header.stamp = self.get_clock().now().to_msg()
-        msg.name = [j.name for j in self._joints]
-        msg.position = [j.position for j in self._joints]
-        msg.velocity = [0.0 if 'velocity' in j.interfaces else math.nan for j in self._joints]
-        msg.effort = [0.0 if 'effort' in j.interfaces else math.nan for j in self._joints]
+        joints = sorted(self._joints, key=lambda j: j.name)
+        msg.name = [j.name for j in joints]
+        msg.position = [j.position for j in joints]
+        msg.velocity = [(0.0 * j.mimic[1] if j.mimic else 0.0)
+                        if 'velocity' in j.interfaces else math.nan for j in joints]
+        msg.effort = [0.0 if 'effort' in j.interfaces else math.nan for j in joints]
         self.states_pub.publish(msg)

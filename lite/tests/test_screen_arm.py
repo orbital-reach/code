@@ -89,41 +89,39 @@ def test_a_controller_of_another_kind_is_refused(tmp_path):
 
 def test_a_point_is_reached_in_a_straight_line_by_its_time():
     follower = screen_arm.Follower('c', ['a', 'b'])
-    assert follower.take(trajectory(['a', 'b'], (0.02, [1.0, -2.0])), now=10.0) is None
+    assert follower.take(trajectory(['a', 'b'], (0.02, [1.0, -2.0])), 10.0, [0.0, 0.0]) is None
     assert follower.command(10.0, [0.0, 0.0]) == [0.0, 0.0]
     assert follower.command(10.01, [0.0, 0.0]) == pytest.approx([0.5, -1.0])
     assert follower.command(10.02, [0.5, -1.0]) == pytest.approx([1.0, -2.0])
     assert follower.command(11.0, [1.0, -2.0]) == [1.0, -2.0]
 
 
-def test_it_starts_from_where_the_joints_are_at_the_first_update():
+def test_it_starts_from_where_the_joints_were_commanded_as_it_arrived():
+    """interpolate_from_desired_state, as the real controller (test_mock_arm.py)."""
     follower = screen_arm.Follower('c', ['a'])
-    follower.take(trajectory(['a'], (0.04, [4.0])), now=10.0)
-    # The first update comes 10 ms after it arrived, with the joint at 1.
-    assert follower.command(10.01, [1.0]) == [1.0]
-    assert follower.command(10.025, [1.0]) == pytest.approx([2.5])
+    follower.take(trajectory(['a'], (0.04, [4.0])), 10.0, [1.0])
+    # Wherever the joint is said to be, the line starts at the command, 1.
+    assert follower.command(10.01, [0.0]) == pytest.approx([1.75])
+    assert follower.command(10.02, [9.0]) == pytest.approx([2.5])
 
 
 def test_points_after_the_first_are_followed_in_turn():
     follower = screen_arm.Follower('c', ['a'])
-    follower.take(trajectory(['a'], (1.0, [1.0]), (2.0, [3.0])), now=0.0)
-    follower.command(0.0, [0.0])
+    follower.take(trajectory(['a'], (1.0, [1.0]), (2.0, [3.0])), 0.0, [0.0])
     assert follower.command(1.5, [9.0]) == pytest.approx([2.0])
 
 
 def test_a_new_trajectory_replaces_the_old_from_where_the_joints_are():
     follower = screen_arm.Follower('c', ['a'])
-    follower.take(trajectory(['a'], (1.0, [10.0])), now=0.0)
-    follower.command(0.0, [0.0])
-    follower.take(trajectory(['a'], (1.0, [-1.0])), now=0.5)
+    follower.take(trajectory(['a'], (1.0, [10.0])), 0.0, [0.0])
+    follower.take(trajectory(['a'], (1.0, [-1.0])), 0.5, [5.0])
     assert follower.command(0.5, [5.0]) == [5.0]
     assert follower.command(1.0, [5.0]) == pytest.approx([2.0])
 
 
 def test_joint_names_in_another_order_are_mapped_by_name():
     follower = screen_arm.Follower('c', ['a', 'b'])
-    follower.take(trajectory(['b', 'a'], (0.1, [2.0, 1.0])), now=0.0)
-    follower.command(0.0, [0.0, 0.0])
+    follower.take(trajectory(['b', 'a'], (0.1, [2.0, 1.0])), 0.0, [0.0, 0.0])
     assert follower.command(0.1, [0.0, 0.0]) == [1.0, 2.0]
 
 
@@ -137,11 +135,11 @@ def test_joint_names_in_another_order_are_mapped_by_name():
 ])
 def test_a_trajectory_the_controller_would_refuse_is_refused(msg, why):
     follower = screen_arm.Follower('c', ['a', 'b'])
-    assert why in follower.take(msg, now=0.0)
+    assert why in follower.take(msg, 0.0, [0.0, 0.0])
     assert follower.command(1.0, [7.0, 8.0]) == [7.0, 8.0]
 
 
-def test_joint_states_lag_the_command_by_one_update_as_the_mock_arm_does(ros, arm):
+def test_joint_states_say_where_the_trajectory_is_as_the_mock_arm_does(ros, arm):
     heard = []
     listener = Node('listener')
     listener.create_subscription(JointState, '/joint_states', heard.append, 10)
@@ -155,19 +153,20 @@ def test_joint_states_lag_the_command_by_one_update_as_the_mock_arm_does(ros, ar
         arm.clock.t += 0.01
         arm.update()
     spin_all(listener)
-    said = [list(m.position)[:6] for m in heard]
+    said = [[dict(zip(m.name, m.position))[j] for j in ARM] for m in heard]
     start = [0.0, 0.43, -1.33, -0.08, -0.08, 0.1]
 
     def share(s):
         return [a + (b - a) * s for a, b in zip(start, goal)]
-    # It arrived at 0 s, and is reached at 0.04 s. Update 1 (0.01 s) says the
-    # start, then commands the start: its segment begins there and then.
-    # Each update after says what the one before commanded: 1/3 of the way
-    # at 0.02 s, 2/3 at 0.03 s, the goal at 0.04 s.
+    # It arrived at 0 s and is reached at 0.04 s, from the start. Update 1
+    # (0.01 s) says what was commanded before it, the start, and commands
+    # the trajectory as it will be at 0.02 s; each update after says that
+    # command, so what is said is where the trajectory is: half the way at
+    # 0.02 s, three quarters at 0.03 s, the goal at 0.04 s.
     assert said[0] == pytest.approx(start)
-    assert said[1] == pytest.approx(start)
-    assert said[2] == pytest.approx(share(1 / 3))
-    assert said[3] == pytest.approx(share(2 / 3))
+    assert said[1] == pytest.approx(share(0.5))
+    assert said[2] == pytest.approx(share(0.75))
+    assert said[3] == pytest.approx(goal)
     assert said[4] == pytest.approx(goal)
 
 
