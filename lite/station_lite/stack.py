@@ -194,6 +194,10 @@ class Stack:
         self.view_source = ViewSource(ViewConfig(_share('arm_description', 'rviz',
                                                         'station_arm.rviz')))
         self.nodes += [self.enclosure, self.view_source]
+        # Sound: the station's own sound node, pygame playing (sound.py).
+        from station_lite.sound import make_sound_node
+        self.sound = make_sound_node(description(tool), self.arm.positions)
+        self.nodes.append(self.sound)
         self._executor = SingleThreadedExecutor()
         for node in self.nodes:
             self._executor.add_node(node)

@@ -57,6 +57,7 @@ MISSION = os.environ.get('LITE_MISSION')
 GRAB = os.environ.get('LITE_GRAB')
 SIZE = os.environ.get('LITE_SIZE')       # e.g. 1366x728: each window, before the grab
 KEY = os.environ.get('LITE_KEY')         # a key held for the push, in place of a control
+LISTEN = os.environ.get('LITE_LISTEN')   # press LISTEN on the mission's page, once open
 GIVE_UP_S = 60.0
 report = {'events': []}
 kept = {}
@@ -188,6 +189,19 @@ def probe(qt_app):
                 hold(now_widget, 1.0)
             if KEY and 'held_keys' not in report:
                 report['held_keys'] = sorted(kept['shell'].lite_keyboard.held)
+            if LISTEN and 'listen' not in state and now >= state['mid']:
+                from PyQt5.QtWidgets import QPushButton
+                shell = kept['shell']
+                buttons = [b for w in shell.windows for b in w.findChildren(QPushButton)
+                           if b.objectName() == 'missionSpeakButton' and b.isVisible()]
+                state['listen'] = True
+                report['listen'] = {'buttons': len(buttons)}
+                if buttons:
+                    buttons[0].click()
+            if LISTEN and state.get('listen') and 'busy' not in report.get('listen', {}):
+                voice = kept['stack'].sound._voice
+                if voice.read:
+                    report['listen'].update(busy=voice.busy, read=voice.read)
             if 'sockets' not in report and now >= state['mid']:
                 report['sockets'] = sockets()
                 report['children'] = children()

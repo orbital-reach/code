@@ -32,7 +32,7 @@ def flown(tmp_path_factory):
     lite_home.mkdir()
     # Flown as Lite is, from the keyboard (keyboard.py): Q, up, held.
     env = {'HOME': str(home), 'PATH': '/usr/bin:/bin', 'QT_QPA_PLATFORM': 'offscreen',
-           'STATION_LITE_HOME': str(lite_home), 'LITE_KEY': 'q'}
+           'STATION_LITE_HOME': str(lite_home), 'LITE_KEY': 'q', 'SDL_AUDIODRIVER': 'dummy'}
     # stdin from nowhere: a shell's own stdin can be a socket (lite_drive's
     # sockets()), and it would be counted as Lite's.
     done = subprocess.run([sys.executable, str(DRIVE), '3'], capture_output=True,
@@ -103,3 +103,22 @@ def test_it_fits_a_laptop_and_shows_nothing_that_needs_the_trailer(flown):
     widths = {int(s): w for s, w in widths.items()}
     assert sorted(widths) == [2, 4, 6] and min(widths.values()) > 800
     assert slots == min(widths, key=widths.get)
+
+
+def test_listen_reads_a_mission_page_spoken_ahead(tmp_path):
+    """LISTEN on Block Tower Training's briefing: Lite's voice reads that page."""
+    from station_lite import sound
+    if not sound.VOICE_DIR.is_dir():
+        pytest.skip('lite/data/voice is not made here (lite/tools/make_voice.py)')
+    lite_home = tmp_path / 'lite'
+    lite_home.mkdir()
+    env = {'HOME': str(tmp_path), 'PATH': '/usr/bin:/bin', 'QT_QPA_PLATFORM': 'offscreen',
+           'STATION_LITE_HOME': str(lite_home), 'SDL_AUDIODRIVER': 'dummy',
+           'LITE_MISSION': 'block_tower', 'LITE_KEY': 'q', 'LITE_LISTEN': '1'}
+    done = subprocess.run([sys.executable, str(DRIVE), '3'], capture_output=True,
+                          stdin=subprocess.DEVNULL, text=True, timeout=180, env=env)
+    lines = [ln for ln in done.stdout.splitlines() if ln.startswith('LITE_DRIVE ')]
+    assert done.returncode == 0 and lines, done.stderr[-3000:]
+    listen = json.loads(lines[-1][len('LITE_DRIVE '):])['listen']
+    assert listen['buttons'] == 1 and listen['read'] == 1
+    assert 'not spoken ahead' not in done.stderr

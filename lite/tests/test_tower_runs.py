@@ -28,7 +28,7 @@ def test_block_tower_training_can_be_finished_through_the_gui(tmp_path):
     lite_home = tmp_path / 'lite'
     lite_home.mkdir()
     env = {'HOME': str(tmp_path), 'PATH': '/usr/bin:/bin', 'QT_QPA_PLATFORM': 'offscreen',
-           'STATION_LITE_HOME': str(lite_home)}
+           'STATION_LITE_HOME': str(lite_home), 'SDL_AUDIODRIVER': 'dummy'}
     done = subprocess.run([sys.executable, str(DRIVE)], capture_output=True, text=True,
                           stdin=subprocess.DEVNULL, timeout=600, env=env, cwd=DRIVE.parent)
     lines = [ln for ln in done.stdout.splitlines() if ln.startswith('TOWER_DRIVE ')]

@@ -11,10 +11,14 @@ for (`rclpy`, `PyKDL`), and on the station host a compiled PyKDL sits in
 dist-packages too. The order is run_lite.py's.
 """
 
+import os
 from pathlib import Path
 import sys
 
-import pytest
+# Sound plays to SDL's dummy output in tests: nothing aloud on the station host.
+os.environ.setdefault('SDL_AUDIODRIVER', 'dummy')
+
+import pytest  # noqa: E402 - after the audio driver is chosen
 
 LITE = Path(__file__).resolve().parents[1]
 WORKSPACE = LITE.parent

@@ -132,8 +132,8 @@ What stays shared is the source in this repo, so that a fix is made once.
 | The mock arm, `ros2_control`, its controllers, `robot_state_publisher` | A "screen arm" node in Lite: joints follow the trajectory teleop publishes, and it says `/joint_states` | Plain Python |
 | RViz, and Gazebo's camera pictures | One 3D view drawn with Qt's ordinary painter (QPainter), from numpy. No OpenGL | It uses no graphics card and no driver: what draws the buttons draws the arm. Measured in section 6 |
 | Gazebo's twin and `twin_scene.py` | `sim_scenes.py` unchanged (its rules are not physics), feeding the drawn view | It imports numpy and yaml only |
-| GStreamer | pygame's mixer; a mission's music converted to OGG when the Lite bundle is made | pygame publishes Windows builds that carry their own decoders, so the laptop's codecs do not matter. Not yet run by us |
-| Piper, the voice | Voice lines made on the OptiPlex when the bundle is made, with the station's own voice | Nothing about speech runs on the laptop |
+| GStreamer | pygame's mixer; a mission's music converted to OGG when the Lite bundle is made | pygame publishes Windows builds that carry their own decoders, so the laptop's codecs do not matter. Built 2026-11-22 (`station_lite/sound.py`); not run on Windows or a speaker yet |
+| Piper, the voice | Voice lines made on the OptiPlex when the bundle is made, with the station's own voice | Nothing about speech runs on the laptop. Built 2026-11-22 (`lite/tools/make_voice.py`) |
 | PyQt5 from apt | PyQt5 from PyPI | It publishes Windows builds. Not yet run by us |
 | xacro at launch | The description expanded ahead, one URDF per tool | A text file |
 | `colcon`, launch files, the desktop icon | One packaged program (PyInstaller) in an installer IT can push | A common route for PyQt programs. Not yet run by us |
@@ -440,6 +440,12 @@ the window fits; its least height is 608 px. Of the 1,574: the operations
 side 556, the cameras side 1,014 (its grid of three across 630, PATH 330).
 A grab at 1356x700 showed every part, CONTROLS scrolling sideways (s4).
 
+**The voice spoken ahead** (2026-11-22, `lite/tools/make_voice.py`): the 13
+seed missions have 100 pages, all different; Piper (`en_US-ljspeech-high`,
+the station's) spoke them in 6 min 14 s on the OptiPlex, at most 455 MB of
+memory, into 43.9 MB of WAV. Too big to leave so in an installer:
+converting to OGG, which pygame plays, is the packaging's to do.
+
 **Step 2: the twin and the ARM VIEW drawn** (2026-11-22, the OptiPlex, load
 average under 1 unless said):
 
@@ -543,9 +549,21 @@ Steps 1 to 3 need no Windows machine.
    suite: 3,358 passed, 1 skipped); `lite/tests/test_windows.py` acts both
    out and loads Lite and the station's GUI, and fails with either mend
    undone. And `run_lite.py` starts Python in UTF-8 mode on Windows, whose
-   own code page would misread the station's files. Not yet: sound,
-   packaging, and a run on Windows itself, which needs a Windows machine or
-   virtual machine.*
+   own code page would misread the station's files.*
+
+   *Sound, 2026-11-22: the station's own sound node runs in Lite with every
+   rule of it, handed pygame players through the arguments its tests use
+   (`station_lite/sound.py`): the music on pygame's mixer, and the voice
+   reading pages Piper spoke ahead, here, with the station's own helper,
+   voice and settings (`lite/tools/make_voice.py`; s6). LISTEN on a seed
+   mission's page reads it (test_lite_runs.py). Not yet: a teacher's
+   objects' sounds (Lite gives the node a player that plays nothing), a
+   page a teacher writes in Lite (not spoken ahead: not read, said once in
+   the log), and any sound from a real speaker (the tests use SDL's dummy
+   output).*
+
+   *Not yet: packaging, and a run on Windows itself, which needs a Windows
+   machine or virtual machine.*
 5. **The IT package,** and a school laptop when one can be had. *Not
    started.*
 
@@ -628,6 +646,10 @@ it. The station's packages are imported from `src/`, not copied.
   alone.
 - `station_lite/laptop.py` fits the station's window to one screen, and
   `station_lite/keyboard.py` flies the arm from the keys (s4).
+- `station_lite/sound.py` gives the station's sound node pygame players;
+  `lite/tools/make_voice.py` speaks every seed mission's page ahead into
+  `lite/data/voice`, which is not in git (`lite/.gitignore`): run it on the
+  station host, where Piper is, and the packaging will.
 
 `.gitignore` ignores any folder named `build`, `bin` or `lib`, at any
 depth: do not name one so under `lite/`.
@@ -953,3 +975,27 @@ quit, reaching into a panel Qt had already destroyed; both of Lite's
 application filters now come off at `aboutToQuit`, and the keyboard's
 checks that its panel and window still exist. Two runs after that exited
 cleanly, and the test since: likely, not proven.
+
+### 2026-11-22, Windows's start-up, and sound
+
+**Read every module Lite loads, not the ones expected.** The two things that
+would have stopped Lite starting on Windows were in station_app and
+children.py, which nobody would have named: a signal Windows has not, and a
+C library loaded as the module is imported. Found by listing all 167 modules
+Lite loads and searching them, then acted out in a test that fails with
+either mend undone.
+
+**A station node built with seams runs whole.** The sound node already took
+its music, voice, object sounds and the arm's position as arguments, for its
+own tests. Lite hands it pygame players there and runs the rest unchanged:
+the ducking, the volume, the muting and the state codes are the station's.
+
+**The helper drops a page when a newer one waits.** Piper's helper, built to
+follow a child clicking LISTEN on page after page, skips any request older
+than the one waiting. A tool sending a hundred pages at once would have had
+one spoken. make_voice.py sends one and waits for its `done`.
+
+**A test of mine could have sounded aloud.** The tower test made its own
+environment for Lite and left out the dummy audio driver the others set; it
+passed, and nothing sounded because the mission has no music and the test
+presses no LISTEN. It sets the dummy driver now.
