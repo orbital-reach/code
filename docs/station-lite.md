@@ -535,7 +535,17 @@ Steps 1 to 3 need no Windows machine.
    passed in 101.1 s), and four breaks of the keyboard each failed
    test_keyboard.py or test_lite_runs.py.*
 4. **Windows.** Sound, file paths, packaging, and a run in a small Windows
-   virtual machine with no graphics card. *Not started.*
+   virtual machine with no graphics card. *In progress. Done 2026-11-22:
+   what would have stopped Lite starting on Windows, found by reading every
+   module Lite loads (167): station_app named `signal.SIGHUP`, and
+   children.py called `ctypes.CDLL(None)` as it was imported, both errors on
+   Windows. Mended in the station, nothing changed on Linux (the station's
+   suite: 3,358 passed, 1 skipped); `lite/tests/test_windows.py` acts both
+   out and loads Lite and the station's GUI, and fails with either mend
+   undone. And `run_lite.py` starts Python in UTF-8 mode on Windows, whose
+   own code page would misread the station's files. Not yet: sound,
+   packaging, and a run on Windows itself, which needs a Windows machine or
+   virtual machine.*
 5. **The IT package,** and a school laptop when one can be had. *Not
    started.*
 

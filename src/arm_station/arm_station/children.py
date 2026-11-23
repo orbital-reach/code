@@ -13,7 +13,13 @@ _PR_SET_PDEATHSIG = 1
 # Loaded here, not in the child: between fork and exec only async-signal-safe
 # work is safe, and the bridge's executor thread exists, so a dlopen there
 # could deadlock on a lock that thread held at the fork.
-_libc = ctypes.CDLL(None, use_errno=True)
+# Not on Windows, where Station Lite (D-069) imports this and starts none
+# of these children: there CDLL(None) is an error (TypeError or OSError,
+# not checked on Windows; both are taken), and was one at import.
+try:
+    _libc = ctypes.CDLL(None, use_errno=True)
+except (TypeError, OSError):
+    _libc = None
 
 
 def die_with_parent():

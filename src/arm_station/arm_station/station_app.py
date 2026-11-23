@@ -59,7 +59,9 @@ CAMERA_CHECK_HZ = 4
 # The signals that end a session: Ctrl+C, kill and kill_sim.sh, and the
 # launcher's terminal window closing. Each one quits the event loop, so the
 # bridge is stopped in order rather than the window outliving its ROS link.
-QUIT_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+QUIT_SIGNALS = tuple(getattr(signal, name) for name in ('SIGINT', 'SIGTERM', 'SIGHUP')
+                     # Windows has no SIGHUP: Station Lite (D-069) runs this there.
+                     if hasattr(signal, name))
 
 # Python runs a signal handler only between bytecodes on the main thread, and
 # Qt's event loop is C++, so a handler can wait until some Python code next
