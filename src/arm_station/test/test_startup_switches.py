@@ -958,6 +958,40 @@ def test_the_first_bit_clocked_in_is_the_last_chips_qh(sender):
     assert sender.shift_order(bits)[0] == 23 and sender.shift_order(bits)[-1] == 0
 
 
+CHECKER = WS / 'scripts' / 'panel_output_check.py'
+
+
+def test_the_light_checker_writes_each_output_as_the_sender_does(sender):
+    """scripts/panel_output_check.py says a light that comes on in it comes on
+    for the station too: the same pins, edges and order for every output, and
+    its names count the way the station's wiring does."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('panel_output_check', CHECKER)
+    checker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(checker)
+    # One stub RPi.GPIO serves both modules: record each write in turn.
+    assert checker.GPIO is sender.GPIO
+    calls = []
+    sender.GPIO.output = lambda pin, value: calls.append((pin, value))
+    wiring = pw.load()[0]
+    names = checker.output_names(wiring.outputs)
+    chain = [f'OR{n}' for n in range(1, 1 + wiring.outputs // 8)]
+    for i, name in enumerate(names):
+        bits = checker.one_hot(wiring.outputs, i)
+        sender.write_outputs(bits)
+        sent = calls[:]
+        del calls[:]
+        checker.write_outputs(bits)
+        checked = calls[:]
+        del calls[:]
+        assert checked == sent and len(sent) == 3 * wiring.outputs + 2, name
+        match = pw.OUT_PIN_RE.match(name)
+        assert chain.index(match.group(1)) * 8 + pw.OUT_LETTERS.index(match.group(2)) == i
+    assert (checker.DATA, checker.CLOCK, checker.LATCH, checker.ENABLE) == (
+        sender.OUT_DATA, sender.OUT_CLOCK, sender.OUT_LATCH, sender.OUT_ENABLE)
+    assert names[0] == 'OR1.QA' and names[-1] == f'OR{len(chain)}.QH'
+
+
 def test_with_no_station_the_pi_blinks_light_a_alone(sender):
     wiring = pw.load()[0]
     own = sender.own_pattern(wiring.outputs, wiring.lights['A'])
