@@ -54,6 +54,7 @@ PUSH_S = float(sys.argv[1]) if len(sys.argv) > 1 else 3.0
 CONTROL = sys.argv[2] if len(sys.argv) > 2 else None
 MISSION = os.environ.get('LITE_MISSION')
 GRAB = os.environ.get('LITE_GRAB')
+SIZE = os.environ.get('LITE_SIZE')       # e.g. 1366x728: each window, before the grab
 GIVE_UP_S = 60.0
 report = {'events': []}
 kept = {}
@@ -190,6 +191,23 @@ def probe(qt_app):
             report['after'] = joints()
             stack = kept['stack']
             world = stack.scene.world
+            shell = kept['shell']
+            from PyQt5.QtWidgets import QWidget
+            # The trailer's own controls, named here, not taken from laptop.py:
+            # a name dropped there must still be seen showing here.
+            trailer_only = ('cameraRestart', 'cameraGroup', 'shutdownButton', 'blockCode')
+            named = [w for win in shell.windows for w in win.findChildren(QWidget)
+                     if w.objectName() in trailer_only]
+            box = shell.ops_view.control_panel.mode_box
+            report['laptop'] = {
+                'windows': len(shell.windows),
+                'named': sorted({w.objectName() for w in named}),
+                'named_showing': sorted({w.objectName() for w in named if w.isVisible()}),
+                'flashlight_showing': shell.ops_view.control_panel.flashlight.isVisible(),
+                'grid': list(shell.lite_grid) if shell.lite_grid else None,
+                'tiles': sorted(shell.cameras_view.panel._tiles),
+                'modes': [box.itemText(i) for i in range(box.count())],
+                'maximized': all(w.isMaximized() for w in shell.windows)}
             report['twin'] = {
                 'scene': world.scene.name if world is not None else None,
                 'running': stack.sim_cameras.running,
@@ -198,6 +216,9 @@ def probe(qt_app):
                 'drawing_s': round(stack.sim_cameras.draw_s, 3)}
             if GRAB:
                 for i, window in enumerate(kept['shell'].windows):
+                    if SIZE:
+                        window.showNormal()
+                        window.resize(*(int(v) for v in SIZE.split('x')))
                     window.grab().save(f'{GRAB}/window_{i}.png')
             report['memory_kb'] = {
                 line.split(':')[0]: int(line.split()[1])

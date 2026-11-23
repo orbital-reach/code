@@ -3554,7 +3554,8 @@ the lessons are in `docs/station-lite.md`; the code is in `lite/`, and
       with no ROS on the path. Done 2026-11-21, on this Linux machine
 - [x] 2. The drawn ARM VIEW and scenes. Done when Block Tower Training can
       be finished. Done 2026-11-22, through the GUI in assisted mode
-- [ ] 3. The laptop layout, and hardware-only controls hidden
+- [x] 3. The laptop layout, and hardware-only controls hidden. Done
+      2026-11-22: one window, fitted to the screen's width
 - [ ] 4. Windows: sound, paths, packaging, a run in a small virtual machine
 - [ ] 5. The IT package, and a school laptop when one can be had
 
@@ -3585,6 +3586,15 @@ finishes Block Tower Training through the GUI in assisted mode: 1 passed in
 window's timers run late with a mission open; a mission's first leg is
 planned before its things are on /objects (also expected on the station,
 not looked at there).
+
+**Step 3's evidence** (2026-11-22, `docs/station-lite.md` s4 and s6):
+`lite/station_lite/laptop.py` fits the station's own `single_window` to
+one screen with its code unchanged: as many camera views at once as the
+width takes (4 on a 1366 laptop: the window's least width 1,268 px
+against the station's 1,574), only the twin's views, and no control that
+needs the trailer. Lite's screen arm also now follows a trajectory as the
+real mock arm does, held against it by `test_mock_arm.py`. Open, the
+user's: CONTROLS scrolls sideways at 1366 with PATH open.
 
 ## One window on each monitor · `BUILT 2026-11-16`, opened from the icon
 

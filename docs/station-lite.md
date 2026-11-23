@@ -7,7 +7,8 @@
 > no ROS on the path, on this Linux machine. **Step 2 is done
 > (2026-11-22):** the SIMULATION views and the ARM VIEW are drawn without
 > a graphics card, and Block Tower Training was finished through the GUI.
-> Nothing has run on Windows,
+> **Step 3 is done (2026-11-22):** one window that fits a 1366x768 laptop,
+> no control that needs the trailer. Nothing has run on Windows,
 > and no school laptop has been seen. Section 7 says what is built; when a
 > step has been run, say so there and in this banner, with the date and
 > what was seen.
@@ -158,9 +159,24 @@ TOOL choices that need hardware, SCAN OPTIONS, the Flashlight slider and
 everything else in "left out" above. A control that can never work on a
 laptop is not shown.
 
-New work, not yet designed: a layout for a laptop screen. The station's
-window opens at 1280x800 (`ui/shell.py`) and its layouts were measured at
-1920x1080.
+**As built (2026-11-22, `station_lite/laptop.py`):** the station's own
+`single_window` layout, maximized, with as many camera views at once as
+the screen's width takes (4 on a 1366-wide laptop, the other two in the
+strip under them), only the twin's six views, and hidden: RESTART
+CAMERAS, the CAMERAS / SIMULATION switch, SHUT DOWN (Lite ends with its
+window), BLOCK CODE, the Flashlight, and the Startup switches page.
+SWITCH TO REAL ARM, TURN ARM ON, the TOOL list and SCAN OPTIONS were in
+none of Lite's grabs. The TOOL list waits for arm_power to say what is
+fitted (`ui/views.py`), and SCAN OPTIONS for a lidar cloud, neither of
+which Lite has; why the other two do not show was not read. The
+station's code is unchanged.
+
+**Open, the user's to choose:** at 1366 wide with PATH open, CONTROLS has
+under 500 px and scrolls sideways, so its right-hand column (STOP,
+Invisible walls, Speed, Previous and Next) is behind a scroll bar. All of
+it is there; STOP is not always in sight. Keeping it in sight means a
+narrower arrangement of the station's CONTROLS, which is the station's
+code.
 
 ## 5. What IT gets
 
@@ -400,6 +416,21 @@ it fails now; why was not found. The 9th test since asserts that Lite's
 side imported the workspace's own screen_arm.py (CLAUDE.md, "A mutation
 patched into a module the tests load by file path lands in a second copy").
 
+**The window on a laptop** (2026-11-22, offscreen, Block Tower Training
+open, PATH open; each window's least width, `minimumSizeHint`):
+
+| | least width |
+|---|---|
+| The station's `single_window` as it is | 1,574 px |
+| ...with the trailer-only controls hidden (laptop.py) | 1,476 px |
+| ...and 4 camera views at once in place of 6 | 1,268 px |
+| ...and 2 views at once (two bigger tiles) | 1,524 px |
+
+So a 1366x768 laptop (about 1,356 px inside the frame) gets 4 at once, and
+the window fits; its least height is 608 px. Of the 1,574: the operations
+side 556, the cameras side 1,014 (its grid of three across 630, PATH 330).
+A grab at 1356x700 showed every part, CONTROLS scrolling sideways (s4).
+
 **Step 2: the twin and the ARM VIEW drawn** (2026-11-22, the OptiPlex, load
 average under 1 unless said):
 
@@ -484,8 +515,13 @@ Steps 1 to 3 need no Windows machine.
    mesh markers; the flashlight; block code's edits to the scene. Open: the
    window's timers run late with a mission open (s6); the first leg of a
    mission is planned before its things are on /objects (s9).*
-3. **The laptop layout,** and the hardware-only controls hidden. *Not
-   started.*
+3. **The laptop layout,** and the hardware-only controls hidden. *Done,
+   2026-11-22 (s4, "As built"): `station_lite/laptop.py`, applied to the
+   window the station builds. test_lite_runs.py checks it on the real
+   window: one maximized window, each trailer-only control a widget the
+   station builds and none showing, only the twin's six tiles, no Startup
+   switches; four breaks of a copy each failed it. Not on a real laptop:
+   sized offscreen at 1356x700.*
 4. **Windows.** Sound, file paths, packaging, and a run in a small Windows
    virtual machine with no graphics card. *Not started.*
 5. **The IT package,** and a school laptop when one can be had. *Not
@@ -817,3 +853,54 @@ second.
 **A count in a commit message, said of two runs, came from one.** "Two runs
 before it: 77.2 s of CPU" (only the second was timed). Amended before any
 push.
+
+### 2026-11-22, the real mock arm beside Lite's, and the laptop
+
+**The real controller looks one period ahead.** Lite's screen arm had
+followed a trajectory from where the joints were at the first update after
+it came, sampled at the update's own time, which is how ros2_control was
+remembered. Beside the real mock arm it was about 10 ms behind (half of a
+0.5 s step at 265.6 ms against 254.2), and its joints came in the
+description's order where the real broadcaster sorts them. Both fixed, and
+the comparison is a test now (s6).
+
+**A break passed once, and nobody knows why.** A copy with the screen arm
+sampling at the update again passed every comparison test, under the same
+1.5 mrad limit on the stream, where the same break, measured directly, was
+2.4 mrad from the real arm's figure. Rerun with a check that Lite's side imported the workspace's own
+screen_arm.py, it failed as it should. The check stays; the cause was not
+found.
+
+**One number read off samples is the wrong number.** The half-way time
+of the step, read off 10 ms samples, moved 3 ms between two Lite runs with
+nothing changed, and the test's first limits would have made it flaky. A
+delay fitted by least squares to the whole straight part moved 0.2 ms, and
+told the break (10.3 ms) from the fix (0.3 to 0.5) at once.
+
+**Forbid exact names, not words, once more.** `'_before = None' not in t`,
+to prove a lazy start gone, fired on the constructor's own `self._before =
+None`. It stopped before writing; the first comparison after it ran the old
+code, and showed it.
+
+**Two measurements of the laptop window, taken too early or of nothing.**
+The first width probe printed three lines and stopped: Qt 5's `findChildren`
+with the name `''` finds only widgets with no name, and every view has one.
+And the camera grid first chose six, from widths that were all 1,232 px:
+it measured as the window first showed, when the cameras side still showed
+its empty CAMERAS group. It chooses now when SIMULATION first shows.
+
+**A probe's error in a Qt timer leaves the program running.** The first
+probe hung until `timeout` killed it, and printed nothing: its exception
+was in a timer callback, which Qt only reports, and its output was a pipe,
+buffered. `python3 -u`, and a look at stderr, showed it at once.
+
+**A control the station makes later.** BLOCK CODE's button exists only
+after the window first shows, so hiding it as the window showed left it
+there, as a grab showed. Lite's filter is on the whole application now,
+by name, whenever any widget is shown.
+
+**Two tests of mine that could not fail.** One checked that each name
+laptop.py hides is hidden, taking the names from laptop.py: drop a name
+there and the test drops it too. One ended `... or slots == 6`. Both
+rewritten, the names fixed in the test, and each break of a copy then
+failed them.

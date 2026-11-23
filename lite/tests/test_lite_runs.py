@@ -80,3 +80,22 @@ def test_nothing_went_wrong_in_the_log(flown):
     bad = [ln for ln in log.splitlines()
            if ln.startswith(('[ERROR]', '[FATAL]')) or 'Traceback' in ln]
     assert not bad, bad
+
+
+def test_it_fits_a_laptop_and_shows_nothing_that_needs_the_trailer(flown):
+    """Step 3 (docs/station-lite.md s7): one window, filled; no trailer-only control."""
+    report, _log, _files = flown
+    fit = report['laptop']
+    assert fit['windows'] == 1 and fit['maximized']
+    # Each trailer-only control is a widget the station really builds...
+    assert fit['named'] == ['blockCode', 'cameraGroup', 'cameraRestart', 'shutdownButton']
+    # ...and none of them, nor the flashlight, is showing as the run ends.
+    assert fit['named_showing'] == [] and not fit['flashlight_showing']
+    assert fit['tiles'] == ['sim_back_left', 'sim_back_right', 'sim_front_left',
+                            'sim_front_right', 'sim_overhead', 'sim_wrist']
+    assert 'Startup switches' not in fit['modes'] and fit['modes']
+    # Offscreen, the screen is 800 px wide and no choice fits: the narrowest.
+    slots, widths = fit['grid']
+    widths = {int(s): w for s, w in widths.items()}
+    assert sorted(widths) == [2, 4, 6] and min(widths.values()) > 800
+    assert slots == min(widths, key=widths.get)

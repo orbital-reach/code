@@ -58,6 +58,26 @@ def stand_in_for_gazebo_and_rviz(station_app, stack) -> None:
     station_app.twin_available = lite_twin.available
 
 
+def fit_for_a_laptop(station_app, stack, config_home) -> None:
+    """One window, the cameras Lite draws, and no control that needs the trailer (laptop.py).
+
+    The camera list the GUI is built from is cut to the twin's views, and
+    the window is fitted as it is shown: the shell's class is wrapped where
+    station_app looks it up, as a subclass of whatever is there now.
+    """
+    from station_lite import laptop
+    laptop.write_station_config(config_home)
+    cameras = station_app.open_cameras
+    station_app.open_cameras = lambda: laptop.lite_cameras(cameras(), stack.sim_cameras.cameras)
+    base = station_app.ShellController
+
+    class LiteShell(base):
+        def show_all(self, *args, **kwargs):
+            super().show_all(*args, **kwargs)
+            self.lite_hidden = laptop.fit(self)
+    station_app.ShellController = LiteShell
+
+
 def main(argv=None) -> int:
     home = lite_home.lite_home()
     os.environ.update(lite_home.station_environment(home))
@@ -70,6 +90,7 @@ def main(argv=None) -> int:
     rclpy.init()
     stack = lite_stack.Stack(choose_tool(config_home), config_home)
     stand_in_for_gazebo_and_rviz(station_app, stack)
+    fit_for_a_laptop(station_app, stack, config_home)
     stack.start()
     try:
         return station_app.main(list(sys.argv[1:] if argv is None else argv))
