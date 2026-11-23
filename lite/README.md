@@ -24,3 +24,9 @@ out of it, and nothing here is installed on the station.
 - `tests/` runs anywhere; `tests_against_real/` holds Lite up against ROS,
   so it needs the station host.
 - `tools/` holds scripts run by hand.
+- `packaging/station_lite.spec` builds Lite into one folder, with
+  PyInstaller; the spec's docstring says how, and with which Python:
+
+      cd lite/packaging
+      pyinstaller --noconfirm station_lite.spec
+      STATION_LITE_SELFTEST=30 dist/StationLite/StationLite

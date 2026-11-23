@@ -8,7 +8,9 @@
 > (2026-11-22):** the SIMULATION views and the ARM VIEW are drawn without
 > a graphics card, and Block Tower Training was finished through the GUI.
 > **Step 3 is done (2026-11-22):** one window that fits a 1366x768 laptop,
-> no control that needs the trailer. Nothing has run on Windows,
+> no control that needs the trailer. **Step 4 is under way:** Lite
+> packaged by PyInstaller and flown from the package (2026-11-23), here, as
+> a Linux package. Nothing has run on Windows,
 > and no school laptop has been seen. Section 7 says what is built; when a
 > step has been run, say so there and in this banner, with the date and
 > what was seen.
@@ -136,7 +138,7 @@ What stays shared is the source in this repo, so that a fix is made once.
 | Piper, the voice | Voice lines made on the OptiPlex when the bundle is made, with the station's own voice | Nothing about speech runs on the laptop. Built 2026-11-22 (`lite/tools/make_voice.py`) |
 | PyQt5 from apt | PyQt5 from PyPI | It publishes Windows builds. Not yet run by us |
 | xacro at launch | The description expanded ahead, one URDF per tool | A text file |
-| `colcon`, launch files, the desktop icon | One packaged program (PyInstaller) in an installer IT can push | A common route for PyQt programs. Not yet run by us |
+| `colcon`, launch files, the desktop icon | One packaged program (PyInstaller) in an installer IT can push | A common route for PyQt programs. Built and flown here as a Linux package, 2026-11-23 (s6); not yet on Windows, nor in an installer |
 
 Swapped out because the station's choice was the risk, not because it
 cannot work: PyKDL has a Windows build on conda-forge and none was found
@@ -446,6 +448,41 @@ the station's) spoke them in 6 min 14 s on the OptiPlex, at most 455 MB of
 memory, into 43.9 MB of WAV. Too big to leave so in an installer:
 converting to OGG, which pygame plays, is the packaging's to do.
 
+**The package** (`lite/packaging/station_lite.spec`; PyInstaller 6.22.3
+in a venv over this machine's Python 3.12.3, so with apt's PyQt5 5.15.10
+(Qt 5.15.13), numpy 1.26.4 and pygame 2.5.2. A Linux package: none of
+these sizes is Windows'):
+
+| | on disk (`du -sh`) |
+|---|---|
+| The first build, 2026-11-22, with everything `collect_submodules` reaches | 521 MB |
+| ...with OpenCV left out, 2026-11-23 | 228 MB, 991 files |
+| of which `data/` (the voice, as WAV, 43 MB of it) | 44 MB |
+
+OpenCV came in only because the spec gathers every module of arm_station
+and arm_vision: four import it (`radar/draw.py`, `shake/draw.py`,
+`tag_detector.py`, `tags.py`), and a running Lite loads none of them (592
+modules with Block Tower Training open, OpenCV not among them, one run).
+A second run listed what else it loads besides its own code and Python's:
+PyQt5, numpy, pygame and PyYAML; and `pkg_resources`, which pygame tries
+and does without (`pygame/pkgdata.py`), and what Ubuntu's Python loads at
+its own start (apport's hook, matplotlib's `mpl_toolkits`), which a bare
+`python3` loads too. The largest single file left is Qt's ICU data,
+30 MB, from apt's Qt. Three builds were timed: 22.1, 22.2 and 25.6 s.
+
+Built from a shell with ROS sourced, the package had 11 more files and
+236 MB: Gazebo's transport (`gz.transport13`), with protobuf and ZeroMQ,
+through an import `twin_scene.py` makes inside the method Lite replaces.
+With `gz` left out as well, the builds from the two shells held the same
+991 files.
+
+**The selftest from the package** (2026-11-23, offscreen; five runs, each
+of its own build, the last with its stdout and stderr closed): ready
+0.95-1.05 s after `station_lite/app.py` loaded, and Q held for 1 s moved a
+joint 0.206-0.219 rad. From source, one run: 0.98 s and 0.193 rad. With
+stdout and stderr closed, the package wrote its log (18 `[INFO]` lines and
+the selftest's) to `lite.log` and the line to `selftest.json`.
+
 **Step 2: the twin and the ARM VIEW drawn** (2026-11-22, the OptiPlex, load
 average under 1 unless said):
 
@@ -562,8 +599,36 @@ Steps 1 to 3 need no Windows machine.
    the log), and any sound from a real speaker (the tests use SDL's dummy
    output).*
 
-   *Not yet: packaging, and a run on Windows itself, which needs a Windows
-   machine or virtual machine.*
+   *Packaging, 2026-11-23: `lite/packaging/station_lite.spec` builds one
+   folder, `StationLite`, holding Lite, the station's code, the stand-ins
+   and `lite/data`, and no ROS, OpenCV or Gazebo (s6). Built and run here,
+   as a Linux package. Its selftest (`STATION_LITE_SELFTEST=<seconds>`,
+   `station_lite/app.py`) is what is to be run on Windows: once the station
+   is up it holds Q for a second, and one line says how far the arm moved
+   and where rclpy and PyKDL came from, on stdout and in `selftest.json` in
+   Lite's folder. The package is windowed, so on Windows it has no
+   console, and Python no stdout or stderr: Lite then keeps its log in
+   `lite.log` there. Run here with both closed, the package did so (s6).
+   `lite/tests/test_package.py` runs the selftest from source, also with
+   stdout and stderr gone, and, given a PyInstaller
+   (`STATION_LITE_PYINSTALLER`), builds the package and flies it: the Lite
+   suite with it, 150 passed and 1 skipped (the slow tower run). Five breaks
+   of a copy each failed it: OpenCV let back in, `lite/data` left out, Q
+   never pressed, no `lite.log`, no `selftest.json`. And Lite now checks its
+   stand-ins by what they are, not by where their files are (s9).*
+
+   *SAVE TAG AS, in the station's OBJECTS AND TAGS, needs OpenCV. In the
+   package it says so in the station's own words: "arm_vision is not
+   installed here, so tags cannot be drawn (No module named 'cv2')".
+   Printed tags are left out of Lite (s3), but Lite hides nothing in that
+   editor, which opens after the teacher's PIN as on the station (read in
+   `mission_view.py`, not tried in Lite). Which of it Lite should show is
+   open.*
+
+   *Not yet: the voice as OGG (43 MB of WAV in the package), and a run on
+   Windows itself, which needs a Windows machine or virtual machine: the
+   spec run there by a Windows Python (its docstring says which), the
+   selftest, and s5's questions asked of the machine.*
 5. **The IT package,** and a school laptop when one can be had. *Not
    started.*
 
@@ -606,8 +671,9 @@ it. The station's packages are imported from `src/`, not copied.
   node is spun. No socket. Its rules are tested against themselves only
   (`lite/tests/test_ros_core.py`), not against rclpy.
 - `station_lite/paths.py` answers `get_package_share_directory` with
-  `src/<package>` here, or under `STATION_LITE_PACKAGES`, and only for the
-  packages Lite carries (`CARRIED`). Not `arm_gazebo`: where its
+  `src/<package>` here, under `STATION_LITE_PACKAGES`, or, packaged, the
+  package's `packages/<package>`, and only for the packages Lite carries
+  (`CARRIED`). Not `arm_gazebo`: where its
   `twin.launch.xml` is found, the GUI starts a Gazebo twin.
 - `lite/data/urdf/` holds the arm's description for each tool, expanded
   ahead by `lite/tools/expand_urdf.py`. That one is run with ROS sourced,
@@ -650,6 +716,11 @@ it. The station's packages are imported from `src/`, not copied.
   `lite/tools/make_voice.py` speaks every seed mission's page ahead into
   `lite/data/voice`, which is not in git (`lite/.gitignore`): run it on the
   station host, where Piper is, and the packaging will.
+
+- `lite/packaging/station_lite.spec` builds the package (PyInstaller, one
+  folder), run from `lite/packaging`, into `dist/` there, which git
+  ignores; its docstring has the commands, the Python to run it with, and
+  what goes in where. `lite/tests/test_package.py` builds it and flies it.
 
 `.gitignore` ignores any folder named `build`, `bin` or `lib`, at any
 depth: do not name one so under `lite/`.
@@ -999,3 +1070,40 @@ one spoken. make_voice.py sends one and waits for its `done`.
 environment for Lite and left out the dummy audio driver the others set; it
 passed, and nothing sounded because the mission has no music and the test
 presses no LISTEN. It sets the dummy driver now.
+
+### 2026-11-23, the package
+
+**A package takes what its imports could reach, not what runs.** The first
+build was 521 MB, and about 290 MB of it went with OpenCV and the
+libraries apt's OpenCV links (GDAL alone 24 MB). The spec had gathered every module
+of arm_station and arm_vision, and four of them import OpenCV; a running
+Lite loads none of them. The question is the running program's
+`sys.modules`, then what to leave out.
+
+**The shell builds the package too.** Built from a shell with ROS sourced,
+the package took in Gazebo's transport, through an import made inside the
+method Lite replaces. Both builds flew; comparing their file lists is what
+showed it.
+
+**Where a module's file is says nothing in a package.** `check_path`
+accepted a packaged rclpy because its file was inside the package's
+folder, where a real rclpy built in by mistake would have been too. It
+now asks what the module is made of, and a test puts a real-looking one
+where the stand-in would be. Found by reading, before it happened.
+
+**A selftest that only starts proves the start.** The first one said
+`ready`, the mode and where rclpy came from: that Lite started, not that
+the arm flies. It now holds a key and says how far the arm moved, and a
+copy that never presses the key fails.
+
+**A windowed program has nowhere to print.** The spec builds the package
+without a console, so a laptop shows no black window beside Lite, and on
+Windows such a program starts with no stdout or stderr, which Python then
+sets to None. Lite's log and the selftest's line would have gone nowhere.
+Found by reading the spec's `console=False`, not on Windows. Lite keeps
+its log in its folder now: tested from source with both set to None, and
+the package itself, run here with both closed, wrote `lite.log`.
+
+**Name the clock.** The selftest's `seconds_to_ready` first counted from
+the window's building and read 0.26 s, which looks like a start-up time.
+From `app.py`'s loading it is about 1 s.

@@ -1,1 +1,3 @@
 data/voice/
+# The package, built in lite/packaging (its spec says how); build/ is ignored at the top.
+packaging/dist/

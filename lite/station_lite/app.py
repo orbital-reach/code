@@ -18,20 +18,35 @@ When the window closes, the robot side is stopped and rclpy shut down.
 """
 
 import os
+from pathlib import Path
 import sys
+import time
 
 from station_lite import home as lite_home
 from station_lite import stack as lite_stack
 
 
+# What each stand-in's names are made of: a name the module must hand on
+# from Lite's own code (lite/standins).
+OWN = {'rclpy': ('init', 'station_lite.ros.core'), 'PyKDL': ('Chain', 'station_lite.kdl')}
+
+
 def check_path() -> None:
-    """Refuse to start unless rclpy and PyKDL are Lite's own: never a real ROS."""
+    """Refuse to start unless rclpy and PyKDL are Lite's own: never a real ROS.
+
+    Asked of what each module holds, not of where its file is: packaged, a
+    real rclpy would sit in the package just where the stand-in does, had
+    it been built from a shell with ROS in it (lite/packaging).
+    """
     import PyKDL
     import rclpy
     for module in (rclpy, PyKDL):
-        where = os.path.normpath(module.__file__)
-        if os.path.join('lite', 'standins') not in where:
-            raise RuntimeError(f'{module.__name__} is not Station Lite\'s own: {where}')
+        name, home = OWN[module.__name__]
+        made_in = getattr(getattr(module, name, None), '__module__', None)
+        if made_in != home:
+            where = getattr(module, '__file__', None)
+            raise RuntimeError(f'{module.__name__} is not Station Lite\'s own: {where} '
+                               f'({name} from {made_in})')
 
 
 def choose_tool(config_home) -> str:
@@ -75,11 +90,131 @@ def fit_for_a_laptop(station_app, stack, config_home) -> None:
         def show_all(self, *args, **kwargs):
             super().show_all(*args, **kwargs)
             self.lite_hidden = laptop.fit(self)
+            selftest(self, stack)
     station_app.ShellController = LiteShell
+
+
+SELFTEST = 'STATION_LITE_SELFTEST'
+SELFTEST_FILE = 'selftest.json'   # in Lite's folder: the line, where no one sees stdout
+LOG_FILE = 'lite.log'             # in Lite's folder, when there is no stderr (keep_a_log)
+STARTED = time.monotonic()      # this module loaded: the selftest's seconds_to_ready
+SELFTEST_HOLD_S = 1.0       # Q held, as a child would
+SELFTEST_SETTLE_S = 0.5     # then let go, and the arm let stop
+
+
+def selftest(shell, stack) -> None:
+    """With STATION_LITE_SELFTEST=<seconds>: fly a key, say how Lite stands, and quit.
+
+    For a packaged Lite, here and on Windows (docs/station-lite.md s7): once
+    the station is up, Q (the /joy contract's axis 2, "Up / down") is held
+    for SELFTEST_HOLD_S and let go, as a child's key would be, and after
+    SELFTEST_SETTLE_S one line,
+    `STATION_LITE_SELFTEST {json}`, goes to stdout, saying how far the arm's
+    joints moved, what SAVE TAG AS would tell a teacher (the package carries
+    no OpenCV), and where rclpy and PyKDL came from; the same JSON goes to
+    SELFTEST_FILE in Lite's folder, for the windowed package on Windows,
+    whose stdout nobody sees (keep_a_log). If the station is not
+    up within <seconds>, the line says so (`ready` false) and nothing is
+    pressed. On a desktop the window must be in front for the key to count
+    (keyboard.py): `active` says whether it was.
+    """
+    seconds = os.environ.get(SELFTEST)
+    if not seconds:
+        return
+    from PyQt5.QtCore import Qt, QTimer
+    from PyQt5.QtTest import QTest
+    from PyQt5.QtWidgets import QApplication
+
+    give_up = time.monotonic() + float(seconds)
+    window = shell.windows[0]
+    panel = shell.ops_view.control_panel
+    state = {'phase': 'waiting'}
+
+    def ready() -> bool:
+        return (all(w._stack.currentIndex() == 1 for w in shell.windows)
+                and bool(panel.mode) and bool(panel.widgets))
+
+    def save_tag() -> str:
+        from types import SimpleNamespace
+        from arm_station.objects import printing
+        try:
+            printing.tag_pdf(SimpleNamespace(tag=1, printed_mm=50.0, name='test'))
+        except printing.PrintError as error:
+            return str(error)
+        return 'drawn'
+
+    def report():
+        import json
+        import PyKDL
+        import rclpy
+        after = stack.arm.positions()
+        before = state.get('before', after)
+        result = {
+            'ready': state['phase'] != 'waiting',
+            'seconds_to_ready': state.get('ready_s'),
+            'mode': panel.mode,
+            'key': 'q' if 'before' in state else None,
+            'active': state.get('active'),
+            'moved_rad': round(max(abs(after[j] - before[j]) for j in before), 4),
+            'joints': len(after),
+            'twin_cameras': sorted(stack.sim_cameras.cameras),
+            'save_tag': save_tag(),
+            'frozen': bool(getattr(sys, 'frozen', False)),
+            'utf8_mode': sys.flags.utf8_mode,
+            'rclpy': rclpy.__file__, 'PyKDL': PyKDL.__file__,
+            'platform': sys.platform}
+        print(f'{SELFTEST} {json.dumps(result)}', flush=True)
+        out = lite_home.lite_home() / SELFTEST_FILE
+        out.write_text(json.dumps(result) + '\n', encoding='utf-8')
+        QApplication.instance().quit()
+
+    def step():
+        now = time.monotonic()
+        if state['phase'] == 'waiting':
+            if ready():
+                state['ready_s'] = round(now - STARTED, 2)
+                state['before'] = stack.arm.positions()
+                window.activateWindow()
+                QApplication.setActiveWindow(window)
+                state['active'] = window.isActiveWindow()
+                QTest.keyPress(window.windowHandle(), Qt.Key_Q)
+                state['phase'], state['until'] = 'holding', now + SELFTEST_HOLD_S
+            elif now > give_up:
+                timer.stop()
+                report()
+        elif state['phase'] == 'holding' and now >= state['until']:
+            QTest.keyRelease(window.windowHandle(), Qt.Key_Q)
+            state['phase'], state['until'] = 'settling', now + SELFTEST_SETTLE_S
+        elif state['phase'] == 'settling' and now >= state['until']:
+            timer.stop()
+            report()
+
+    timer = QTimer(window)
+    timer.timeout.connect(step)
+    timer.start(50)
+
+
+def keep_a_log(home) -> None:
+    """Where there is no stderr, Lite's log goes to LOG_FILE in its own folder.
+
+    A windowed program has none (sys.stderr is None, as under pythonw): the
+    package is one (lite/packaging, console=False), so that a laptop shows no
+    black window beside Lite. Without this, Lite's log and the station's own
+    lines would go nowhere, and a teacher's problem would leave no trace.
+    The last run's log is kept. Not yet seen on Windows itself.
+    """
+    if sys.stderr is not None:
+        return
+    Path(home).mkdir(parents=True, exist_ok=True)
+    log = open(Path(home) / LOG_FILE, 'w', encoding='utf-8', buffering=1)
+    sys.stderr = log
+    if sys.stdout is None:
+        sys.stdout = log
 
 
 def main(argv=None) -> int:
     home = lite_home.lite_home()
+    keep_a_log(home)
     os.environ.update(lite_home.station_environment(home))
     check_path()
 

@@ -3598,6 +3598,16 @@ user's word, Lite is flown from the keyboard: the CONTROLS panel takes no
 room, F1 shows the keys, and Block Tower Training was finished by keys
 alone (`test_tower_runs.py`).
 
+**Step 4 so far** (2026-11-22 and 23, `docs/station-lite.md` s6 and s7):
+what would have stopped Lite starting on Windows is mended in the station
+(`signal.SIGHUP`, `ctypes.CDLL(None)`); the station's own sound node plays
+through pygame, with the seed missions' pages spoken ahead by Piper; and
+`lite/packaging/station_lite.spec` builds Lite into one folder, carrying
+its own Python and no ROS, OpenCV or Gazebo, that flies the arm: 228 MB
+here, as a Linux package (`test_package.py`). Open: the voice as OGG; which of
+OBJECTS AND TAGS Lite shows; the run on Windows, which needs a Windows
+machine or virtual machine.
+
 ## One window on each monitor · `BUILT 2026-11-16`, opened from the icon
 
 The user plugged in a second monitor, as the finished station will have,

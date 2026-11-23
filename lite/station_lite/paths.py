@@ -21,6 +21,7 @@ carried without its launch folder.
 
 import os
 from pathlib import Path
+import sys
 
 ENV_VAR = 'STATION_LITE_PACKAGES'
 _SOURCE = Path(__file__).resolve().parents[2] / 'src'
@@ -33,9 +34,13 @@ class PackageNotFoundError(KeyError):
 
 
 def packages_root() -> Path:
-    """Return the folder that holds one folder a package."""
+    """Return the folder that holds one folder a package: packaged, the package's own."""
     value = os.environ.get(ENV_VAR)
-    return Path(value) if value else _SOURCE
+    if value:
+        return Path(value)
+    if getattr(sys, 'frozen', False):
+        return Path(sys._MEIPASS) / 'packages'
+    return _SOURCE
 
 
 def get_package_share_directory(package_name: str) -> str:

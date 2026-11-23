@@ -69,6 +69,23 @@ def test_lite_refuses_to_start_on_a_real_rclpy(monkeypatch):
         app.check_path()
 
 
+@pytest.mark.parametrize('name, thing', [('rclpy', 'init'), ('PyKDL', 'Chain')])
+def test_lite_refuses_a_real_one_where_its_own_would_be(monkeypatch, name, thing):
+    """Packaged, a real rclpy built in by mistake sits where the stand-in does."""
+    import sys
+    import types
+    from station_lite import app
+    real = types.ModuleType(name)
+    real.__file__ = str(app.os.path.join(app.os.path.dirname(app.__file__), '..', 'standins',
+                                         name, '__init__.py'))
+    setattr(real, thing, type(thing, (), {'__module__': name}))
+    monkeypatch.setattr(sys, 'frozen', True, raising=False)
+    monkeypatch.setattr(sys, '_MEIPASS', str(app.os.path.dirname(real.__file__)), raising=False)
+    monkeypatch.setitem(sys.modules, name, real)
+    with pytest.raises(RuntimeError, match=f"{name} is not Station Lite's own"):
+        app.check_path()
+
+
 def test_lites_home_is_its_own():
     from station_lite import home
     assert home.lite_home({'STATION_LITE_HOME': '/x'}) == home.Path('/x')
