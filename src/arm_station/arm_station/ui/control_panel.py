@@ -15,6 +15,12 @@ would show HEAD controls over an arm still flying CARTESIAN - every stick
 doing something other than its label - which is worse than a dropdown that
 takes a moment to move.
 
+**Picking another mode asks for the station's PIN first** (D-032, the
+user, 2026-11-24): the arm's own mode, Startup switches and the way back
+from it do not. A refused PIN puts the list back and asks the arm nothing.
+Only the list asks: the gamepad's, the physical panel's and block code's
+mode presses, and PATH's own, come in through `request_mode` as before.
+
 **Everything centres when it is not being touched.** Relayouting, losing the
 window, or switching mode all release every stick. A child's hand leaves the
 screen and the arm stops; anything else is the worst failure this panel has.
@@ -837,6 +843,24 @@ class ControlPanel(QFrame):
             return
         if mode == STARTUP_PAGE:
             self.show_startup(True)
+            return
+        # Another mode is a grown-up's choice: the PIN first (D-032, the
+        # user, 2026-11-24). The arm's own mode asks the arm for nothing
+        # new (teleop's _set_mode returns at once), and Startup switches is
+        # not a mode, so neither asks. Refused, the list goes back to what
+        # it showed and nothing else changes. Only this list asks:
+        # request_mode, which the gamepad, the physical panel and block code
+        # call through gamepad_input, and PATH calls going into and out of
+        # Assisted mode, does not.
+        if mode != self._mode and not pin_dialog.require(
+                self, 'switch to ' + MODE_LABELS.get(mode, mode)):
+            # Blank when the arm's mode is not in the list (none reported
+            # yet, or HOME, PARK, SCAN): findData(None) is the line's row.
+            was = STARTUP_PAGE if self._on_startup else self._mode
+            self.mode_box.blockSignals(True)
+            self.mode_box.setCurrentIndex(
+                -1 if was is None else self.mode_box.findData(was))
+            self.mode_box.blockSignals(False)
             return
         # From Startup switches, the mode the arm is in only brings its
         # controls back: asking for it again would ask the arm for nothing.

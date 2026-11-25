@@ -410,6 +410,107 @@ def test_asking_for_a_mode_releases_the_sticks(panel):
     assert axes == [0.0] * 10
 
 
+# --- the PIN on the mode list (D-032; the user, 2026-11-24) ----------------
+
+@pytest.fixture
+def pin(monkeypatch):
+    """What the PIN was asked for, and its answer: yes until a test says no."""
+    from arm_station.ui import pin_dialog
+
+    class Pin:
+        answer = True
+
+        def __init__(self):
+            self.asked = []
+
+        def require(self, parent, what):
+            self.asked.append(what)
+            return self.answer
+
+    made = Pin()
+    monkeypatch.setattr(pin_dialog, 'require', made.require)
+    return made
+
+
+def pick(panel, data):
+    """Pick an item as a click does: the list moves first, then says so."""
+    index = panel.mode_box.findData(data)
+    assert index >= 0, data
+    panel.mode_box.setCurrentIndex(index)
+    panel._on_mode_picked(index)
+
+
+@pytest.fixture
+def in_head(panel):
+    """The panel with the arm in Manual mode, which the list holds."""
+    panel.set_mode('HEAD')
+    panel.asked = []
+    panel.mode_requested.connect(panel.asked.append)
+    return panel
+
+
+def test_picking_another_mode_asks_for_the_pin_first(in_head, pin):
+    pick(in_head, 'JOINT_EDIT')
+    assert pin.asked == ['switch to Single joint mode']
+    assert in_head.asked == ['JOINT_EDIT']
+
+
+def test_a_refused_pin_asks_the_arm_nothing_and_puts_the_list_back(in_head, pin):
+    pin.answer = False
+    pick(in_head, 'ASSIST')
+    assert pin.asked == ['switch to Assisted mode']
+    assert in_head.asked == []
+    assert in_head.mode == 'HEAD'
+    assert in_head.mode_box.currentData() == 'HEAD'
+
+
+def test_the_arms_own_mode_asks_no_pin(in_head, pin):
+    pin.answer = False
+    pick(in_head, 'HEAD')
+    assert pin.asked == []
+    assert in_head.asked == ['HEAD']
+
+
+def test_startup_switches_and_back_ask_no_pin(in_head, pin):
+    pin.answer = False
+    pick(in_head, cp.STARTUP_PAGE)
+    assert in_head.showing_startup
+    pick(in_head, 'HEAD')
+    assert not in_head.showing_startup
+    assert pin.asked == [] and in_head.asked == []
+
+
+def test_from_startup_switches_a_refused_pin_stays_on_the_page(in_head, pin):
+    in_head.show_startup(True)
+    pin.answer = False
+    pick(in_head, 'JOINT_EDIT')
+    assert pin.asked == ['switch to Single joint mode']
+    assert in_head.showing_startup and in_head.asked == []
+    assert in_head.mode_box.currentData() == cp.STARTUP_PAGE
+
+
+def test_a_refused_pin_before_the_arm_reports_leaves_the_list_blank(contract, scheme, qapp, pin):
+    """Not on the line between the modes and Startup switches, which is
+    where findData(None) lands."""
+    made = ControlPanel(contract, scheme)
+    assert made.mode is None
+    line = made.mode_box.findData(None)
+    assert line >= 0 and made.mode_box.itemData(line) is None, line
+    pin.answer = False
+    pick(made, 'HEAD')
+    assert pin.asked == ['switch to Manual mode']
+    assert made.mode_box.currentIndex() == -1
+
+
+def test_request_mode_asks_no_pin(in_head, pin):
+    """The gamepad's, the physical panel's and block code's mode presses,
+    and PATH's own, come in here (gamepad_input, station_app)."""
+    pin.answer = False
+    in_head.request_mode('JOINT_EDIT')
+    assert pin.asked == []
+    assert in_head.asked == ['JOINT_EDIT']
+
+
 def arm_items(panel):
     """The list's modes: every item but the line and Startup switches
     under it, which is not a mode (D-072, test_startup_switches.py)."""

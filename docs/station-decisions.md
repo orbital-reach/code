@@ -1659,6 +1659,20 @@ text.
 **2026-10-22 (D-045):** SWITCH TO SIMULATION asks for it too. SWITCH TO
 REAL ARM does not, for TURN ARM ON's reason.
 
+**2026-11-24:** the CONTROLS mode list asks for it too, whenever a pick
+would change the arm's mode (the user: "can we make mode selection
+password protected?"). The arm's own mode, Startup switches and the way
+back from it do not ask, and a refused PIN puts the list back and asks
+the arm nothing. Not behind it, still: the mode presses that reach the
+panel's `request_mode` (the physical panel's two mode buttons and the
+F310's Start, between Manual and Single joint mode, in `panel.yaml` and
+`f310.yaml`; block code's Manual mode; PATH going into and out of
+Assisted mode), and teleop's own `/joy` button for Single joint mode.
+A PIN typed on the screen for a press on a physical button was not
+offered; it is the user's to ask for. `test_control_panel.py` pins the
+list's side (`test_picking_another_mode_asks_for_the_pin_first` and the
+six after it).
+
 ### D-033 · Sound: a `sound` node owns the speakers; music per mission, LISTEN per page
 *2026-10-13*
 

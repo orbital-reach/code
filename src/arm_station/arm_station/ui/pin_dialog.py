@@ -3,7 +3,8 @@
     require(parent, what)   ask for the PIN before `what`; True to go ahead
     change(parent)          change the PIN, after the current one
 
-What asks, today: TURN ARM OFF (control_panel), SHUT DOWN (shell), the TOOL
+What asks, today: TURN ARM OFF and a new mode in the CONTROLS list
+(control_panel; the user, 2026-11-24), SHUT DOWN (shell), the TOOL
 dropdown, SWITCH TO SIMULATION (D-045), SET HOME and SET REST POSE (views),
 and the mission Options menu's New, Edit and Delete and its music and Lunar
 Lander items (mission_view), which also carries Change PIN. A new protected action is one
@@ -30,9 +31,9 @@ ENTER, SET, CHANGE = 'enter', 'set', 'change'
 TITLES = {ENTER: 'PIN NEEDED', SET: 'CHOOSE A STATION PIN', CHANGE: 'CHANGE THE PIN'}
 ENTER_PROMPT = 'Enter the station PIN to {what}.'
 SET_PROMPT = ('No station PIN is set yet. Choose one to {what}: '
-              '4 letters or numbers. Grown-ups will need it to turn the arm '
-              'off, switch to the simulation, shut the station down, change '
-              'the tool and edit missions.')
+              '4 letters or numbers. Grown-ups will need it to change the '
+              "arm's mode, turn the arm off, switch to the simulation, shut "
+              'the station down, change the tool and edit missions.')
 CHANGE_PROMPT = 'Enter the current PIN, then the new one twice.'
 WRONG = 'That is not the PIN. Try again.'
 INVALID = 'A PIN is 4 letters or numbers.'
