@@ -23,6 +23,10 @@ resting, until SWITCH TO REAL ARM is pressed (D-039).
                                                        (D-051): interrupts what
                                                        runs, cuts the plug;
                                                        volatile too
+    /station/arm/restart_request std_msgs/Empty   in   RESTART EVERYTHING after
+                                                       a power cut (D-080): the
+                                                       arm on again, flown on
+                                                       the screen; volatile too
     /station/arm/tool_request    std_msgs/String  in   a tool from power/tool.py:
                                                        restart the stack with it on
                                                        the flange (D-031); volatile
@@ -57,6 +61,7 @@ measurements are docs/mycobot-hardware.md section 13.
 import math
 import os
 from pathlib import Path
+import re
 import subprocess
 import threading
 import time
@@ -112,6 +117,49 @@ SHUTDOWN_COMMAND = 'sudo -n shutdown -h now'
 # match its own command line.
 PORT_CHECK = ('test -r /dev/ttyTHS1 && test -w /dev/ttyTHS1 && '
               '! systemctl is-active --quiet nvgetty && echo READY')
+
+def profile_addresses(path) -> list:
+    """The <address>es a Fast DDS profile names, as station_env.sh reads
+    them; none for a file that cannot be read."""
+    try:
+        text = Path(path).read_text(encoding='utf-8')
+    except OSError:
+        return []
+    return re.findall(r'<address>([^<]*)</address>', text)
+
+
+def host_addresses() -> set:
+    """This machine's addresses, from `hostname -I` as station_env.sh reads
+    them."""
+    try:
+        done = subprocess.run(['hostname', '-I'], capture_output=True,
+                              text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return set()
+    return set(done.stdout.split())
+
+
+def network_ready(profile=None, have=host_addresses) -> bool:
+    """Whether every address this process's Fast DDS profile names is on
+    the machine now (D-080).
+
+    The profile is the one station_env.sh chose when the station opened,
+    which every node it starts inherits. A node started while one of its
+    addresses is gone - the router off with the emergency stop - hears
+    nothing for as long as it runs, even once the address is back
+    (camera-pipeline.md s9, 2026-11-24). No profile, or one that names no
+    address, is always ready: ROS then uses every interface.
+    """
+    if profile is None:
+        profile = os.environ.get('FASTRTPS_DEFAULT_PROFILES_FILE', '')
+    if not profile:
+        return True
+    wanted = profile_addresses(profile)
+    if not wanted:
+        return True
+    present = have()
+    return all(address in present for address in wanted)
+
 
 def monitored_state(screen, stack, answers):
     """What an idle node reports: ON, ON_SCREEN or OFF.
@@ -262,6 +310,9 @@ class ArmLink:
         # usual answer to a shutdown that worked (s13). Ping decides.
         self._log.info(f'ssh shutdown exited {result.returncode}; judging by ping')
 
+    def network_ready(self) -> bool:
+        return network_ready()
+
     def port_ready(self) -> bool:
         try:
             result = self._ssh(PORT_CHECK, timeout=15)
@@ -409,7 +460,8 @@ class ArmPower(Node):
         # its next wait (ArmLink.sleep raises Stopped).
         self._interrupt = threading.Event()
         self._requested = threading.Event()
-        # ('power', on) or ('screen', on): the latest request, run next.
+        # ('power', on), ('screen', on), ('tool', name), ('screen_tool',
+        # name) or ('restart', True): the latest request, run next.
         self._wanted = None
         # SHUT DOWN's forced off (D-051): asked, and running.
         self._force_wanted = False
@@ -436,6 +488,9 @@ class ArmPower(Node):
                                  self._on_screen_request, REQUEST)
         self.create_subscription(Empty, '/station/arm/force_off',
                                  self._on_force_off, REQUEST)
+        # RESTART EVERYTHING (D-080), after the emergency stop cut the power.
+        self.create_subscription(Empty, '/station/arm/restart_request',
+                                 self._on_restart, REQUEST)
         self._tool_pub = self.create_publisher(String, '/station/arm/tool', LATCHED)
         self._fitted_pub = self.create_publisher(String, '/station/arm/fitted_tool',
                                                  LATCHED)
@@ -466,6 +521,9 @@ class ArmPower(Node):
 
     def _on_screen_request(self, msg) -> None:
         self._ask(('screen', bool(msg.data)))
+
+    def _on_restart(self, _msg) -> None:
+        self._ask(('restart', True))
 
     def _on_tool_request(self, msg) -> None:
         self._ask(('tool', str(msg.data)))
@@ -546,6 +604,8 @@ class ArmPower(Node):
         self._drop_screen_tool()
         if kind == 'tool':
             return self._change_tool(on)
+        if kind == 'restart':
+            return self._sequence(seq.back_on, 'restart everything requested')
         if kind == 'power' and on:
             return self._sequence(seq.turn_on, 'turn arm on requested')
         if kind == 'power':

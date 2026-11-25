@@ -36,8 +36,12 @@ class FakeArm:
                  parked_at_start=False, refuses=False,
                  halts_after=12.0, comes_back_after=None, boots_after=45.0,
                  port_after=40.0, swap_codes=None, ready_after=15.0,
-                 failing_switches=0, at_park_when_on=True):
+                 failing_switches=0, at_park_when_on=True, network_after=0.0):
         self.t = 0.0
+        # When the station's own address is back (back_on, D-080), and the
+        # calls made before back_on first found it so.
+        self.network_after = network_after
+        self.network_seen_after = None
         self.plug_on = plug_on
         self.plug_reads = plug_reads
         self.up = up
@@ -130,6 +134,12 @@ class FakeArm:
         if self._port_at is None:
             return True                      # booted long ago
         return self.t >= self._port_at
+
+    def network_ready(self):
+        ready = self.t >= self.network_after
+        if ready and self.network_seen_after is None:
+            self.network_seen_after = list(self.calls)
+        return ready
 
     # -- the stack -----------------------------------------------------------------
 
@@ -570,6 +580,154 @@ def test_every_reported_state_has_a_code():
                               swap_codes={'real': 3}), on)):
         run(arm)
         assert set(arm.states) <= seq.STATES
+
+
+# --- back_on: RESTART EVERYTHING after a power cut (D-080) ---------------------------
+
+def back_on(arm):
+    last = seq.back_on(arm, arm.report)
+    assert 'off' not in arm.calls, 'RESTART EVERYTHING cut the power'
+    assert 'swap:real' not in arm.calls, \
+        'RESTART EVERYTHING connected the real arm; only SWITCH TO REAL ARM may'
+    return last
+
+
+def test_back_on_swaps_to_the_screen_arm_before_the_plug_goes_on():
+    """The real stack's bridge lost its arm: nothing may command the arm as
+    it boots, so the screen arm's stack comes up first."""
+    arm = FakeArm(plug_on=False, up=False, stack='real')
+    assert back_on(arm) == seq.ON_SCREEN
+    assert arm.calls == ['read', 'swap:mock', 'on']
+    assert arm.states == [seq.CHECKING, seq.TO_SCREEN, seq.STARTING, seq.ON_SCREEN]
+
+
+def test_back_on_waits_for_the_boot_and_the_port():
+    arm = FakeArm(plug_on=False, up=False, stack='real', boots_after=45.0,
+                  port_after=40.0)
+    said_at = {}
+    report = arm.report
+
+    def timed(state):
+        said_at[state] = arm.t
+        report(state)
+    arm.report = timed
+    assert seq.back_on(arm, arm.report) == seq.ON_SCREEN
+    assert said_at[seq.ON_SCREEN] >= 45.0 + 40.0 + seq.PORT_SETTLE_S
+
+
+def test_back_on_with_the_screen_arm_already_up_swaps_nothing():
+    arm = FakeArm(plug_on=False, up=False, stack='mock')
+    assert back_on(arm) == seq.ON_SCREEN
+    assert arm.calls == ['read', 'on']
+    assert seq.TO_SCREEN not in arm.states
+
+
+def test_back_on_with_no_stack_at_all_brings_the_screen_arm_up():
+    arm = FakeArm(plug_on=False, up=False, stack='none')
+    assert back_on(arm) == seq.ON_SCREEN
+    assert arm.calls == ['read', 'swap:mock', 'on']
+
+
+def test_back_on_with_the_plug_unreadable_changes_nothing():
+    """The stop still pressed in, or the router not back: no plug answers."""
+    arm = FakeArm(plug_reads=False, up=False, stack='real')
+    assert back_on(arm) == seq.FAILED_NO_PLUG
+    assert arm.calls == ['read'] and arm.stack == 'real'
+
+
+def test_back_on_starts_no_stack_until_the_stations_address_is_back():
+    """A node started without its Fast DDS profile's address hears nothing
+    for as long as it runs (camera-pipeline.md s9, 2026-11-24)."""
+    arm = FakeArm(plug_on=False, up=False, stack='real', network_after=60.0)
+    assert back_on(arm) == seq.ON_SCREEN
+    assert arm.network_seen_after == ['read'], 'the stack swapped before the address'
+    assert arm.calls.index('swap:mock') == 1
+    assert arm.t >= 60.0
+
+
+def test_back_on_gives_up_on_an_address_that_never_comes():
+    arm = FakeArm(plug_on=False, up=False, stack='real',
+                  network_after=10 * seq.NETWORK_TIMEOUT_S)
+    assert back_on(arm) == seq.FAILED_SCREEN
+    assert arm.calls == ['read'] and arm.stack == 'real'
+    assert 'on' not in arm.calls, 'the plug went on with no stack to fly it'
+
+
+def test_back_on_a_failed_swap_switches_nothing_on():
+    arm = FakeArm(plug_on=False, up=False, stack='real', swap_codes={'mock': 1})
+    assert back_on(arm) == seq.FAILED_SCREEN
+    assert 'on' not in arm.calls
+
+
+def test_back_on_a_plug_that_will_not_switch_on_says_so():
+    arm = FakeArm(plug_on=False, up=False, stack='mock',
+                  failing_switches=seq.PLUG_TRIES)
+    assert back_on(arm) == seq.FAILED_NO_PLUG
+
+
+def test_back_on_an_arm_that_never_boots_says_so():
+    arm = FakeArm(plug_on=False, up=False, stack='mock',
+                  boots_after=10 * seq.BOOT_TIMEOUT_S)
+    assert back_on(arm) == seq.FAILED_BOOT
+
+
+def test_back_on_leaves_an_arm_flown_for_real_alone():
+    """The cut did not take it: its plug is on, it answers, its stack is up."""
+    arm = FakeArm(stack='real')
+    arm._ready_at = 0.0
+    assert back_on(arm) == seq.ON, 'not resting: ON, as turn_on would say'
+    assert arm.calls == ['read']
+
+
+def test_back_on_puts_an_answering_arm_on_a_live_plug_on_the_screen():
+    arm = FakeArm(plug_on=True, up=True, stack='real')
+    assert back_on(arm) == seq.ON_SCREEN
+    assert arm.calls == ['read', 'swap:mock']
+    assert seq.STARTING not in arm.states, 'its port was usable: nothing to wait for'
+
+
+def test_back_on_never_says_connecting():
+    """The GUI presses HOME when CONNECTING becomes ON_PARKED (D-026)."""
+    for arm in (FakeArm(plug_on=False, up=False, stack='real'),
+                FakeArm(plug_on=True, up=True, stack='real'),
+                FakeArm(plug_on=False, up=False, stack='mock')):
+        back_on(arm)
+        assert seq.CONNECTING not in arm.states
+        assert set(arm.states) <= seq.STATES
+
+
+def test_the_node_serves_restart_with_back_on(tmp_path, monkeypatch):
+    node, _ = _bare_power(tmp_path, monkeypatch)
+    ran = []
+    node._sequence = lambda run, what: ran.append(run) or True
+    assert node._serve(('restart', True))
+    assert ran == [seq.back_on]
+
+
+def test_the_stations_address_is_read_as_station_env_reads_it(tmp_path):
+    from arm_station.power.arm_power import network_ready, profile_addresses
+    profile = tmp_path / 'fastdds.xml'
+    profile.write_text('<interfaceWhiteList><address>192.168.0.220</address>'
+                       '</interfaceWhiteList>\n', encoding='utf-8')
+    assert profile_addresses(profile) == ['192.168.0.220']
+    assert network_ready(str(profile), have=lambda: {'10.0.0.5', '192.168.0.220'})
+    assert not network_ready(str(profile), have=lambda: {'10.0.0.5'})
+    assert network_ready('', have=lambda: set()), 'no profile: every interface'
+    empty = tmp_path / 'none.xml'
+    empty.write_text('<profiles/>', encoding='utf-8')
+    assert network_ready(str(empty), have=lambda: set()), 'no address named'
+    assert network_ready(str(tmp_path / 'gone.xml'), have=lambda: set())
+
+
+def test_the_restart_request_topic_is_never_latched():
+    """A replay would switch the arm on whenever arm_power restarted."""
+    import re
+    from pathlib import Path
+    from arm_station.power import arm_power as node_module
+    source = Path(node_module.__file__).read_text(encoding='utf-8')
+    found = re.findall(r"create_subscription\(Empty, '/station/arm/restart_request',"
+                       r"\s*self\._on_restart, (\w+)\)", source)
+    assert found == ['REQUEST'], found
 
 
 # --- the node's fixed parts ---------------------------------------------------------

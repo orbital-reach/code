@@ -15,6 +15,10 @@ off (D-025).
     /station/camera_pi/shutdown  std_msgs/Empty   in   volatile, never latched
     /station/camera_pi/force_off std_msgs/Empty   in   SHUT DOWN's forced off
                                                         (D-051); volatile too
+    /station/camera_pi/wake      std_msgs/Empty   in   RESTART EVERYTHING after a
+                                                        power cut (D-080): what
+                                                        wake_on_start does;
+                                                        volatile too
     /station/camera_pi/power     std_msgs/String  out  transient-local; a code
                                                         from power/sequence.py
 
@@ -150,7 +154,7 @@ class CameraPiPower(Node):
         # SHUT DOWN's forced off (D-051): asked, and running.
         self._force_wanted = False
         self._forcing = False
-        # What the last request asked for: sequence.restart or shut_down.
+        # What the last request asked for: sequence.restart, shut_down or wake.
         self._wanted = sequence.restart
         self._link = PiLink(pi_host, f'{pi_user}@{pi_host}', plug_node,
                             plug_endpoint, self._interrupt, self.get_logger())
@@ -167,6 +171,12 @@ class CameraPiPower(Node):
                                  REQUEST)
         self.create_subscription(Empty, '/station/camera_pi/force_off',
                                  lambda msg: self._on_force_off(), REQUEST)
+        # RESTART EVERYTHING (D-080). The Pi's plug comes back on by itself
+        # after a cut, so this is usually nothing: wake leaves a silent Pi on
+        # a live plug to boot.
+        self.create_subscription(Empty, '/station/camera_pi/wake',
+                                 lambda msg: self._on_request(sequence.wake),
+                                 REQUEST)
         self._report(sequence.UNKNOWN)
 
         # Pings and SSH block for seconds, so they run here rather than in a

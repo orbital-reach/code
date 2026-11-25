@@ -87,6 +87,12 @@ class Observation:
     answered, False if not. A device missing from the dict is not checked:
     not configured here, or not probed yet. It gets no line at all (D-046)."""
 
+    power_cut: object = None
+    """A power_cut.PowerCut while the devices' power is cut (D-080), else
+    None."""
+    power_back: bool = False
+    """A cut has been seen and is over: every device in it answers again."""
+
 
 @dataclass(frozen=True)
 class Finding:
@@ -197,11 +203,33 @@ def _assess_devices(obs: Observation) -> list[Finding]:
     return findings
 
 
+def _assess_power(obs: Observation) -> list[Finding]:
+    """The power cut while it lasts, and the power back after it (D-080).
+
+    No line before the first cut, as an unchecked device has none. After one
+    the line stays, saying the power is back, so that the next cut changes
+    the code and the MISSION LOG logs it too: it logs a line per change.
+    """
+    cut = obs.power_cut
+    if cut is not None:
+        return [Finding(codes.SUBSYSTEM_POWER, codes.ERROR, codes.POWER_CUT,
+                        {'cut': ','.join(cut.devices), 'off': ','.join(cut.off),
+                         'at': f'{cut.at:.3f}'})]
+    if obs.power_back:
+        return [Finding(codes.SUBSYSTEM_POWER, codes.OK, codes.POWER_BACK)]
+    return []
+
+
 def assess(obs: Observation) -> list[Finding]:
-    """The controllers, arm and input subsystems, always, in a stable order;
-    then one line for each device that is checked (see _assess_devices)."""
-    return [_assess_controllers(obs), _assess_arm(obs), _assess_input(obs),
-            *_assess_devices(obs)]
+    """A power cut first, while one lasts or once one has been seen; then
+    the controllers, arm and input subsystems, always, in a stable order; then
+    one line for each device that is checked (see _assess_devices).
+
+    The cut is first because it is why the others are wrong: the log strip's
+    one line is the first of the worst, and a cut is an ERROR.
+    """
+    return [*_assess_power(obs), _assess_controllers(obs), _assess_arm(obs),
+            _assess_input(obs), *_assess_devices(obs)]
 
 
 def is_ready(findings) -> bool:

@@ -35,6 +35,7 @@ from arm_station.missions.store import MissionStore, data_root
 from arm_station.objects.library import ObjectLibrary
 from arm_station.objects.store import ObjectStore
 from arm_station.power import arm_sequence
+from arm_station.power import restart
 from arm_station.power.tool import read_tool
 from arm_station.sound import library as sound_library
 from arm_station.sound import object_sounds
@@ -500,6 +501,8 @@ def main(argv=None) -> int:
         if light_settings is not None and light_settings.plug_node is not None:
             bridge.lights_state_changed.connect(shell.set_lights_power)
             shell.ask_lights_off = lambda: bridge.request_lights_power(False)
+            # And RESTART EVERYTHING switches it back on after a cut (D-080).
+            shell.ask_restart[restart.LIGHTS] = lambda: bridge.request_lights_power(True)
 
         # The control panel's startup switches and its lights (D-072):
         # panel/startup.py decides from the panel's switches, or the screen's
@@ -695,6 +698,11 @@ def main(argv=None) -> int:
         # And SHUT DOWN's forced offs (D-051), which only the shell asks for.
         shell.ask_arm_force_off = bridge.request_arm_force_off
         shell.ask_cameras_force_off = bridge.request_camera_pi_force_off
+        # RESTART EVERYTHING after a power cut (D-080): the arm back on the
+        # screen arm, the camera Pi woken; the lights, above, where they have
+        # a plug. Asked only for a device the supervisor says the cut took.
+        shell.ask_restart[restart.ARM] = bridge.request_arm_restart
+        shell.ask_restart[restart.CAMERA_PI] = bridge.request_camera_pi_wake
         # TURN ARM ON / OFF the same way: the panel asks, arm_power answers,
         # and the button is drawn from the answer (D-024).
         bridge.connect_latched('arm_power_changed', shell.set_arm_power)

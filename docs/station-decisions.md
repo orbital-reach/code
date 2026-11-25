@@ -4851,4 +4851,90 @@ mouse); a need to drive RViz's view or TurboWarp from the panel (the
 system mouse); a teacher who needs the panel off without the PIN.
 
 ### D-080 · A power cut is seen and said: the emergency stop's silence, and RESTART EVERYTHING
-*2026-11-24. Stub, claiming the number; the entry follows with the work.*
+*2026-11-24. Built and tested offscreen on the dev laptop, on the
+`power-cut` branch. Not built into `install/` on the OptiPlex, and never
+run through a real power cut. The network measurement it rests on is
+`docs/camera-pipeline.md` s9, "When the address goes while nodes run".*
+
+The user: "we have an estop that currently cuts power to the whole system
+(aside from the optiplex and planned control panel). when the system shuts
+down, it is not automatically rebooted because the gui does not realize it
+has been shut down. is there some way to have the gui detect when the
+system has shut down like that (like all the plugs are not responding at
+once or something) and send a prompt to the operator letting them know
+everything is off and recommend they reboot the system?" Then: the router
+"is behind the estop right now", which may change, but "assume it wont for
+now"; the LED controller's ESP32 "is on plug that connects to lights plug";
+and after the restart, "on screen arm first".
+
+Why nothing came back: after a cut the camera Pi's plug comes back on by
+itself (start-up-on-off 1), the arm's and the lights' stay off (0, both
+chosen), and only the station's opening switches a plug on (D-026). The
+supervisor's pings (D-046) saw each device go silent, as three WARN lines,
+and the arm's said it "will reconnect by itself".
+
+- **The supervisor decides a cut** (`health/power_cut.py`): two or more of
+  the devices it pings go silent within 15 s of each other (`WINDOW_S`),
+  each for 10 s (`CONFIRM_S`, at least two pings), and none while its power
+  node says the station is switching it off (the arm's CHECKING or
+  STOPPING; the camera Pi's CHECKING, STOPPING, WAKING or BOOTING; the
+  lights' POWERING_OFF, OFF or FAILED_OFF). A device never seen answering
+  is never part of one. It lasts until every device in it answers. Both
+  times are ESTIMATED from Reachability's round, not measured on a cut.
+- **A `power` line, first in `/station/diagnostics`**: POWER_CUT, an
+  ERROR, saying what went and what is still off; then POWER_BACK, so the
+  next cut is a change the MISSION LOG logs too. The log strip's one line
+  is the cut.
+- **THE POWER WAS CUT across the top of both windows**, above the splash
+  and the SHUT DOWN page as well as the views: what went, to release the
+  emergency stop when it is safe and press RESTART EVERYTHING, and what is
+  still off. NOT NOW hides it for that cut; the next one shows.
+- **RESTART EVERYTHING asks only what is still off, after a yes and no
+  PIN** (TURN ARM ON asks none): the arm on `/station/arm/restart_request`,
+  which runs the new `back_on`, the screen arm's stack first and then the
+  plug, ending ON_SCREEN and never saying CONNECTING, so the GUI presses
+  no HOME; the camera Pi on the new `/station/camera_pi/wake`, the opening's
+  `wake`, usually nothing because its plug is back by itself; the lights'
+  plug on. Never by itself: the arm's plug was set to stay off so that
+  "nothing about the arm comes back until a person asks"
+  (`mycobot-hardware.md` s13).
+- **Built for the station's own network going with the router.** On a
+  stand-in, nodes on a whitelist profile heard nothing while its address
+  was gone, heard again within 0.04 s once it was back, and one started
+  meanwhile never heard at all. So the supervisor decides by itself and
+  keeps saying it until the cut is over, and the GUI shows it whenever it
+  hears again; `back_on` reads the plug first, which nothing answers while
+  the router is down, and starts no stack until every address the Fast DDS
+  profile names is on the machine (`arm_power.network_ready`, up to
+  `NETWORK_TIMEOUT_S`, 180 s, ESTIMATED).
+- The catalog's NO CONTACT lines for the arm and the lights say they stay
+  off after a power cut until a grown-up switches them back on.
+
+**Rejected:**
+- *A cut judged by the plugs not answering* (the user's own example):
+  each read takes 2.3 s, all under one lock, and a plug already misses
+  reads when it is only busy (`remote-power.md` s15). The pings were
+  running anyway, every 5 s.
+- *All devices silent, rather than two*: one not on the stop's side would
+  stop it ever being said.
+- *Switching back on by itself when the power returns*: the arm's plug
+  stays off after an outage on purpose, and stacks started before the
+  router is back never hear the station.
+- *The notice inside the operations view*: the splash comes up while the
+  arm's stack swaps, and hid it (a test holds this; it failed on a copy
+  built that way).
+- *A modal box*: it holds both windows until answered, and the first
+  thing to do is at the emergency stop, not the screen.
+
+**Known limits:** never run through a real cut, so the time from the cut
+to the notice is not measured. While the router is down the notice may not
+show at all (expected from the stand-in; not seen on the OptiPlex), and
+shows once it is back. A station opened with the stop pressed in says
+nothing here. The router failing alone, or two devices unplugged by hand
+together, look the same and get the same words.
+
+**What would overturn it:** a real cut that does not raise it, or a false
+one in ordinary running (two devices silent together for 10 s); the
+OptiPlex's nodes found to keep talking through a stop (the notice would
+then show at once, and the network wait would be moot); or the router
+moved to the station's side of the stop, which needs no change here.

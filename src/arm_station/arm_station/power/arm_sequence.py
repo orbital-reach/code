@@ -127,6 +127,12 @@ FELL_BACK_TO_MOCK = 3
 
 POLL_S = 2.0
 
+# How long RESTART EVERYTHING waits for the station's own network address
+# before it starts the screen arm's stack (D-080, back_on). After the
+# emergency stop the router has to boot and the station host take its
+# address again; neither has been timed. ESTIMATED.
+NETWORK_TIMEOUT_S = 180.0
+
 # How long SHUT DOWN's forced off waits for the arm's computer, told to
 # halt, to go quiet before cutting it anyway (D-051). The shutdown took it
 # off the network in 12.3-12.9 s (s13); this is that with a margin.
@@ -341,6 +347,52 @@ def came_up(io, report):
         io.sleep(PORT_SETTLE_S)
     if io.stack_mode() != 'mock':
         return None                    # the monitor says what there is
+    return say(ON_SCREEN)
+
+
+def back_on(io, report) -> str:
+    """RESTART EVERYTHING's arm (D-080): back on after a power cut, flown on
+    the screen.
+
+    The emergency stop cut the arm's power, and its plug stays OFF after a
+    cut (mycobot-hardware.md s13). The station's stack is whatever it was;
+    a real stack holds a bridge to an arm that has gone, and mycobot_bridge
+    has no reconnect. So the screen arm's stack goes up first, and the plug
+    goes on after: nothing in the station commands the real arm while it
+    boots, and nothing does afterwards until SWITCH TO REAL ARM (the user,
+    2026-11-24, "on screen arm first"). Nothing here moves the arm.
+
+    A plug that cannot be read stops it with nothing changed: the stop is
+    still pressed in, or the router is not back yet. The stack is not
+    swapped until the station's own address is back (io.network_ready()): a
+    node started without the address its Fast DDS profile names hears
+    nothing for as long as it runs (camera-pipeline.md s9, 2026-11-24). An
+    arm flown for real that answers, with its controllers up, is left as it
+    is: the cut did not take it.
+
+    Returns ON_SCREEN; ON or ON_PARKED for that arm left as it was; or a
+    FAILED_*. `io` as for turn_on, plus network_ready().
+    """
+    def say(state):
+        report(state)
+        return state
+
+    say(CHECKING)
+    plug_on = io.plug_is_on()
+    if plug_on is None:
+        return say(FAILED_NO_PLUG)
+    if plug_on and io.answers() and io.stack_mode() == 'real' and io.arm_ready():
+        return say(ON_PARKED if io.at_park() is True else ON)
+    if not _wait_for(io.network_ready, NETWORK_TIMEOUT_S, io):
+        return say(FAILED_SCREEN)
+    if io.stack_mode() != 'mock':
+        say(TO_SCREEN)
+        if io.swap_stack('mock') != 0:
+            return say(FAILED_SCREEN)
+    if not (plug_on and io.answers() and io.port_ready()):
+        failed = _boot(io, say, plug_on)
+        if failed:
+            return failed
     return say(ON_SCREEN)
 
 

@@ -3818,6 +3818,34 @@ the ARM VIEW. `docs/lidar.md` s20 has the evidence.
 - [ ] Seen from the icon: the LIDAR side, the ticks, and a TOOL change away from the lidar
 - [ ] Whether 10, 50 and 200 are useful counts on the arm
 
+## THE POWER WAS CUT and RESTART EVERYTHING · `BUILT 2026-11-24` (D-080), never through a real cut
+
+The trailer's emergency stop cuts everything but the OptiPlex and the
+control panel, the router included, and after it nothing told the operator,
+and the arm and the lights stayed off. Now the supervisor says when two or
+more devices go silent together, both windows show THE POWER WAS CUT, and
+RESTART EVERYTHING, after a yes, brings back what the cut left off: the arm
+on the screen arm, the lights' plug, and the camera Pi if its plug is off.
+D-080 has the rules; `camera-pipeline.md` s9 has why the station's own
+network may go deaf until the router is back.
+
+- [x] The rule, the notice, `back_on`, the two request topics, and tests:
+  13 breaks of the code on a copy, each caught, the unbroken copy passing
+  first (2026-11-24)
+- [ ] Built into `install/` on the OptiPlex. `arm_station` is an egg-link
+  there, so the code is live at the next start once merged; `colcon build`
+  is still needed for the new theme rules and catalog lines only if the
+  install is a copy (check `install/arm_station/lib/python3*/site-packages/`)
+- [ ] Pressed the emergency stop with the station open on the screen arm,
+  with someone at the stop: how long until the notice shows, whether it
+  shows before the stop is released, and RESTART EVERYTHING from there
+- [ ] The same while flying the real arm, resting
+- [ ] Shared memory in the OptiPlex's Fast DDS profile, so the station keeps
+  talking through a stop (s9): tried there, with the camera Pi's traffic
+  checked to stay on the cable
+- [ ] The teachers' manual's "What the MISSION LOG says" rows for THE POWER
+  WAS CUT and THE POWER IS BACK
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

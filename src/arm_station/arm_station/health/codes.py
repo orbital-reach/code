@@ -37,6 +37,9 @@ SUBSYSTEM_ARM_NETWORK = 'arm_network'
 SUBSYSTEM_CAMERA_NETWORK = 'camera_network'
 SUBSYSTEM_LIGHTS_NETWORK = 'lights_network'
 
+# Reported only once the power has been cut (D-080): health/power_cut.py.
+SUBSYSTEM_POWER = 'power'
+
 # The subsystems assess() always reports. The device subsystems are not here.
 SUBSYSTEMS = (SUBSYSTEM_CONTROLLERS, SUBSYSTEM_ARM, SUBSYSTEM_INPUT)
 
@@ -82,6 +85,15 @@ DEVICE_CODES = (
     LIGHTS_NETWORK_UP,
     LIGHTS_NETWORK_DOWN,
 )
+
+# --- power: did the devices lose their power together? (D-080) ---
+# Nothing until a cut has been seen. Then POWER_CUT, an ERROR, while it
+# lasts, and POWER_BACK after it, so that the next cut is a change of code,
+# which is what the MISSION LOG logs.
+POWER_CUT = 'POWER_CUT'
+POWER_BACK = 'POWER_BACK'
+
+POWER_CODES = (POWER_CUT, POWER_BACK)
 
 # --- station events: what the station SEES happen, logged by the GUI itself ---
 # Never published by a node and never part of the summary line: each one only
@@ -203,6 +215,7 @@ ALL_CODES = (
     CONTROLS_READY,
     CONTROLS_DISCONNECTED,
     *DEVICE_CODES,
+    *POWER_CODES,
     *EVENT_CODES,
 )
 

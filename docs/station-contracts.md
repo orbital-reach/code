@@ -109,7 +109,7 @@ the twin's views (`docs/assisted-mode.md` s8).
 
 | Topic | Type | QoS | Owner |
 |---|---|---|---|
-| `/station/diagnostics` | `diagnostic_msgs/DiagnosticArray` | reliable, depth 10 | `supervisor`. Its device lines (D-046) are subsystems `arm_network`, `camera_network` and `lights_network`, sent only for a device the station has an address for and has pinged; a silent device is WARN |
+| `/station/diagnostics` | `diagnostic_msgs/DiagnosticArray` | reliable, depth 10 | `supervisor`. Its device lines (D-046) are subsystems `arm_network`, `camera_network` and `lights_network`, sent only for a device the station has an address for and has pinged; a silent device is WARN. Once a power cut has been seen (D-080), a `power` line comes first: `POWER_CUT` (ERROR) while it lasts, with values `cut` and `off` (the supervisor's device names, comma-separated: what went silent together, and what is still silent) and `at` (the cut's name, a wall-clock time), then `POWER_BACK` (OK) |
 | `/station/ready` | `std_msgs/Bool` | transient-local, depth 1 | `supervisor` |
 | `/station/mission_event` | `std_msgs/String` | reliable, depth 10 | the GUI |
 | `/station/attention` | `std_msgs/Bool` (true = a finished mission wants the teacher) | transient-local, depth 1 | the GUI (D-034) |
@@ -117,10 +117,12 @@ the twin's views (`docs/assisted-mode.md` s8).
 | `/station/camera_pi/restart` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI |
 | `/station/camera_pi/shutdown` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (SHUT DOWN) |
 | `/station/camera_pi/force_off` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (FORCE SHUT DOWN, D-051) |
+| `/station/camera_pi/wake` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (RESTART EVERYTHING, D-080); `camera_pi_power` runs what `wake_on_start` runs |
 | `/station/camera_pi/power` | `std_msgs/String` | transient-local, depth 1 | `camera_pi_power` |
 | `/station/arm/power_request` | `std_msgs/Bool` (true = on) | reliable, depth 1, **volatile** | the GUI; later a physical control panel |
 | `/station/arm/screen_request` | `std_msgs/Bool` (true = fly the arm on the screen, false = the real arm) | reliable, depth 1, **volatile** | the GUI (D-028) |
 | `/station/arm/force_off` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (FORCE SHUT DOWN, D-051) |
+| `/station/arm/restart_request` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (RESTART EVERYTHING, D-080); `arm_power` runs `back_on`: the screen arm's stack, then the plug |
 | `/station/arm/power` | `std_msgs/String` | transient-local, depth 1 | `arm_power` |
 | `/station/lidar/clear` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (CLEAR SCAN, in the ARM VIEW and, since D-054, on the cameras window's LIDAR side while a tile there draws the cloud, none since D-078); `arm_lidar`'s `cloud_builder` answers by emptying `/lidar/cloud` |
 | `/station/lidar/keep_sweeps` | `std_msgs/Int32` (how many sweeps the lidar's cloud remembers, 0 = every one) | **transient-local**, depth 1 | the GUI (SCAN OPTIONS, D-078); `arm_lidar`'s `cloud_builder` keeps only what its last n kept sweeps saw |
@@ -188,6 +190,19 @@ never latched, because a replay would cut a plug whenever its node
 restarted. Each node takes it even while it runs something else,
 interrupts that, and reports as ever on its state topic; a forced run
 counts `OFF` however it was reached. The lights are asked the plain way.
+
+**RESTART EVERYTHING (D-080) is the way back from the emergency stop.** The
+supervisor says the power was cut when two or more devices it pings go
+silent together while no power node says it is switching its device off
+(`health/power_cut.py`); both windows then show THE POWER WAS CUT, and the
+button, after a yes, asks each device the cut left off:
+`/station/arm/restart_request`, `/station/camera_pi/wake`, and
+`/station/lights/power_request` true where `lights.toml` names a plug. All
+three are never latched, for SHUT DOWN's reason: a replay would switch a
+device on whenever its node restarted. Each node answers on its state topic,
+and the notice is drawn from those answers and the supervisor's `power`
+line alone. The arm comes back on the screen arm and says no `CONNECTING`,
+so the GUI presses nothing.
 
 The two `arm` topics are TURN ARM ON / TURN ARM OFF (D-024), on the same
 pattern: the request is never latched, the state is one code from
@@ -749,6 +764,9 @@ on the contents of config files rather than trusting them.
 | `test_starfield.py` | the stars are the same on every start, all sit on the 4-6 m shell, go all the way round, and are one opaque POINTS marker per size class; `test_bridge.py` holds that an RViz started after the bridge still gets them |
 | `test_camera_view.py` | STANDBY drops the last frame, WAITING keeps it, `swap`/`promote`/drag move tiles between grid and strip, enlarging does not reorder them, and a tap is not swallowed by the drag threshold |
 | `test_camera_pi_power.py` | a restart reads the plug before shutting anything down, is judged by ping, and never cuts power while the Pi answers; a plug that will not switch is tried again, and reading chip-tool's log fails closed; the request topic is never latched; the RESTART button is drawn from the node's report and asks before sending; `shut_down` keeps the same rules and leaves the plug OFF, and `wake` switches on only a plug that is OFF |
+| `test_power_cut.py` | two or more devices going silent together, each for two pings, is a cut; one device, one missed ping, silences far apart, a device silent from before, and devices whose power node says it is switching them off are not; a cut lasts until every device in it answers, and its `power` line then says the power is back, so the next cut is logged too (D-080) |
+| `test_power_restart.py` | THE POWER WAS CUT shows in both windows over the splash too; RESTART EVERYTHING asks after a yes, and only for what is still off and can be asked; it waits while a device switches, says why one did not come back, and offers itself again; NOT NOW lasts for one cut; the arm coming back on the screen presses nothing (D-080) |
+| `test_power_cut_wiring.py` | over ROS, the bridge's RESTART EVERYTHING requests reach `arm_power` and `camera_pi_power`, and the supervisor hears each power node's state on the topic that node publishes (D-080) |
 | `test_station_shutdown.py` | SHUT DOWN asks the arm first and the cameras only once the arm is `OFF`; a device counts as off only after its node took the request up; a failure stops the run and leaves the station open; it cannot start while a power node is busy; the page stays up through readiness changes; the cameras' request topic is never latched |
 | `test_arm_power.py` | turning the arm off parks it first and judges by ping; power is never cut while its computer answers, never without the arm seen parked, never on a live plug with a silent computer; power-on waits for the serial port, not SSH, then starts a whole new stack; the request topic is never latched |
 | `test_arm_power_button.py` | TURN ARM ON / OFF is drawn from `arm_power`'s report, asks before sending, and presses PARK or HOME only on a transition seen live, never on a first (latched) report; HOME only after the operator asked for ON, and an arm the icon switched on is said to be at rest until it goes home |

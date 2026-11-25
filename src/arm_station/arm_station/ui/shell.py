@@ -13,7 +13,7 @@ monitor: the cameras on the leftmost, the operations window on the next
 from PyQt5.QtCore import QEvent, Qt, QTimer
 from PyQt5.QtGui import QGuiApplication
 from PyQt5.QtWidgets import (QMainWindow, QMessageBox, QSplitter,
-                             QStackedWidget, QWidget)
+                             QStackedWidget, QVBoxLayout, QWidget)
 
 from arm_station import door
 from arm_station import flashlight
@@ -21,10 +21,12 @@ from arm_station.control import gamepad as gp
 from arm_station.health import codes
 from arm_station.lights import plan as lights_plan
 from arm_station.power import arm_sequence as arm_states
+from arm_station.power import restart as rs
 from arm_station.power import sequence as camera_states
 from arm_station.power import shutdown as sd
 from arm_station.ui import pin_dialog
 from arm_station.ui.control_panel import ARM_OFF_REST_FIRST, ARM_OFF_REST_FIRST_SCREEN
+from arm_station.ui.power_cut_notice import PowerCutNotice
 from arm_station.ui.shutdown_page import ShutdownPage
 from arm_station.ui.splash import SplashScreen
 from arm_station.ui.views import CamerasView, OpsView
@@ -170,6 +172,9 @@ class StationWindow(QMainWindow):
     And SHUT DOWN's page while that runs, whatever readiness does: turning
     the arm off swaps the stack, and the splash coming and going over the
     page would hide what is happening.
+
+    THE POWER WAS CUT's notice (D-080) is above all three, so it shows
+    whichever is up.
     """
 
     def __init__(self, title: str, content: QWidget, parent=None):
@@ -182,7 +187,14 @@ class StationWindow(QMainWindow):
         self._stack.addWidget(self.splash)
         self._stack.addWidget(content)
         self._stack.addWidget(self.shutdown_page)
-        self.setCentralWidget(self._stack)
+        self.power_cut_notice = PowerCutNotice()
+        holder = QWidget()
+        column = QVBoxLayout(holder)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(self.power_cut_notice, 0)
+        column.addWidget(self._stack, 1)
+        self.setCentralWidget(holder)
         self.resize(*WINDOW_SIZE)
         self._ready = False
         self._shutting_down = False
@@ -293,6 +305,17 @@ class ShellController:
             window.shutdown_page.force_requested.connect(
                 lambda: self.force_shutdown())
 
+        # THE POWER WAS CUT and RESTART EVERYTHING (D-080). station_app puts
+        # an ask for each device the station can switch back on here, by
+        # the supervisor's names (power/restart.py's ARM, CAMERA_PI, LIGHTS).
+        self.restart = rs.RestartModel()
+        self.ask_restart = {}
+        self.confirm_restart = self._confirm_restart
+        for window in self.windows:
+            window.power_cut_notice.restart_requested.connect(
+                lambda: self.restart_everything())
+            window.power_cut_notice.dismiss_requested.connect(self._dismiss_power_cut)
+
     def _build(self, layout: str) -> list[StationWindow]:
         if layout == 'single_window':
             split = QSplitter(Qt.Horizontal)
@@ -312,9 +335,12 @@ class ShellController:
 
     def apply_findings(self, findings) -> None:
         self.ops_view.apply_findings(findings)
+        self.restart.apply_findings(findings)
+        self._draw_power_cut()
 
     def set_camera_pi_power(self, state: str) -> None:
         """camera_pi_power's report: to the RESTART button, and the log."""
+        self._restart_heard(rs.CAMERA_PI, state)
         self._shutdown_heard(sd.CAMERAS, state)
         if state == self.cameras_view.panel.camera_pi_power:
             return
@@ -324,6 +350,7 @@ class ShellController:
     def set_arm_power(self, state: str) -> None:
         """arm_power's report: to TURN ARM ON / OFF and SWITCH, and the log."""
         panel = self.ops_view.control_panel
+        self._restart_heard(rs.ARM, state)
         self._shutdown_heard(sd.ARM, state)
         if state == panel.arm_power:
             return
@@ -336,6 +363,7 @@ class ShellController:
         is a node that cannot switch it, so it is not in the run either."""
         if state == lights_plan.NOT_CONFIGURED:
             return
+        self._restart_heard(rs.LIGHTS, state)
         self._shutdown_heard(sd.LIGHTS, state)
 
     def note_gamepad(self, event: str) -> None:
@@ -416,6 +444,44 @@ class ShellController:
                 window.show()
             else:
                 window.show_maximized_on(own[i])
+
+    # --- THE POWER WAS CUT (D-080) ----------------------------------------------
+
+    def restart_everything(self) -> bool:
+        """RESTART EVERYTHING: a yes, then ask each device the cut left off.
+        False if nothing was asked."""
+        if not self.restart.can_restart(self.ask_restart):
+            return False
+        asked = self.restart.to_ask(self.ask_restart)
+        if not self.confirm_restart(self.restart.confirm_text(asked)):
+            return False
+        # The cut may have ended, or a device come back, while the box was up.
+        asked = self.restart.to_ask(self.ask_restart)
+        if not asked:
+            return False
+        self.restart.pressed(asked)
+        for name in asked:
+            self.ask_restart[name]()
+        self._draw_power_cut()
+        return True
+
+    def _confirm_restart(self, text) -> bool:
+        answer = QMessageBox.question(
+            self.windows[-1], rs.CONFIRM_TITLE, text,
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        return answer == QMessageBox.Yes
+
+    def _dismiss_power_cut(self) -> None:
+        self.restart.dismiss()
+        self._draw_power_cut()
+
+    def _restart_heard(self, device, state) -> None:
+        self.restart.reported(device, state)
+        self._draw_power_cut()
+
+    def _draw_power_cut(self) -> None:
+        for window in self.windows:
+            window.power_cut_notice.draw(self.restart, self.ask_restart)
 
     # --- SHUT DOWN (D-025) -----------------------------------------------------
 

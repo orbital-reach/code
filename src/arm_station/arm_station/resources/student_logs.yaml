@@ -126,7 +126,8 @@ ARM_NETWORK_DOWN:
   detail: >-
     The station cannot reach the arm over the network. The arm may be switched
     off, or its cable may be unplugged. Ask a grown-up to check the arm's power
-    and cable. The station will reconnect by itself once the arm answers.
+    and cable. The station will reconnect by itself once the arm answers. After
+    a power cut the arm stays off until a grown-up switches it back on.
   manual: "What the MISSION LOG says"
 
 CAMERA_NETWORK_UP:
@@ -154,6 +155,26 @@ LIGHTS_NETWORK_DOWN:
   detail: >-
     The station cannot reach the room's lights. Their power or network cable
     may be unplugged. The lights come back by themselves once they answer.
+    After a power cut they stay off until a grown-up switches them back on.
+  manual: "What the MISSION LOG says"
+
+# --- The power (D-080) -------------------------------------------------------
+# Only once the devices' power has been cut together, which is what the
+# trailer's emergency stop does.
+
+POWER_CUT:
+  title: "THE POWER WAS CUT"
+  detail: >-
+    The arm, the cameras and the lights stopped answering at the same moment.
+    That is what happens when the emergency stop cuts their power. When it is
+    safe, a grown-up releases the emergency stop, then presses RESTART
+    EVERYTHING at the top of the screen.
+  manual: "What the MISSION LOG says"
+
+POWER_BACK:
+  title: "THE POWER IS BACK"
+  detail: >-
+    Everything that lost its power answers the station again.
   manual: "What the MISSION LOG says"
 
 # --- Station events --------------------------------------------------------

@@ -681,8 +681,51 @@ So the profile is conditional. `ros.env` names it as `ARM_DDS_PROFILE`, and
 `scripts/station_env.sh` turns it into `FASTRTPS_DEFAULT_PROFILES_FILE` only if
 every address it lists is on the machine at that moment. Without the cable, ROS
 behaves as it did before: it works, but may use Wi-Fi or Tailscale. `run_station.sh --check`
-prints which case applies. Not yet measured: pulling the cable while nodes are
-already running with the profile.
+prints which case applies. ~~Not yet measured: pulling the cable while nodes are
+already running with the profile.~~ Measured on a stand-in, 2026-11-24, below.
+
+**When the address goes while nodes run (2026-11-24, D-080).** The trailer's
+emergency stop cuts the router's power too (the user, 2026-11-24), so the
+station's wired link loses its router while the station runs. Not measured on
+the OptiPlex. Measured on the dev laptop (Fast DDS 2.14.7, `ros-jazzy-fastrtps`)
+in a private network namespace (`unshare -rn`), so no real interface was
+touched: a dummy interface as the wired link, a profile rebuilt from this
+section's description (UDPv4 with `interfaceWhiteList` naming the dummy's one
+address, `useBuiltinTransports` false; the station's own file was not read),
+a talker at 10 Hz and listeners on a private domain. Each step lasted 8 s:
+
+| What the link did | A listener already running | A listener started now |
+|---|---|---|
+| Lost carrier, address kept | as before: 80 messages in the 8 s | - |
+| Lost its address | **nothing, from that instant** | **nothing, ever**: not after the address came back either (20 s more) |
+| Address back | hearing again within 0.04 s; of what was sent meanwhile only the last 10 came (the publisher's history depth), at once | hears within 0.6 s |
+
+The listener started without the address printed this, the same line as at a
+start without the cable:
+
+```
+[TRANSPORT_UDPV4 Error] All whitelist interfaces were filtered out -> Function UDPv4Transport
+```
+
+The same steps with the profile's UDPv4 plus an `SHM` transport (both in
+`userTransports`): the running listener heard as before throughout, 80
+messages in each 8 s, and the one started without the address still heard
+nothing, ever. With no profile at all, the running listener heard as before
+too (the namespace
+had no other interface, so what a new one does there says nothing about the
+OptiPlex).
+
+So with the profile as described here, **an emergency stop very likely
+deafens the station's nodes to each other until the router is back**, if
+NetworkManager takes the address away when the link dies (expected; how fast
+on the OptiPlex is not measured), and **anything started meanwhile stays deaf
+until it is restarted**. D-080 is built around both: the supervisor decides
+the cut by itself and keeps saying it, so the GUI shows it once it hears again,
+and RESTART EVERYTHING starts no stack until the profile's address is back
+(`arm_power.network_ready`). Adding SHM to the OptiPlex's profile would keep
+a running station talking through a stop; not tried there, and the camera
+Pi's traffic is UDP either way. The scripts are not in the repo; the method is
+above.
 
 The whitelisted addresses have to stay fixed, which means DHCP reservations on
 the Archer (OptiPlex `54:bf:64:7e:ef:88` -> 192.168.0.220, Pi `d8:3a:dd:40:01:08`

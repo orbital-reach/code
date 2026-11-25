@@ -39,6 +39,7 @@ from arm_station.health.assessment import (
     assess,
     is_ready,
 )
+from arm_station.health.power_cut import on_purpose, PowerCutWatch
 from arm_station.health.reachability import Reachability
 from arm_station.lights.settings import load_settings
 
@@ -61,6 +62,15 @@ DEFAULT_RATE_HZ = 2.0
 # controller_manager is presumed gone. See _poll_controllers: this is not
 # belt-and-braces, it is load-bearing.
 CONTROLLER_CALL_TIMEOUT_S = 2.0
+
+# What each power node reports, by the device name the pings use: the
+# power-cut watch must know when the station itself is switching one off
+# (D-080). All latched.
+POWER_TOPICS = {
+    'arm': '/station/arm/power',
+    'camera_pi': '/station/camera_pi/power',
+    'lights': '/station/lights/state',
+}
 
 # The camera computer's address, the same default camera_pi_power uses for
 # its pi_host. Keep the two equal: the device line and the RESTART CAMERAS
@@ -107,6 +117,11 @@ class Supervisor(Node):
             ) if host
         })
         self._reachability.start()
+        # D-080: the devices going silent together, which is the emergency
+        # stop's cut, and what each power node last said.
+        self._power_cut = PowerCutWatch()
+        self._power_states = {name: None for name in POWER_TOPICS}
+        self._cut_logged = None
 
         # Wall-clock, not the node clock: this measures whether messages are
         # still arriving, which stays a real-time question even when a
@@ -138,6 +153,10 @@ class Supervisor(Node):
                                  self._on_contact_stop, LATCHED)
         self.create_subscription(String, '/arm_teleop/mode',
                                  self._on_mode, LATCHED)
+        for name, topic in POWER_TOPICS.items():
+            self.create_subscription(
+                String, topic,
+                lambda msg, name=name: self._on_power(name, msg), LATCHED)
 
         self._controllers_client = self.create_client(
             ListControllers, '/controller_manager/list_controllers')
@@ -179,6 +198,9 @@ class Supervisor(Node):
 
     def _on_mode(self, msg):
         self._parking = msg.data == 'PARK'
+
+    def _on_power(self, name, msg):
+        self._power_states[name] = msg.data
 
     def _poll_controllers(self):
         """Ask list_controllers, without ever blocking the executor.
@@ -236,15 +258,30 @@ class Supervisor(Node):
         self._pending = None
         self._pending_since = None
 
+    def _watch_power(self, now, devices):
+        """Fold this look into the power-cut watch, and log what changed."""
+        cut = self._power_cut.update(now, devices, on_purpose(self._power_states))
+        if cut is not None and self._cut_logged != cut.at:
+            self.get_logger().warning(
+                f'power cut: {", ".join(cut.devices)} went silent together')
+        elif cut is None and self._cut_logged is not None:
+            self.get_logger().info('power back: every device in the cut answers again')
+        self._cut_logged = None if cut is None else cut.at
+        return cut
+
     def _observe(self) -> Observation:
         now = time.monotonic()
+        devices = self._reachability.snapshot()
+        power_cut = self._watch_power(now, devices)
         return Observation(
             controller_states=self._controller_states,
             joint_states_age_s=(None if self._last_joint_states is None
                                 else now - self._last_joint_states),
             joy_age_s=(None if self._last_joy is None
                        else now - self._last_joy),
-            devices=self._reachability.snapshot(),
+            devices=devices,
+            power_cut=power_cut,
+            power_back=self._power_cut.back,
             teleop_publishers=self.count_publishers('/arm_teleop/mode'),
             halted=self._halted,
             blocked=self._blocked,
