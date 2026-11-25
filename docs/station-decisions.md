@@ -4849,3 +4849,6 @@ THE SCREEN IS IN CHARGE.
 what they need (a bigger ring, more of the page as buttons, or the system
 mouse); a need to drive RViz's view or TurboWarp from the panel (the
 system mouse); a teacher who needs the panel off without the PIN.
+
+### D-080 · A power cut is seen and said: the emergency stop's silence, and RESTART EVERYTHING
+*2026-11-24. Stub, claiming the number; the entry follows with the work.*
