@@ -291,6 +291,11 @@ def test_the_twins_tool_is_turned_as_the_station_draws_it(tool, links):
     scanned turned 180 deg from where the station placed its scans: on the
     station, 2026-11-02, 48% of the simulated returns landed outside the
     enclosure (docs/lidar.md s15).
+
+    Since 2026-11-28 the station's arm wears the operator's printed plate,
+    which seats a gripper on its LEGO pins' collar, tool_seat out
+    (arducam_flange.yaml); the lidar and the magnet measure through it. So a
+    twin's gripper is out by the bracket's plate less that seat, 1.22 mm.
     """
     import numpy as np
     station = xacro.process_file(str(URDF), mappings={
@@ -300,13 +305,17 @@ def test_the_twins_tool_is_turned_as_the_station_draws_it(tool, links):
     plate = yaml.safe_load((SRC / 'arm_description' / 'config' / 'camera_mounts'
                             / 'arducam_wrist.yaml').read_text(encoding='utf-8')
                            )['arducam_wrist']['plate_thickness']
+    seat = yaml.safe_load((SRC / 'arm_description' / 'config' / 'camera_mounts'
+                           / 'arducam_flange.yaml').read_text(encoding='utf-8')
+                          )['arducam_flange']['tool_seat']
+    out = plate - (seat if tool['end_effector'] != 'none' else 0.0)
     for link in links:
         here, there = _in_link6(station, link), _in_link6(twin_robot, link)
         turn = here[:3, :3].T @ there[:3, :3]
         off = np.degrees(np.arctan2(turn[1, 0], turn[0, 0]))
         assert np.allclose(turn, np.eye(3), atol=1e-9), (
             f'{link}: the twin has it turned {off:.1f} deg from the station')
-        assert np.allclose(there[:3, 3], here[:3, 3] + (0, 0, plate),
+        assert np.allclose(there[:3, 3], here[:3, 3] + (0, 0, out),
                            atol=1e-9), (link, here[:3, 3], there[:3, 3])
 
 

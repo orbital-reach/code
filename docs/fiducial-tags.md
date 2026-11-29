@@ -443,6 +443,15 @@ mock stack (private domain): link6 to `wrist_optical_frame` at
 four mutations of a copied install each caught) and
 `arm_bringup/test/test_wrist_camera_launch.py` hold it.
 
+**Superseded 2026-11-28 by the operator's CAD** (`docs/arm-end.md`): the
+camera is on their printed plate, and the description now places it where
+that design does, 39.08 mm from the axis at 225.2 deg and its lens top
+**27.54 mm** out from the flange face, 12 mm further than the 15.6 measured
+above. Which is true of the arm, a ruler on the printed plate decides; the
+camera's frames, and every tag pose computed through them, follow
+`arducam_flange.yaml`'s `lens_out`. The plate also puts a gripper 4.78 mm
+further out, so `wrist_camera` no longer moves nothing else.
+
 **Found on the way, and handled: the frame would have changed the stick.**
 `cartesian_teleop` steers HEAD by its `camera_frame` parameter,
 `wrist_optical_frame` by default, whenever the description has that frame;

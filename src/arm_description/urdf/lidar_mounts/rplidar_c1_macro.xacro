@@ -4,13 +4,15 @@
        The RPLIDAR C1 on the flange: the "lidar" tool setup (D-031).
 
        All numbers live in config/lidar_mounts/rplidar_c1.yaml, which says
-       where each came from. ITS COLLISION IS A BOX, the body's listed size,
-       on purpose: cartesian_teleop's body guard checks collision boxes and
-       drops meshes, and PARK's pose for this setup is held clear of the
-       table by the same corners (test_lidar_mount_urdf.py). It is DRAWN as
-       it looks, a square base and a round enclosure on it (2026-11-02). The lidar_link frame is where
-       /lidar/scan's points live, so the cloud builder needs no TF of its
-       own when this is fitted.
+       where each came from. ITS COLLISION IS BOXES, the body's listed size
+       and the printed stack under it, on purpose: cartesian_teleop's body
+       guard checks collision boxes and drops meshes, and PARK's pose for
+       this setup is held clear of the table by the same corners
+       (test_lidar_mount_urdf.py). It is DRAWN from the operator's CAD
+       (2026-11-28, meshes/arm_end/): the C1 and its printed mount, in
+       lidar_body's frame. The lidar_link frame is where /lidar/scan's
+       points live, so the cloud builder needs no TF of its own when this
+       is fitted.
 
        NOT WITH A GRIPPER. Lidar and gripper together is not a setup the
        station offers (the operator, 2026-10-12), so arm.urdf.xacro refuses
@@ -24,28 +26,19 @@
        link6 itself. -->
   <xacro:macro name="rplidar_c1" params="parent bracket_yaw:=0.0">
     <link name="lidar_body">
-      <!-- Drawn as it looks (2026-11-02): the square base, and the round
-           optical enclosure standing on it, its centre half the base's
-           height above the body's. The collision below stays the whole
-           box: nothing that checks for room uses these. -->
+      <!-- Drawn from the CAD (2026-11-28), both meshes in this link's
+           frame: the C1 resting on its mount's plate, and the stack under
+           it down to the pins' collar. Until then a square base and a
+           cylinder (2026-11-02), and a box before that. -->
       <visual>
-        <origin xyz="0 0 ${lc1['base_height'] / 2 - lc1['body'][2] / 2}" rpy="0 0 0"/>
-        <geometry>
-          <box size="${lc1['body'][0]} ${lc1['body'][1]} ${lc1['base_height']}"/>
-        </geometry>
+        <geometry><mesh filename="package://arm_description/meshes/arm_end/rplidar_c1.stl"/></geometry>
         <material name="lidar_base">
           <color rgba="0.16 0.16 0.18 1.0"/>
         </material>
       </visual>
       <visual>
-        <origin xyz="0 0 ${lc1['base_height'] / 2}" rpy="0 0 0"/>
-        <geometry>
-          <cylinder radius="${lc1['enclosure_diameter'] / 2}"
-                    length="${lc1['body'][2] - lc1['base_height']}"/>
-        </geometry>
-        <material name="lidar_enclosure">
-          <color rgba="0.10 0.10 0.11 1.0"/>
-        </material>
+        <geometry><mesh filename="package://arm_description/meshes/arm_end/lidar_mount.stl"/></geometry>
+        <material name="arm_end_print"><color rgba="0.22 0.23 0.26 1.0"/></material>
       </visual>
       <collision>
         <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -53,6 +46,10 @@
           <box size="${lc1['body'][0]} ${lc1['body'][1]} ${lc1['body'][2]}"/>
         </geometry>
       </collision>
+      <!-- The stack, from the pins' collar to the C1's base. Its numbers are
+           in link6's terms, from the flange face and turned on link6, so
+           here they come off the body's own height and turn. -->
+      <xacro:arm_end_box box="${dict(size=lc1['stack']['size'], yaw=lc1['stack']['yaw'] - lc1['mount_yaw'], xyz=[0.0, 0.0, lc1['stack']['bottom'] + lc1['stack']['size'][2] / 2 - lc1['standoff'] - lc1['body'][2] / 2])}"/>
       <xacro:box_inertial mass="${lc1['mass']}"
                           x="${lc1['body'][0]}" y="${lc1['body'][1]}" z="${lc1['body'][2]}"/>
     </link>

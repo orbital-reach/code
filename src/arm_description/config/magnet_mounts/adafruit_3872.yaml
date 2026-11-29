@@ -8,29 +8,53 @@
 #   LISTED     a vendor or retailer sheet
 #   ESTIMATED  a judgement call; check it against the real thing
 #   CHECKED    tested on the arm, cited
+#   CAD        read off the operator's SolidWorks assembly,
+#              assem_magnet_v1.SLDASM (2026-11-28), by
+#              scripts/arm_end_from_solidworks.py, which prints each
 #
-# THE MOUNT DOES NOT EXIST YET. On 2026-10-13 the user's group had the
-# magnet and not the bracket: "idk what it looks like yet". So this is the
-# bare magnet, centred on the flange, face out, and mount_thickness is 0.
-# Replace these numbers, not the shape of this file, when the bracket exists.
-# Geometry is a box around the magnet's cylinder, as the lidar's is a box,
-# because teleop's body guard and PARK's clearance check boxes.
+# THE MOUNT EXISTS SINCE 2026-11-28, printed by the operator: the magnet at
+# the tip of a tapered printed post, 90 mm long, on a plate held by four
+# spacers over the intermediate mount the plate's LEGO pins hold
+# (arducam_flange.yaml). Until then this was the bare magnet on the flange
+# face ("idk what it looks like yet", 2026-10-13), and its face was 16.7 mm
+# out along link6 +z, where it is now 111.4.
+#
+# Geometry is boxes, because teleop's body guard and PARK's clearance check
+# boxes: the post's, its foot's and the stack's under it. It is drawn as it
+# looks, from the CAD (meshes/arm_end/magnet*.stl).
 #
 # FRAMES.
-#   magnet_body - the magnet, a box, its back on the flange (or the bracket).
-#   tcp         - the middle of its face, where it holds things: the point
-#                 Cartesian jogging moves and turns about. Turned 45 deg on
-#                 link6, as every tool's tcp is (arm.urdf.xacro's
+#   magnet_body - the post and the magnet at its tip, centred on the post's
+#                 box: its back on the mount's plate.
+#   tcp         - the middle of the magnet's face, where it holds things: the
+#                 point Cartesian jogging moves and turns about. Turned 45 deg
+#                 on link6, as every tool's tcp is (arm.urdf.xacro's
 #                 tool_tcp_yaw); oriented as link6 until 2026-11-16.
 adafruit_3872:
   # MEASURED, the number the grippers, the wrist camera and the lidar use:
   # link6's flange face is 1.7 mm out along link6 +z.
   flange_offset: 0.0017
-  # ESTIMATED: no bracket yet, so the magnet sits on the flange face. Every
-  # millimetre added here moves the tcp out and eats into PARK's clearance;
+  # CAD: the post's back is 20.04 mm out from the flange face, on the top of
+  # the magnet mount's plate: the printed plate's pins, the intermediate
+  # mount on their collar, four 12 mm spacers and the mount's 2.5 mm plate.
+  # Every millimetre here moves the tcp out and eats into PARK's clearance;
   # test_magnet_mount_urdf.py fails before PARK can put it into the table.
-  mount_thickness: 0.0
-  # LISTED by Adafruit (product 3872, read 2026-10-13): 20 mm across, 15 mm
-  # tall, 22.7 g. The box is the cylinder's bounding box.
-  body: [0.020, 0.020, 0.015]
-  mass: 0.0227
+  # Superseded 2026-11-28: 0.0, ESTIMATED, no bracket yet.
+  mount_thickness: 0.02004
+  # CAD: the post, 89.65 mm from its back to the magnet's face, at most
+  # 24.8 mm across (its widest, a collar just over its foot). The magnet at
+  # its tip is 19 mm across.
+  # Superseded 2026-11-28: [0.020, 0.020, 0.015], the bare magnet, LISTED by
+  # Adafruit (product 3872, 20 mm across, 15 mm tall).
+  body: [0.0248, 0.0248, 0.08965]
+  # CAD: the post's foot, a 36 mm disc 4.5 mm thick, at its back.
+  foot: [0.036, 0.036, 0.0045]
+  # CAD: the stack under it, from the pins' collar (4.78 mm out from the
+  # flange face) to the post's back: the intermediate mount, the spacers and
+  # the mount's plate. Its tightest box is turned 45 deg on link6.
+  stack: {size: [0.0559, 0.0381, 0.01526], bottom: 0.00478, yaw: 0.7854}
+  # ESTIMATED: the magnet's 22.7 g (LISTED by Adafruit) and the printed
+  # parts' CAD volume as solid PLA, 39.5 g for the post and 21 g for the
+  # stack, which a print's infill makes less. 0.08 kg, put at the post.
+  # Superseded 2026-11-28: 0.0227, the bare magnet.
+  mass: 0.08
