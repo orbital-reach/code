@@ -11,11 +11,11 @@ the meshes and the frames, boxes and PARK poses agree:
     box to its top, their stacks from the pins' collar up to them;
   - teleop's guard drops meshes, so every drawn part is inside one of its
     link's boxes, but for the LEGO pins above the plate (inside whatever
-    tool is on them) and the C1's cable connector;
+    tool is on them);
   - with the plate fitted, as on the real arm, PARK keeps the tool 10 mm off
     the table all the way down from HOME, for every tool. The plate itself it
-    does NOT, by the boxes: held as a strict xfail until someone looks at the
-    arm at rest (docs/arm-end.md s4).
+    does NOT, by the boxes: the operator takes the poses as they are, held
+    as a strict xfail so a change to either is seen (docs/arm-end.md s4).
 """
 import pathlib
 import struct
@@ -186,18 +186,13 @@ def test_the_cameras_box_holds_the_camera(real):
     ('lidar', 'lidar_body', ('rplidar_c1.stl', 'lidar_mount.stl')),
     ('magnet', 'magnet_body', ('magnet.stl', 'magnet_mount.stl')),
 ])
-def test_each_tools_boxes_hold_it_but_the_c1s_connector(real, tool, link, meshes):
+def test_each_tools_boxes_hold_all_of_it(real, tool, link, meshes):
+    """The C1's cable connector included, boxed since 2026-11-28."""
     body = _link(real[tool], link)
     for mesh in meshes:
         v = _stl(mesh)
         out = ~_inside_a_box(body, v, DRAWN)
-        if mesh == 'rplidar_c1.stl':
-            # The cable connector, on one side, 9 mm out past the listed size.
-            assert v[out, 0].max() < -LIDAR['body'][0] / 2 + DRAWN
-            assert v[out, 0].min() > -LIDAR['body'][0] / 2 - 0.010
-            assert out.mean() < 0.06
-        else:
-            assert not out.any(), (mesh, v[out].min(0), v[out].max(0))
+        assert not out.any(), (mesh, v[out].min(0), v[out].max(0))
 
 
 # --- PARK, with the plate on ------------------------------------------------------
@@ -237,13 +232,13 @@ def _line(park, n=121):
 
 
 PLATE_IN_THE_TABLE = pytest.mark.xfail(strict=True, reason=(
-    'NOT KNOWN, 2026-11-28: with the plate fitted every PARK pose puts its '
-    'boxes under z 0, the cable strain relief lowest (59.2 mm under with the '
-    'lidar, 62.3 with a gripper). PARK runs without the guard, and in the '
+    'TAKEN AS IT IS, 2026-11-28: with the plate fitted every PARK pose puts '
+    'its boxes under z 0, the cable strain relief lowest (59.2 mm under with '
+    'the lidar, 62.3 with a gripper). PARK runs without the guard, and in the '
     "lidar's pose, read off the real arm, link4's and link5's own boxes are "
-    'under z 0 too (D-024: link5 5.4 cm under the floor bound), so whether the '
-    'printed part reaches the real table at rest needs a look at the arm. '
-    'docs/arm-end.md s4.'))
+    'under z 0 too (D-024: link5 5.4 cm under the floor bound). The operator: '
+    '"assume they are fine for now -- i can reset manually easily if need '
+    'be". docs/arm-end.md s4.'))
 
 
 @pytest.mark.parametrize('tool', sorted(TOOLS))

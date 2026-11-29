@@ -321,8 +321,12 @@ def test_the_wrist_camera_opens_flipped_and_flips_back(qapp):
     assert tile.flipped is False
 
 
-def test_the_sim_wrist_camera_opens_the_usual_way_up(qapp):
-    assert CameraTile(camera('sim_wrist')).flipped is False
+def test_the_sim_wrist_camera_opens_flipped_as_the_real_one_does(qapp):
+    """It rides on the real camera's frame since 2026-11-28, upside down as it is."""
+    tile = CameraTile(camera('sim_wrist'))
+    assert tile.flipped is True
+    tile.flip_button.click()
+    assert tile.flipped is False
 
 
 def test_the_flip_button_turns_the_picture_over(qapp):

@@ -339,10 +339,22 @@
     <xacro:arducam_static id="sim_overhead" parent="base_link"
                           xyz="0 0 0.55" rpy="0 ${pi/2} 0" hfov="1.5"/>
     <!-- A second sensor exactly where the wrist camera is, riding on its
-         link. Only when that link exists: with camera_mount:=none there is no
+         link. Only when that link exists: with neither camera there is no
          wrist camera to sit on, and the Arm camera tile says STANDBY. The
          lens comes from the wrist camera's own config, so the two views
-         cannot drift apart. -->
+         cannot drift apart. On the sim bracket's camera, or since
+         2026-11-28 on the real plate's (the twin's): that one is upside
+         down, as the real picture is, and the tile turns it over. -->
+    <xacro:if value="${wrist_cam == 'arducam_flange'}">
+      <xacro:arducam_static id="sim_wrist" parent="wrist_camera_link"
+                            xyz="0 0 0" rpy="0 0 0"
+                            hfov="${cf['sensor']['hfov']}"
+                            width="${cf['sensor']['width']}"
+                            height="${cf['sensor']['height']}"
+                            update_rate="${cf['sensor']['update_rate']}"
+                            near="${cf['sensor']['near']}"
+                            far="${cf['sensor']['far']}"/>
+    </xacro:if>
     <xacro:if value="${cam_mount == 'arducam_wrist'}">
       <xacro:arducam_static id="sim_wrist" parent="wrist_camera_link"
                             xyz="0 0 0" rpy="0 0 0"
@@ -483,6 +495,7 @@
       hold_joints="$(arg hold_joints)"
       end_effector="${ee}"
       camera_mount="${cam_mount}"
+      wrist_camera="${wrist_cam}"
       lidar_mount="${lidar_m}"/>
   </xacro:if>
 

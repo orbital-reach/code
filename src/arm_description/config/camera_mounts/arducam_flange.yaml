@@ -3,8 +3,9 @@
 # LEGO pins every tool goes on by (2026-11-28). Until then this file was the
 # camera alone, "an Arducam on the flange beside the gripper", fitted
 # 2026-10-29 (docs/fiducial-tags.md s9). Not the printed bracket
-# arducam_wrist.yaml describes: that bracket was never made, and the twin
-# still wears it for its sim_wrist view.
+# arducam_wrist.yaml describes: that bracket was never made. Since
+# 2026-11-28 the twin wears this plate too, and its sim_wrist view rides on
+# this camera's frame (`sensor`, below).
 #
 # WHAT IT ADDS TO link6:
 #   wrist_camera_mount_base - the plate and what is always on it, drawn from
@@ -48,9 +49,10 @@ arducam_flange:
   # 3.18 mm proud of the face, four 12 mm standoffs, the board and the lens
   # holder. Where the optical centre is behind the glass, nothing here can
   # tell; the hand-eye check will.
-  # Superseded 2026-11-28: 0.0156, MEASURED by the operator, 3.3 + 7.75 +
-  # 4.55 mm, 2026-10-29. 12 mm less than the CAD: a ruler on the printed
-  # plate settles which is true of the arm.
+  # The operator, 2026-11-28: "use what is in the cad (i never actually
+  # measured that before i think. the new stuff should be close to accurate".
+  # Superseded 2026-11-28: 0.0156, 3.3 + 7.75 + 4.55 mm, given as the
+  # operator's measurement on 2026-10-29.
   lens_out: 0.02754
 
   # MEASURED by the operator: it looks straight out along the tool axis ("as
@@ -86,6 +88,25 @@ arducam_flange:
     cable_clamp: {size: [0.0400, 0.0559, 0.0032], xyz: [0.0278, -0.0278, 0.0065], yaw: -0.7854}
     # The camera, its standoffs under it.
     camera: {size: [0.0380, 0.0380, 0.0227], xyz: [0.0275, -0.0275, 0.0179], yaw: 0.7854}
+
+  # The twin's sim_wrist view (D-038): a Gazebo camera on wrist_camera_link
+  # itself, so it sees what this camera does, upside down as it does, and
+  # the station's tile turns it over as it does the real one's
+  # (camera_view.FLIPPED_AT_START). gz renders along the link's +x with +z
+  # up, which is how wrist_camera_link is built.
+  sensor:
+    # DERIVED from the camera's own calibration
+    # (config/cameras/calibration/wrist_1600x1200.yaml, 2026-10-29):
+    # 2 atan(800 / fx), fx 1337.11 px, 61.8 deg. Its distortion is not
+    # simulated.
+    hfov: 1.0783
+    # The sim bracket's (arducam_wrist.yaml): 4:3 as the real 1600x1200, at
+    # a size the twin renders cheaply.
+    width: 320
+    height: 240
+    update_rate: 10.0
+    near: 0.02      # ESTIMATED: closer than the jaws can hold anything
+    far: 5.0        # ESTIMATED: past the far wall of the enclosure
 
   # ESTIMATED: the printed parts' CAD volume as solid PLA, 85 g, which a
   # print's infill makes less; the camera's 15 g (arducam_wrist.yaml) and the

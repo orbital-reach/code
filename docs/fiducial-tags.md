@@ -446,10 +446,10 @@ four mutations of a copied install each caught) and
 **Superseded 2026-11-28 by the operator's CAD** (`docs/arm-end.md`): the
 camera is on their printed plate, and the description now places it where
 that design does, 39.08 mm from the axis at 225.2 deg and its lens top
-**27.54 mm** out from the flange face, 12 mm further than the 15.6 measured
-above. Which is true of the arm, a ruler on the printed plate decides; the
-camera's frames, and every tag pose computed through them, follow
-`arducam_flange.yaml`'s `lens_out`. The plate also puts a gripper 4.78 mm
+**27.54 mm** out from the flange face, 12 mm further than the 15.6 given
+above. The operator chose the CAD's ("i never actually measured that before
+i think"); the camera's frames, and every tag pose computed through them,
+follow `arducam_flange.yaml`'s `lens_out`. The plate also puts a gripper 4.78 mm
 further out, so `wrist_camera` no longer moves nothing else.
 
 **Found on the way, and handled: the frame would have changed the stick.**

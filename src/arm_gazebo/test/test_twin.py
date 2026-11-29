@@ -48,9 +48,10 @@ follower = _load('twin_follower')
 
 
 def sim_urdf(**mappings):
+    """Return the sim's description as the twin asks for it: the real plate, no bracket."""
     base = {'hardware_plugin': 'gz_ros2_control/GazeboSimSystem',
-            'end_effector': 'adaptive_gripper', 'camera_mount': 'arducam_wrist',
-            'sim_cameras': 'enclosure'}
+            'end_effector': 'adaptive_gripper', 'camera_mount': 'none',
+            'wrist_camera': 'arducam_flange', 'sim_cameras': 'enclosure'}
     base.update(mappings)
     return xacro.process_file(str(URDF), mappings=base).toxml()
 
@@ -91,13 +92,47 @@ def test_the_arm_has_nothing_to_collide_with(robot):
     assert not list(robot.iter('collision'))
 
 
-def test_the_wrist_cameras_bracket_is_not_drawn(robot):
-    """The real arm has no bracket; the sim_wrist view still sits on it."""
+def test_the_twin_wears_the_real_plate_drawn_and_sim_wrist_rides_its_camera(robot):
+    """
+    The real arm's printed plate, drawn, as the station's arm has it (2026-11-28).
+
+    Until then the twin wore the sim bracket for its sim_wrist view, hidden.
+    """
+    links = {link.get('name'): link for link in robot.findall('link')}
+    for name in twin.HIDDEN_LINKS:
+        assert links[name].findall('visual'), name
+        assert not twin._is_the_bracket(links[name]), name
+    parent = {j.find('child').get('link'): j.find('parent').get('link')
+              for j in robot.findall('joint')}
+    assert parent['sim_wrist_camera_link'] == 'wrist_camera_link'
+    assert 'wrist_camera_link' not in {g.get('reference') for g in robot.findall('gazebo')
+                                       if g.find('sensor') is not None}
+
+
+def test_a_twin_asked_for_the_bracket_still_hides_it():
+    """The real arm has no bracket: drawn, a green board would sit beside the jaws."""
+    robot = ET.fromstring(twin.twin_urdf(sim_urdf(camera_mount='arducam_wrist',
+                                                  wrist_camera='none')))
     links = {link.get('name'): link for link in robot.findall('link')}
     for name in twin.HIDDEN_LINKS:
         assert name in links, name
         assert not links[name].findall('visual'), name
     assert links['gripper_base'].findall('visual'), 'the gripper went too'
+
+
+def test_the_twin_launch_wears_what_the_station_arm_does():
+    """twin.launch.xml's defaults, and the script's, are scripts/arm_stack.sh's."""
+    launch = ET.parse(str(SRC / 'arm_gazebo' / 'launch' / 'twin.launch.xml')).getroot()
+    defaults = {a.get('name'): a.get('default') for a in launch.iter('arg')}
+    assert defaults['wrist_camera'] == 'arducam_flange'
+    assert defaults['camera_mount'] == 'none'
+    stack = (SRC.parent / 'scripts' / 'arm_stack.sh').read_text(encoding='utf-8')
+    assert 'wrist_camera:="${ARM_WRIST_CAMERA:-arducam_flange}"' in stack
+    assert stack.count('camera_mount:=none') == 3
+    script = (SRC / 'arm_gazebo' / 'scripts' / 'twin_description.py').read_text(
+        encoding='utf-8')
+    assert "add_argument('--wrist-camera', default='arducam_flange')" in script
+    assert "add_argument('--camera-mount', default='none')" in script
 
 
 def test_there_is_no_second_controller_manager(robot):
@@ -264,9 +299,9 @@ def _in_link6(urdf, link):
     return pose
 
 
-# Each tool as the station draws it (scripts/arm_stack.sh's tool_args: no
-# bracket) and as the twin does (arm_station's TWIN_TOOL_ARGS, on the wrist
-# bracket that twin.launch.xml keeps for the sim_wrist view).
+# Each tool as the station draws it (scripts/arm_stack.sh's tool_args, the
+# real plate) and as the twin does (arm_station's TWIN_TOOL_ARGS, the same
+# plate since 2026-11-28; the sim bracket before).
 TWIN_TOOLS = [
     ({'end_effector': 'flexible_gripper'}, ('gripper_base', 'tcp')),
     ({'end_effector': 'none', 'lidar_mount': 'rplidar_c1'},
@@ -281,7 +316,7 @@ TWIN_TOOLS = [
                               t[0]['end_effector'])) for t in TWIN_TOOLS])
 def test_the_twins_tool_is_turned_as_the_station_draws_it(tool, links):
     """
-    The bracket moves the twin's tool out by its plate and turns it not at all.
+    The twin's tool is where the station's is, turned as it is.
 
     The station's arm has no bracket; the twin wears one only for its wrist
     view, and the bracket's tool_flange is turned half a turn on link6.
@@ -292,31 +327,35 @@ def test_the_twins_tool_is_turned_as_the_station_draws_it(tool, links):
     station, 2026-11-02, 48% of the simulated returns landed outside the
     enclosure (docs/lidar.md s15).
 
-    Since 2026-11-28 the station's arm wears the operator's printed plate,
-    which seats a gripper on its LEGO pins' collar, tool_seat out
-    (arducam_flange.yaml); the lidar and the magnet measure through it. So a
-    twin's gripper is out by the bracket's plate less that seat, 1.22 mm.
+    Since 2026-11-28 both wear the operator's printed plate, so the tool is
+    where the station's is, not the bracket's plate further out. On the sim
+    bracket, which a twin can still be asked for, it is out by that plate
+    less the printed plate's pin seat for a gripper, or the whole plate for
+    the lidar and the magnet; that is held too.
     """
     import numpy as np
     station = xacro.process_file(str(URDF), mappings={
         'camera_mount': 'none', 'wrist_camera': 'arducam_flange',
         **tool}).toxml()
-    twin_robot = twin.twin_urdf(sim_urdf(**tool))
     plate = yaml.safe_load((SRC / 'arm_description' / 'config' / 'camera_mounts'
                             / 'arducam_wrist.yaml').read_text(encoding='utf-8')
                            )['arducam_wrist']['plate_thickness']
     seat = yaml.safe_load((SRC / 'arm_description' / 'config' / 'camera_mounts'
                            / 'arducam_flange.yaml').read_text(encoding='utf-8')
                           )['arducam_flange']['tool_seat']
-    out = plate - (seat if tool['end_effector'] != 'none' else 0.0)
-    for link in links:
-        here, there = _in_link6(station, link), _in_link6(twin_robot, link)
-        turn = here[:3, :3].T @ there[:3, :3]
-        off = np.degrees(np.arctan2(turn[1, 0], turn[0, 0]))
-        assert np.allclose(turn, np.eye(3), atol=1e-9), (
-            f'{link}: the twin has it turned {off:.1f} deg from the station')
-        assert np.allclose(there[:3, 3], here[:3, 3] + (0, 0, out),
-                           atol=1e-9), (link, here[:3, 3], there[:3, 3])
+    on_bracket = plate - (seat if tool['end_effector'] != 'none' else 0.0)
+    for twin_robot, out in (
+            (twin.twin_urdf(sim_urdf(**tool)), 0.0),
+            (twin.twin_urdf(sim_urdf(camera_mount='arducam_wrist', wrist_camera='none',
+                                     **tool)), on_bracket)):
+        for link in links:
+            here, there = _in_link6(station, link), _in_link6(twin_robot, link)
+            turn = here[:3, :3].T @ there[:3, :3]
+            off = np.degrees(np.arctan2(turn[1, 0], turn[0, 0]))
+            assert np.allclose(turn, np.eye(3), atol=1e-9), (
+                f'{link}: the twin has it turned {off:.1f} deg from the station')
+            assert np.allclose(there[:3, 3], here[:3, 3] + (0, 0, out),
+                               atol=1e-9), (link, out, here[:3, 3], there[:3, 3])
 
 
 def test_the_twin_bridges_lazily():

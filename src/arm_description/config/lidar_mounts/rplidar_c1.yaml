@@ -48,6 +48,11 @@ rplidar_c1:
   # on link6, as the C1's arrow is (mount_yaw, below). Its 26 g (the CAD's
   # volume as solid PLA) is not in `mass`.
   stack: {size: [0.0559, 0.0533, 0.01588], bottom: 0.00478, yaw: 0.7854}
+  # CAD: the cable connector, out of the C1's -x side (its back, the lid
+  # arrow being +x) past the listed size: 9.2 mm out, 9.0 wide, 6.0 tall.
+  # In lidar_body's own frame, as the C1 model has it. Boxed since
+  # 2026-11-28; outside every box before.
+  connector: {size: [0.0092, 0.0090, 0.0060], xyz: [-0.0324, 0.0, -0.01547], yaw: 0.0}
   # LISTED by Slamtec: 55.6 x 55.6 x 41.3 mm, 110 g. The collision box, the
   # one teleop's body guard and PARK's clearance check, is all of it.
   body: [0.0556, 0.0556, 0.0413]

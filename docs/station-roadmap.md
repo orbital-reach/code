@@ -3878,15 +3878,26 @@ controls on `test_arm_end_meshes.py` (in memory, the unbroken run first):
 the lidar's standoff +2 mm, the pin seat +1 mm, the post 80 mm long and the
 strain relief's box dropped each failed their test.
 
+**And the twin, the same day**, branch `twin-plate`: the twin wears the
+plate and `sim_wrist` rides its camera (`docs/arm-end.md` s6), the C1's
+connector boxed. `arm_teleop` 1055 passed, 1 skipped, 4 xfailed;
+`arm_gazebo` 309 passed, 2 skipped; `arm_lidar`, `arm_hardware` and
+`arm_bringup` as above; `arm_station` 3399 passed, its failures and errors
+only in the files above; Lite as above. A private twin rendered on the dev
+machine: the plate in the corner view, the gripper in `sim_wrist`'s top
+half at HOME. Negative controls on `test_twin.py` (in memory): hiding the
+plate, not hiding the bracket, and the old bracket twin each failed.
+
 - [x] Meshes, frames, collision boxes and masses from the CAD, in `arm_description`
 - [x] Station Lite's URDFs and reduced meshes re-made
-- [ ] **Look at the arm at rest with the plate on.** By the boxes every PARK
-      pose puts the strain relief 59-62 mm under z 0; the arm's own link5 is
-      under it too in the lidar's pose, so it is not known to touch
-      (`docs/arm-end.md` s4)
-- [ ] A ruler on the printed plate: the lens top 27.54 mm out (CAD) or 15.6 (measured 2026-10-29)
+- [x] PARK with the plate on: by the boxes every pose puts the strain
+      relief 59-62 mm under z 0, not known to touch; taken as it is, the
+      operator 2026-11-28 ("i can reset manually easily if need be";
+      `docs/arm-end.md` s4)
+- [x] The camera's lens top: the CAD's 27.54 mm, the operator's choice 2026-11-28
 - [ ] The claws' mounting, when their CAD exists: the 4.78 mm seat is ESTIMATED
-- [ ] The twin still wears the sim bracket, not the plate
+- [x] The twin wears the plate, and sim_wrist rides its camera (2026-11-28, `docs/arm-end.md` s6)
+- [x] The C1's cable connector boxed
 
 ## Open questions, not blocking P0/P1
 

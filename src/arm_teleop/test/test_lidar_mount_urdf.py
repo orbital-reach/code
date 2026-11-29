@@ -106,12 +106,15 @@ def test_it_is_drawn_from_the_cad_and_boxed_down_to_the_pins(lidar):
     The C1 and its printed mount are meshes (2026-11-28;
     test_arm_end_meshes.py holds where they sit). The guard drops meshes, so
     the stack under the C1 is a box from the pins' collar to the C1's base,
-    and the body's box is all of the C1, its listed size.
+    the body's box is all of the C1, its listed size, and its cable
+    connector, out of its back past that, a third.
     """
     body = next(link for link in lidar.links if link.name == 'lidar_body')
     meshes = sorted(v.geometry.filename.rsplit('/', 1)[-1] for v in body.visuals)
     assert meshes == ['lidar_mount.stl', 'rplidar_c1.stl']
-    whole, stack = body.collisions
+    whole, stack, connector = body.collisions
+    assert list(connector.geometry.size) == pytest.approx(LIDAR['connector']['size'])
+    assert connector.origin.xyz[0] < -LIDAR['body'][0] / 2   # behind its back
     assert list(whole.geometry.size) == LIDAR['body']
     assert list(stack.geometry.size) == pytest.approx(LIDAR['stack']['size'])
     height = LIDAR['body'][2]

@@ -498,6 +498,12 @@
         <box size="0.0559 0.0533 0.01588"/>
       </geometry>
     </collision>
+    <collision>
+      <origin rpy="0 0 0.0" xyz="-0.0324 0.0 -0.01547"/>
+      <geometry>
+        <box size="0.0092 0.009 0.006"/>
+      </geometry>
+    </collision>
     <inertial>
       <mass value="0.11"/>
       <inertia ixx="4.397295833333333e-05" ixy="0.0" ixz="0.0" iyy="4.397295833333333e-05" iyz="0.0" izz="5.667493333333333e-05"/>

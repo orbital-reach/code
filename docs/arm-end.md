@@ -5,7 +5,9 @@
 > measurement on the arm (below). Every number section 3 puts into the
 > description is CAD, where the operator's design puts a part, **not a
 > measurement of the printed one**, and none of it has been looked at on the
-> arm. Section 4 is an open question about the real arm at rest.
+> arm. Section 4's PARK poses are taken as they are, at the operator's word.
+> Section 6's twin was rendered on the dev machine (EMPIRICAL there), never
+> on the station.
 
 ## 1. What it is
 
@@ -84,10 +86,12 @@ face at z 1.7 mm:
 | the magnet's face (tcp) | 16.7 mm (bare magnet) | **111.4 mm**, on a 90 mm post | CAD |
 | collision | the lidar's and magnet's boxes | plus the plate, flashlight, strain relief, its clamp, the camera, each tool's stack, the post's foot | CAD |
 
-- **The camera's 12 mm.** The operator measured 3.3 + 7.75 + 4.55 mm on
-  2026-10-29; the CAD puts the lens top 27.54 mm out. A ruler on the printed
-  plate decides it. If the CAD is wrong, set `lens_out` back: the camera's
-  frames, and the tag poses the station computes through them, follow it.
+- **The camera's 12 mm.** 3.3 + 7.75 + 4.55 mm was given on 2026-10-29;
+  the CAD puts the lens top 27.54 mm out. The operator, 2026-11-28: "use
+  what is in the cad (i never actually measured that before i think. the new
+  stuff should be close to accurate at least, so go with it". The camera's
+  frames, and the tag poses the station computes through them, follow
+  `lens_out`.
 - **The C1 floats 2.04 mm in the CAD**, above its mount's top, with nothing
   holding it there. Drawn resting on the mount, at the measured 20.66.
 - **Grippers move 4.78 mm out with the plate**, tcp included. Their PARK
@@ -95,13 +99,12 @@ face at z 1.7 mm:
 - **The lidar and the magnet hang on link6**, not on `tool_flange`: their
   YAMLs measure their stacks from the flange face through the plate, and
   the lidar's TF stopgap (`arm_lidar/config/mounts.yaml`) agrees unchanged.
-- **The twin still wears the sim bracket** (`camera_mount:=arducam_wrist`,
-  drawn hidden), for its `sim_wrist` view; it does not wear the plate.
-- **The C1's cable connector** sticks 9 mm out of its listed size, outside
-  its box. Left out of the guard, as before.
+- **The twin wears the plate** since the same day (section 6).
+- **The C1's cable connector** sticks 9.2 mm out of its back past its listed
+  size; boxed on its own, so the guard sees it.
 - **Masses** are ESTIMATED from the CAD volumes as solid PLA.
 
-## 4. PARK with the plate on: NOT KNOWN
+## 4. PARK with the plate on: taken as it is
 
 By FK, with the plate's boxes, **every PARK pose puts the plate under z 0**
 (the table, as every tool's PARK test takes it). Lowest corner at rest:
@@ -123,12 +126,13 @@ numbers cannot be read as millimetres into anything. The strain relief runs
 80 mm back down the arm's side from the flange and reaches 40 mm below
 link5's box.
 
-**Look at the arm at rest with the plate on**, from the side, with the
-station's PARK, before trusting any of these poses; the adaptive
+**The operator, 2026-11-28: "assume they are fine for now -- i can reset
+manually easily if need be".** So no pose was changed. If the plate is ever
+seen to touch at rest, these numbers are where to start; the adaptive
 gripper's and the magnet's PARK have not been run on the arm at all
-(`mycobot_teleop.yaml`). Until then
-`test_arm_end_meshes.py` holds the plate's PARK clearance as a strict xfail,
-so it fails as soon as anything changes it.
+(`mycobot_teleop.yaml`). `test_arm_end_meshes.py` holds the plate's PARK
+clearance as a strict xfail, so a change to the poses or the plate is
+seen.
 
 ## 5. Re-making the meshes
 
@@ -144,3 +148,32 @@ The meshes are placed by the YAMLs' frames, so the YAMLs go first.
 `test_arm_end_meshes.py` fails if a mesh and its frame disagree by more than
 0.5 mm, or a drawn part leaves its link's boxes. A v2 of an assembly with a
 new file name needs the names at the top of the script.
+
+## 6. The twin wears it (the SIMULATION views)
+
+Since 2026-11-28 the station's twin wears the plate as the station's arm
+does (`twin.launch.xml`: `wrist_camera:=arducam_flange`, `camera_mount:=none`;
+`twin_description.py` the same by default), drawn, not hidden, so the
+SIMULATION views show the plate, the camera, the flashlight and the strain
+relief, and each tool where the station's arm has it. Until then the twin
+wore the sim bracket for its `sim_wrist` view, drawn hidden, which put its
+tools further out than the station's: the bracket's 6 mm, less the plate's
+4.78 mm pin seat for a gripper.
+
+`sim_wrist` now rides on `wrist_camera_link` itself, the real camera's frame,
+with the real camera's field of view: 61.8 deg, 2 atan(800 / fx) from its
+calibration (`arducam_flange.yaml` `sensor`). It sees what the real camera
+does, upside down as it does, so its tile opens flipped as the real one's
+does (`camera_view.FLIPPED_AT_START`). Its lens's distortion is not
+simulated. The bracket is still there to ask a twin for, and drawn hidden if
+it is.
+
+**Rendered on the dev machine, 2026-11-28**, a private twin (its own
+partition and ROS domain), flexible gripper, the station's command: the
+corner view showed the plate on the wrist and the strain relief up the arm;
+at HOME, fed through `/joint_states`, `sim_wrist`'s raw picture had the
+gripper's fins in its top half and the floor below, as the operator said of
+the real camera's picture. Not seen on the station.
+
+The dev machine's full sim (`scripts/run_sim.sh`) still wears the bracket and
+its Gazebo `wrist` camera, aimed at the grasp point; it was not changed.

@@ -180,9 +180,11 @@ FLIP_TIP = 'Flip this picture upside down'
 FLIP_BACK_TIP = 'Show this picture the usual way up'
 # Cameras whose tile opens already flipped (the operator, 2026-11-18): the
 # real wrist camera is mounted upside down, so its picture is wanted turned
-# over every time. The button still turns it back. Only the real one: the
-# twin's sim_wrist is drawn the right way up already.
-FLIPPED_AT_START = frozenset({'wrist'})
+# over every time. The button still turns it back. And the twin's sim_wrist
+# since 2026-11-28: it rides on the real camera's frame, so its picture
+# comes upside down as the real one does. Until then it was the sim
+# bracket's, drawn the right way up.
+FLIPPED_AT_START = frozenset({'wrist', 'sim_wrist'})
 # The radar's tiles (radar/node.py's VIEWS for its RADAR picture) carry a
 # RESET (2026-11-10, the operator's ask): it forgets every object seen,
 # as opening a mission does. One still in a camera's view comes back at once.

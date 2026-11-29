@@ -50,6 +50,8 @@
            in link6's terms, from the flange face and turned on link6, so
            here they come off the body's own height and turn. -->
       <xacro:arm_end_box box="${dict(size=lc1['stack']['size'], yaw=lc1['stack']['yaw'] - lc1['mount_yaw'], xyz=[0.0, 0.0, lc1['stack']['bottom'] + lc1['stack']['size'][2] / 2 - lc1['standoff'] - lc1['body'][2] / 2])}"/>
+      <!-- The cable connector, out of its back past the listed size. -->
+      <xacro:arm_end_box box="${lc1['connector']}"/>
       <xacro:box_inertial mass="${lc1['mass']}"
                           x="${lc1['body'][0]}" y="${lc1['body'][1]}" z="${lc1['body'][2]}"/>
     </link>
