@@ -107,7 +107,10 @@ def test_only_one_main_category(template):
 # --- installing it ---------------------------------------------------------
 
 def test_installing_writes_a_substituted_file(tmp_path):
-    env = dict(BARE_ENV, XDG_DATA_HOME=str(tmp_path))
+    # HOME too, not only XDG_DATA_HOME: the installer also copies the icon to
+    # $HOME/Desktop, and with the real HOME a run from a worktree pointed the
+    # operator's own icon at the worktree (2026-11-30).
+    env = dict(BARE_ENV, HOME=str(tmp_path), XDG_DATA_HOME=str(tmp_path))
     done = subprocess.run(['bash', str(LAUNCHER), '--install-launcher'],
                           env=env, capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stderr
@@ -124,7 +127,10 @@ def test_installing_writes_a_substituted_file(tmp_path):
 @pytest.mark.skipif(shutil.which('desktop-file-validate') is None,
                     reason='desktop-file-validate is not installed')
 def test_the_installed_file_passes_the_freedesktop_validator(tmp_path):
-    env = dict(BARE_ENV, XDG_DATA_HOME=str(tmp_path))
+    # HOME too, not only XDG_DATA_HOME: the installer also copies the icon to
+    # $HOME/Desktop, and with the real HOME a run from a worktree pointed the
+    # operator's own icon at the worktree (2026-11-30).
+    env = dict(BARE_ENV, HOME=str(tmp_path), XDG_DATA_HOME=str(tmp_path))
     subprocess.run(['bash', str(LAUNCHER), '--install-launcher'],
                    env=env, capture_output=True, timeout=120, check=True)
     written = tmp_path / 'applications' / 'arm-station.desktop'

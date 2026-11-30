@@ -4536,6 +4536,34 @@ no summary line. The first try piped it through `| tail -2`, which printed
 the dots and hid the 127. The snap trap above (`127` in this file finds
 it); with the `env -u` list, 92 passed.
 
+### The station's suite rewrote the operator's desktop icon (2026-11-30)
+
+The operator, after closing the station to pick up a new build: "icon doesnt
+ork again". `~/Desktop/arm-station.desktop` had been rewritten at 16:42:07
+with:
+
+```
+Exec=/home/orbitalreach/arm_ws_branches/floor-height/scripts/run_station.sh
+```
+
+a branch's worktree with no `install/`, so the icon could only fail. 16:42
+was the `arm_station` suite, run from that worktree.
+`test_installing_writes_a_substituted_file` and
+`test_the_installed_file_passes_the_freedesktop_validator` ran
+`run_station.sh --install-launcher` with `XDG_DATA_HOME` in `tmp_path` and
+the REAL `HOME`, and the installer also copies the icon to
+`$(xdg-user-dir DESKTOP)`. Run from `~/arm_ws` that wrote the same path
+back, which is why nobody saw it; from a worktree it repointed the
+operator's icon. Both tests now set `HOME` to `tmp_path` too; run from the
+worktree, the icon's mtime was the same before and after. Put back with the
+installer itself, under `env -i` (with `XDG_RUNTIME_DIR` and
+`DBUS_SESSION_BUS_ADDRESS`, the Power Switches lesson above), which printed
+`installed /home/orbitalreach/Desktop/arm-station.desktop (trusted)`.
+
+A test that runs an installer must move every place the installer writes,
+not the one the test reads back. When the icon fails, read its `Exec=` line
+first.
+
 ## 5. What the Pi actually has
 
 ```
