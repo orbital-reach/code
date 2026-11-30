@@ -895,6 +895,54 @@ over 10 s (87% before), its spin thread 76% (61%), the Qt thread 14% (11%);
 the box 60% busy (`vmstat`, 40% idle). The operator: "lot of choppiness is
 gone. still slight delay, but not terrible". The delay is still unmeasured.
 
+### The corners at under 1 fps: the kernel's fragment memory full (2026-11-30, EMPIRICAL)
+
+The operator, after a build of everything since 2026-11-20 and a reboot
+of the OptiPlex (14:52): the changes "may have introduced some lag ... to
+the cameras specifically". Not the changes. Measured from 15:01 on the
+running station, with `mycobot_bridge` running:
+
+- **At the station, the four corners arrived at 0.7-0.9 fps**, in bursts
+  (gap median 55 ms, longest 1.1-3.2 s), with a read-only subscriber over
+  12 s. The Jetson's two, which do not cross the cable as UDP (they reach
+  the OptiPlex over ssh), read 15.0 and 9.2.
+- **On the camera Pi, the same corner read 18.25 fps** (`ros2 topic hz`
+  there, 15 s). The Pi idle, 36 C, no undervoltage this boot, `eth0` TX
+  dropped 0. The OptiPlex's `eno1`: 1000 Mb/s full duplex, RX dropped 1,
+  no `ethtool -S` drop or miss counter above 0.
+- **The station itself was as on 2026-11-20**: its spin thread 77% of a
+  core (76 then), the Qt thread 10%, the box ~52% busy. The same two
+  subscribers per camera (`station_gui`, the tag detector).
+- **The kernel was throwing the pictures away.** Each 74 KB frame crosses
+  the cable as IP fragments (~50 to a frame), reassembled on the OptiPlex.
+  Over 5 s, `nstat`: `IpReasmReqds 37951`, `IpReasmOKs 935`,
+  `IpReasmFails 13201` (a second 5 s: 593 OK, 20791 failed). And
+  `/proc/net/sockstat`, read five times 0.5 s apart, rose from
+  `FRAG: inuse 65 memory 3792712` to `inuse 69 memory 4196072` and stayed, against `net.ipv4.ipfrag_high_thresh = 4194304`. Over that
+  limit the kernel drops every new fragment, and a half-built datagram
+  holds its memory until `ipfrag_time` (30 s) expires it: a pool that
+  fills stays full.
+
+With `sudo sysctl -w net.ipv4.ipfrag_high_thresh=33554432
+net.ipv4.ipfrag_low_thresh=25165824 net.ipv4.ipfrag_time=3`, run by the
+user, the next measurement: `IpReasmOKs 1424`,
+`IpReasmFails 35` over 5 s, `FRAG: inuse 26 memory 1833040`, and the
+corners at 16.7, 17.3, 17.4 and 18.0 fps, longest gap 112-218 ms.
+
+Not known: why it tipped over on this boot and not on 2026-11-20's (same
+frame sizes and subscribers; very likely the same kernel, 7.0.0-43,
+installed 2026-11-12 and run by that evening's later boot, where the
+measured boot's own was not read); and what still leaves
+datagrams unfinished (`IpReasmTimeout 35` in the 5 s after the fix; the
+cards' drop counters were read only before it). `sysctl -w` lasts until a reboot: the setting
+belongs in `/etc/sysctl.d/` on the OptiPlex (a `sudo` step, the user's).
+A Fast DDS `maxMessageSize` under the MTU would take the kernel out of it
+altogether; not tried.
+
+To check it: `nstat -n; sleep 5; nstat IpReasmFails IpReasmOKs` and
+`grep FRAG /proc/net/sockstat`. A `memory` at the `ipfrag_high_thresh`
+value is this.
+
 ## 10. The first end-to-end run — 2026-09-28 (EMPIRICAL)
 
 *Two Arducam 8MP modules on the powered hub on the camera Pi, published as ROS
