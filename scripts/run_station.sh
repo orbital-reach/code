@@ -164,6 +164,14 @@ PANEL_TOML="${XDG_CONFIG_HOME:-$HOME/.config}/arm_station/panel.toml"
 PANEL_SPEAKER_TABLE='^[[:space:]]*\[[[:space:]]*speaker[[:space:]]*\]'
 # And the flashlight (D-056): flashlight.toml says where its ESP32 is plugged in.
 FLASHLIGHT_TOML="${XDG_CONFIG_HOME:-$HOME/.config}/arm_station/flashlight.toml"
+# The kernel's room for putting the camera Pi's pictures back together. Each
+# corner frame crosses the cable as ~50 IP fragments, and on 2026-11-30 the
+# kernel's default 4 MB for them filled: the four corners reached the station
+# at 0.7-0.9 fps while the Pi sent 18, and 16.7-18.0 with 32 MB
+# (docs/camera-pipeline.md s9). bootstrap.sh keeps it in /etc/sysctl.d;
+# --check says what this machine has. ARM_IPFRAG_FILE is for its test.
+CAMERA_IPFRAG_MIN=33554432
+IPFRAG_FILE="${ARM_IPFRAG_FILE:-/proc/sys/net/ipv4/ipfrag_high_thresh}"
 
 if [ "$CHECK_ONLY" -eq 1 ]; then
   echo "ok: ROS $(printf '%s' "${ROS_DISTRO:-unknown}") and the workspace both sourced"
@@ -173,6 +181,17 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   echo "    ros domain      : ${ROS_DOMAIN_ID:-unset, so 0}"
   echo "    ros.env         : $ARM_STATION_ROS_ENV$([ -f "$ARM_STATION_ROS_ENV" ] || echo ' (missing)')"
   echo "    dds profile     : ${FASTRTPS_DEFAULT_PROFILES_FILE:-none$([ -n "${ARM_DDS_PROFILE:-}" ] && echo ' (ARM_DDS_PROFILE set, but its address is not up)')}"
+  ipfrag_high="$(cat "$IPFRAG_FILE" 2>/dev/null || true)"
+  case "$ipfrag_high" in
+    ''|*[!0-9]*)
+      echo "    ip fragments    : unknown ($IPFRAG_FILE could not be read)" ;;
+    *)
+      if [ "$ipfrag_high" -ge "$CAMERA_IPFRAG_MIN" ]; then
+        echo "    ip fragments    : ipfrag_high_thresh $ipfrag_high"
+      else
+        echo "    ip fragments    : ipfrag_high_thresh $ipfrag_high, UNDER the $CAMERA_IPFRAG_MIN the camera Pi's corners came back at (docs/camera-pipeline.md s9; bootstrap.sh sets it)"
+      fi ;;
+  esac
   # Reported, never contacted: --check starts nothing and reaches nothing.
   if [ "$ARM_HARDWARE" = mycobot ] && [ -n "${ARM_PLUG_NODE:-}" ]; then
     echo "    arm             : mycobot at $MYCOBOT_HOST:${MYCOBOT_PORT:-9000} (opens on the arm on the screen; SWITCH TO REAL ARM connects it)"

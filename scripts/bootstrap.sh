@@ -147,6 +147,30 @@ sudo apt-get install -y \
 # eventually disagree with itself, and package.xml is the half that also
 # makes the dependency graph honest. Verified 2026-09-20.
 
+# ---- 3a. the kernel's room for the camera Pi's pictures (dev profile) ------
+# The camera Pi's pictures reach the station as IP fragments, ~50 to a
+# frame, which the kernel puts back together in a pool of 4 MB by default.
+# On 2026-11-30 the OptiPlex's filled and stayed full: the four corner
+# cameras arrived at 0.7-0.9 fps while the Pi sent 18, and at 16.7-18.0
+# with these values (docs/camera-pipeline.md s9). The user made the same
+# setting by hand on the OptiPlex that evening. The pool is a limit, not
+# memory set aside, so a machine with no camera Pi loses nothing by it. Not
+# on the pi profile: the camera Pi sends these pictures, it does not
+# reassemble them. run_station.sh --check prints what a machine has.
+CAMERA_SYSCTL_FILE="/etc/sysctl.d/60-arm-cameras.conf"
+CAMERA_SYSCTL="net.ipv4.ipfrag_high_thresh = 33554432
+net.ipv4.ipfrag_low_thresh = 25165824
+net.ipv4.ipfrag_time = 3"
+if [ "$PROFILE" = "dev" ]; then
+  if [ "$(cat "$CAMERA_SYSCTL_FILE" 2>/dev/null)" = "$CAMERA_SYSCTL" ]; then
+    echo "    $CAMERA_SYSCTL_FILE is already there"
+  else
+    say "Giving the kernel room for the camera Pi's pictures ($CAMERA_SYSCTL_FILE)"
+    printf '%s\n' "$CAMERA_SYSCTL" | sudo tee "$CAMERA_SYSCTL_FILE" > /dev/null
+    sudo sysctl -q -p "$CAMERA_SYSCTL_FILE"
+  fi
+fi
+
 # ---- 4. resolve this workspace's own dependencies --------------------------
 # rosdep resolves ROS package names (ament_cmake, xacro, ...) through ROS_DISTRO,
 # which only setup.bash sets. A dev box sources it from ~/.bashrc, which hid this;

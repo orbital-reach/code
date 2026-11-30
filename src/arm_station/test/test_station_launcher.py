@@ -238,6 +238,60 @@ def test_no_domain_is_a_warning_not_a_failure(tmp_path):
     assert '(missing)' in done.stdout
 
 
+# --- the kernel's room for the camera Pi's pictures ------------------------
+#
+# docs/camera-pipeline.md s9, 2026-11-30: the kernel's default 4 MB for
+# putting IP fragments back together filled, and the corner cameras reached
+# the station at under 1 fps. --check says what the machine has.
+# ARM_IPFRAG_FILE stands in for /proc/sys/net/ipv4/ipfrag_high_thresh, so
+# both answers are tried on any machine.
+
+IPFRAG_LINE = re.compile(r'^\s*ip fragments\s*: (.*)$', re.M)
+
+
+def check_with_ipfrag(tmp_path, value):
+    """--check, reading `value` as the kernel's ipfrag_high_thresh."""
+    proc_file = tmp_path / 'ipfrag_high_thresh'
+    proc_file.write_text(f'{value}\n', encoding='utf-8')
+    return check_with(bare_env_with_home(tmp_path, ARM_IPFRAG_FILE=str(proc_file)))
+
+
+def test_the_check_reads_the_kernels_own_fragment_setting():
+    """With no stand-in, the value printed is the one /proc holds."""
+    real = Path('/proc/sys/net/ipv4/ipfrag_high_thresh').read_text().strip()
+    done = run_bare('--check')
+    line = IPFRAG_LINE.search(done.stdout)
+    assert line, done.stdout
+    assert line.group(1).startswith(f'ipfrag_high_thresh {real}'), (real, line.group(1))
+
+
+def test_room_enough_for_the_camera_fragments_is_reported_plainly(tmp_path):
+    done = check_with_ipfrag(tmp_path, 33554432)
+    assert done.returncode == 0, done.stderr
+    line = IPFRAG_LINE.search(done.stdout)
+    assert line, done.stdout
+    assert line.group(1) == 'ipfrag_high_thresh 33554432', line.group(1)
+
+
+def test_the_kernels_default_is_called_too_small_and_still_starts(tmp_path):
+    """4194304, the kernel's default, is what filled on 2026-11-30."""
+    done = check_with_ipfrag(tmp_path, 4194304)
+    assert done.returncode == 0, done.stderr
+    line = IPFRAG_LINE.search(done.stdout)
+    assert line, done.stdout
+    assert line.group(1).startswith('ipfrag_high_thresh 4194304, UNDER the 33554432'), line.group(1)
+    assert 'camera-pipeline.md s9' in line.group(1), line.group(1)
+
+
+def test_an_unreadable_fragment_setting_is_not_a_failure(tmp_path):
+    env = bare_env_with_home(tmp_path, ARM_IPFRAG_FILE=str(tmp_path / 'absent'))
+    done = check_with(env)
+    assert done.returncode == 0, done.stderr
+    line = IPFRAG_LINE.search(done.stdout)
+    assert line, done.stdout
+    assert line.group(1).startswith('unknown'), line.group(1)
+
+
 def test_sourcing_it_is_silent_and_exports(tmp_path):
     """~/.bashrc sources this, so it must be silent and must export.
 
