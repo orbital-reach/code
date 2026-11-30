@@ -31,7 +31,9 @@ Two starts keep the straight way:
     the station presses HOME, and the way out is PARK's own line back up,
     the move the real arm was rehearsed with (D-024). The rest pose lies
     outside the body guard, beside the table, and is no place for a new
-    motion.
+    motion. cartesian_teleop passes park_q only when PARK comes down that
+    line; when the line would dip lower than the rest pose, PARK comes
+    down by this same planner instead (2026-11-30), and so does HOME go up.
   - Close by (SHORT_HOP): a straight line that never goes lower than both
     ends and moves the tool no more than SHORT_HOP sideways. Without it, h
     pressed a centimetre from HOME would go up and come back down.

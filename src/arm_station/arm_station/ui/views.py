@@ -266,7 +266,8 @@ HOME_GO_TOOLTIP = 'Send the arm to its home. Press again to stop it on the way.'
 HOME_CONFIRM = ('Make where the arm is now its home with: {name}?\n\n'
                 'Every GO HOME will bring the arm here from now on, and so '
                 'will TURN ARM ON. GO TO REST POSE comes here first, then '
-                'goes straight down into the rest pose.')
+                'goes down into the rest pose, up and over first if the '
+                'straight way would pass lower than it rests.')
 HOME_TITLE = 'Home'
 # What teleop answered (cartesian_teleop.HOME_RESULTS), in words.
 HOME_RESULTS = {
@@ -280,9 +281,6 @@ HOME_RESULTS = {
     'OUTSIDE_WALLS': 'Not saved: part of the arm is outside its invisible walls '
                      'here, where going home could never take it. Move it back '
                      'inside and try again.',
-    'PATH_TOO_LOW': 'Not saved: on its way from here down into its rest pose the '
-                    'arm would pass lower than it rests, close to the table. Pick '
-                    'a home more nearly above the rest pose.',
     'NOT_SAVED': 'Home could not be saved. Nothing was changed.',
 }
 # The arm's resting pose for the tool fitted (D-035). SET makes it where the
@@ -295,7 +293,7 @@ REST_GO_TEXT = 'GO TO REST POSE'
 REST_GO_TOOLTIP = 'Send the arm home, then down into its resting pose'
 REST_CONFIRM = ('Make where the arm is now its rest pose with: {name}?\n\n'
                 'GO TO REST POSE will bring the arm here from now on, home '
-                'first and then straight down. TURN ARM OFF and SHUT DOWN '
+                'first and then down. TURN ARM OFF and SHUT DOWN '
                 'switch it off wherever it is, and SWITCH TO SIMULATION '
                 'leaves it wherever it is. Whether it stays put here when its '
                 'power is cut is up to you.')
@@ -323,9 +321,6 @@ REST_RESULTS = {
     'NO_HOME': 'This arm has no home pose to come down from, so nothing was changed.',
     'OUTSIDE_LIMITS': 'A joint is at the end of its travel. Move it back a little '
                       'and try again. Nothing was changed.',
-    'PATH_TOO_LOW': 'Not saved: on its way here from home the arm would pass lower '
-                    'than it rests, close to the table. Pick a pose it can come '
-                    'straight down into.',
     'NOT_SAVED': 'The rest pose could not be saved. Nothing was changed.',
 }
 # Which arm the controls fly (D-028): the real one, or the one on the screen

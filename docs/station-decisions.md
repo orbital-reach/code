@@ -2013,6 +2013,12 @@ not a moment; teleop sending `/arm_teleop/gripper_command`'s words, where
 and a fixed wait in teleop, where `gripper_teleop` knows when its own
 command has arrived and the two claws' strokes differ.
 
+**Changed 2026-11-30: SET refuses no pose for PARK's line.** PARK plans
+its way down when the straight line from HOME would dip lower than the rest
+pose, so a rest pose that line dips into is set (D-044, the same date).
+What SET still checks: the joint limits, and a pose no more than 40 mm of
+box under the floor (`PARK_BELOW_FLOOR`).
+
 ### D-036 · The arm says when it hits something: a red notice, and a halt when hard
 *2026-11-10: **reopened by D-066**, which switches it back on with a rest
 check beside it. What follows is D-036 as it stood.*
@@ -2619,7 +2625,7 @@ them (drop down????)"
   own test (`_park_line_breach`). The shipped home passes with every shipped
   rest pose. A saved home that fails any of them at start is ignored with a
   warning, as a saved rest pose is.
-- **The two SETs check each other.** SET HOME checks the line into the rest
+- **The two SETs check each other** (until 2026-11-30, below). SET HOME checks the line into the rest
   pose in force, and SET REST POSE the line from the home in force. So moving
   both far can need an order: whichever is refused, set the other first.
 
@@ -2673,6 +2679,66 @@ first" with the arm off, "it is not ready yet" while it is checked, switched
 on or connected. The SETs also check for a connected arm themselves, since
 `trigger()` fires a greyed item (Qt 5.15). Tested and rendered offscreen;
 not yet seen from the icon.
+
+**Changed 2026-11-30, by the operator: a home anywhere inside the walls.**
+"when i raised the floor height for the real arm, all of a sudden it stopped
+allowing me to set home positions. i want to be able to set a home position
+anywhere". The real arm's floor went up 70 mm that day
+(`enclosure_real_floor.yaml`), and the line check above went up with it:
+PARK's straight line may go no lower than the lower of 10 mm over the floor
+and the rest pose's own lowest corner, and a rest pose lies near the floor.
+The operator's magnet rest pose (2026-11-20) has its lowest box corner at
+0.079 m, and the line into it from the shipped HOME takes the magnet's box
+to 0.076 m mid-way. Turning joint 1 moves nothing up or down, so every home
+turned from the shipped one was refused by the same 3.0 mm. With the floor
+at z 0 the line was held to 0.010 m, and cleared it by 66 mm.
+
+The check was mostly right. Measured 2026-11-30 with the arm's visual meshes
+(a scratch reader, checked against link1's 0.0674 m and KDL's tool point),
+the magnet rest pose and the real floor (0.070 m, ESTIMATED), over 300
+random homes inside the walls: 71 were refused, and on 51 of those 71 lines
+the arm's own shape goes under the floor (the median of the 71, 17 mm
+under it). So SET HOME could not simply stop checking:
+
+- **PARK plans its way down when the straight line would dip**
+  (`cartesian_teleop._tick_park`, `_advance_park_plan`). From HOME,
+  D-076's planner aimed at the rest pose: the tool up, across no lower than
+  the tops of both columns, and straight down the rest pose's own column
+  into it, every pose held no further outside the walls than the rest pose
+  itself. A line that does not dip is still taken, the move as rehearsed.
+  From 30 of the refused homes: a way over from all 30, planned in 0.0-2.7
+  s, and by the meshes none lower than the rest pose itself, 14.6 mm over
+  the floor. Stepped at SLOW as PARK steps it, from the shipped HOME and 14
+  random homes, no tick went further out than the rest pose. The cost is
+  time: from the shipped HOME, 1392 ticks (27.8 s) where the line took 725
+  (14.5 s).
+- **Neither SET checks the line any more.** SET HOME's and SET REST POSE's
+  `PATH_TOO_LOW` are gone, with the station's words for them. "The two SETs
+  check each other", above, no longer holds. A saved home the line dips
+  from is used at start, where it was ignored with a warning, so a home
+  saved before the floor went up is used again.
+- **HOME from rest goes back up PARK's line only when PARK comes down it.**
+  TURN ARM ON's way out (D-076) took the line whenever the arm started on
+  it; from a rest pose the line dips into, that fell to the RRT round the
+  walls. Now it is the planner's way up and over.
+
+**Rejected:** loosening the check (by the meshes it was right 51 times of
+71); checking the line against the meshes instead of the boxes, under
+which at most 20 more of the 71 would keep the straight line, but which
+would need the meshes in
+teleop and would rest the line's safety on the floor's 0.070, which is
+ESTIMATED, where the rest pose is a place the arm has been.
+
+**Evidence:** `test_set_home.py`, `test_set_park.py`, and
+`test_floor_height.py` with the magnet over the real floor; four breaks on a
+copy (PARK always straight, HOME always back up the line, and each SET's
+old refusal put back) were caught by 3, 1, 7 and 2 tests, the unbroken copy
+first (135 passed); the arm_teleop suite: 1102 passed, 1 skipped, 4 xfailed. **Not run on the arm, nor
+seen from the icon.**
+
+**Would be overturned by:** the planned way down found too slow on the real
+arm, or hitting something the low straight line would have missed (it goes
+up and over).
 
 ### D-045 · SWITCH TO SIMULATION leaves the real arm where it is, with a warning and the PIN
 *2026-10-22*
@@ -4718,6 +4784,12 @@ and rest pose from `arm_hardware`'s config, with starts found by search;
 **Would be overturned by:** on the real arm, the climb and descent found
 too slow, or the lift's tilt swinging what the jaws hold; a thing hit on
 the way; the slow fallback met often (then `CROSS_MAX_ITERS`).
+
+**Changed 2026-11-30:** "Straight, as before, from on PARK's line" holds
+only when PARK comes down that line, the line not dipping lower than the
+rest pose. When it would, PARK comes down by this planner instead, aimed at
+the rest pose, and HOME from the rest pose goes up and over like anywhere
+else (D-044, the same date).
 
 ### D-077 · A second camera Pi, `pi3`: each camera Pi starts only the cameras whose `host` is its own
 *2026-11-19. Built and tested offscreen (`8171970`); the board is set up and health-checked (`camera-pi-runbook.md` s8). No camera on it yet, and not yet in the trailer.*

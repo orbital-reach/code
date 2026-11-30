@@ -2,10 +2,11 @@
 SET REST POSE (D-035): /arm_teleop/set_park makes where the arm is now PARK's pose.
 
 For what is fitted, checked, saved in park_store and in force at once. The
-check is on PARK's way there, which runs without the body guard: the joint
-limits, and that the straight line from HOME takes no part of the arm lower
-than both the rest pose and PARK_TABLE_CLEARANCE. Whether the arm stays put
-at rest when its power is cut is the operator's call, and not checked.
+check: the joint limits, and not deeper under the floor than the arm can lie.
+Until 2026-11-30 also that the straight line from HOME takes no part of the
+arm lower than both the rest pose and PARK_TABLE_CLEARANCE; PARK plans its way
+down instead now when it would. Whether the arm stays put at rest when its
+power is cut is the operator's call, and not checked.
 
 Run against the real arm's HOME and park poses from arm_hardware's config in
 the source tree, as test_park.py is.
@@ -14,16 +15,16 @@ import pathlib
 
 from ament_index_python.packages import get_package_share_directory
 from arm_teleop.cartesian_teleop import (
-    BUTTON_PARK, CartesianTeleop, load_park_pose, MODE_HOME, PARK_LINE_TOLERANCE,
-    PARK_MOVING,
+    BODY_TOLERANCE, BUTTON_PARK, CartesianTeleop, load_park_pose, MODE_HOME,
+    MODE_PARK, PARK_LINE_TOLERANCE, PARK_MOVING,
     PARK_NO_POSITION, PARK_NO_STORE, PARK_NOT_SAVED, PARK_OUTSIDE_LIMITS,
-    PARK_PATH_TOO_LOW, PARK_RESULTS, PARK_SET, save_park_pose,
+    PARK_RESULTS, PARK_SET, save_park_pose,
 )
 import pytest
 import rclpy
 from rclpy.parameter import Parameter
 from std_msgs.msg import Empty
-from test_park import Arm, HOME, PARK, REAL_ARM, START
+from test_park import Arm, HOME, PARK, REAL_ARM, START, TICKS
 import xacro
 import yaml
 
@@ -232,10 +233,24 @@ def test_a_joint_at_its_limit_is_refused(arm, store):
     refused(arm, store, PARK_OUTSIDE_LIMITS)
 
 
-def test_a_line_from_home_that_dips_too_low_is_refused(arm, store):
+def test_a_rest_pose_the_line_from_home_dips_into_is_set_and_parked_in(arm, store):
+    """Refused as PATH_TOO_LOW until 2026-11-30: PARK plans its way down to it now."""
     arm.feedback(TOO_LOW)
     assert arm.node.hull.lowest(arm.node.fk_solver, arm.node._to_jnt(TOO_LOW))[0] > 0.04
-    refused(arm, store, PARK_PATH_TOO_LOW)
+    assert arm.node._park_line_breach(TOO_LOW) > 0.03
+    assert arm.node._set_park_here() == PARK_SET
+    assert load_park_pose(store, 'park_positions') == pytest.approx(TOO_LOW)
+    # From the rest pose itself: HOME first, then the way down.
+    arm.press(BUTTON_PARK)
+    for _ in range(TICKS):
+        if arm.node.mode != MODE_PARK:
+            break
+        arm.run(1)
+    assert arm.node.mode != MODE_PARK, f'still parking after {TICKS} ticks'
+    assert any(q == pytest.approx(HOME, abs=1e-9) for q in arm.sent)
+    assert arm.sent[-1] == pytest.approx(TOO_LOW, abs=1e-9)
+    limit = arm.node._body_violation(TOO_LOW)[0] + BODY_TOLERANCE
+    assert max(arm.node._body_violation(q)[0] for q in arm.sent) <= limit
 
 
 def test_a_store_that_cannot_be_written_changes_nothing(ros, urdf, bounds, tmp_path):

@@ -3965,6 +3965,31 @@ The launch file's `let`s, evaluated with the launch API and no launch:
 the real arm's plugin gives `enclosure_real_floor.yaml`, mock gives
 `enclosure.yaml`. Not run on the arm, and the 0.070 is not measured.
 
+## SET HOME anywhere, over the real floor · `BUILT 2026-11-30`, not yet run on the arm
+
+The operator: "when i raised the floor height for the real arm, all of a
+sudden it stopped allowing me to set home positions. i want to be able to
+set a home position anywhere". With the magnet's rest pose, PARK's straight
+line from the shipped HOME, or from any home turned from it about joint 1,
+dips 3.0 mm lower than the rest pose itself, and SET HOME refused them all
+(`PATH_TOO_LOW`). By the meshes the check was mostly right (51 of 71
+refused lines take the arm under the floor), so PARK now plans its way down
+when the line would dip, up and over and straight down into the rest pose,
+never further out than the rest pose; and neither SET checks the line.
+D-044 has the measurements and the change.
+
+- [x] `cartesian_teleop`: PARK's planned way down (`_advance_park_plan`),
+  the straight line kept where it does not dip; SET HOME and SET REST POSE
+  without `PATH_TOO_LOW`; HOME from rest back up PARK's line only when PARK
+  comes down it
+- [x] `arm_station`: the two `PATH_TOO_LOW` texts gone; the confirm boxes no
+  longer promise "straight down"
+- [x] Tests, and four breaks on a copy each caught (D-044); the arm_teleop
+  suite: 1102 passed, 1 skipped, 4 xfailed
+- [ ] On the real arm: SET HOME somewhere new with the magnet, then GO TO
+  REST POSE, watching the way down (with the magnet, 27.8 s from the
+  shipped HOME, where the line took 14.5 s)
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN
