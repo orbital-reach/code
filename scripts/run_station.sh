@@ -63,7 +63,24 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-die() { echo "error: $*" >&2; exit 1; }
+# GNOME Terminal closes an icon's window the moment this script exits (the
+# profile's "When command exits", `close` by default, and so on
+# orbitalreach-latitude, read 2026-11-30), so a station that failed to
+# start took its reason with it, and the icon looked as if it did nothing.
+# hold_window keeps the window open until Enter, which is what
+# Terminal=true in the .desktop file is there for. Never under --check, and never without a terminal, so tests
+# and scripts are not held. 129, 130 and 143 are the window being closed,
+# Ctrl-C and kill_sim.sh: someone meant those.
+hold_window() {
+  case "$1" in 0|129|130|143) return 0 ;; esac
+  { [ "$CHECK_ONLY" -eq 0 ] && [ -t 0 ] && [ -t 2 ]; } || return 0
+  echo >&2
+  echo "The station did not start (exit $1). The lines above say why." >&2
+  echo "Press Enter to close this window." >&2
+  read -r _ || true
+}
+
+die() { echo "error: $*" >&2; hold_window 1; exit 1; }
 
 # ---- install the desktop entry, then stop ----------------------------------
 # Done before the ROS checks on purpose: putting the icon in the menu is
@@ -113,12 +130,27 @@ fi
 # ---- the environment a desktop icon does not give us -----------------------
 [ -f "$ROS_DISTRO_SETUP" ] || die "$ROS_DISTRO_SETUP not found. Is ROS 2 installed?
        Run $SCRIPT_DIR/bootstrap.sh first."
-[ -f "$WS_ROOT/install/setup.bash" ] || die "$WS_ROOT/install is missing - run 'colcon build' first."
 
 # ROS's generated setup scripts read unset variables, so -u must be off.
 set +u
 # shellcheck disable=SC1090
 source "$ROS_DISTRO_SETUP"
+set -u
+
+# install/ catches up with src/ BEFORE it is sourced. Every Python package
+# here is an egg-link and every launch, config and URDF file a symlink, so an
+# edit is live at once, but a new file, node or package is not until its
+# package is built - and a feature that edits a live file to name a new one
+# stopped the icon that way, over and over (install_sync.py lists the times).
+# It builds the whole workspace, in the mode it is in, only when src/ has
+# changed since its last build, and a failed build is said and then started
+# past: what was built before is what ran before.
+if [ "$CHECK_ONLY" -eq 0 ]; then
+  python3 "$SCRIPT_DIR/install_sync.py" "$WS_ROOT" || true
+fi
+[ -f "$WS_ROOT/install/setup.bash" ] || die "$WS_ROOT/install is missing - run 'colcon build' first."
+
+set +u
 # shellcheck disable=SC1091
 source "$WS_ROOT/install/setup.bash"
 set -u
@@ -169,6 +201,7 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   echo "ok: ROS $(printf '%s' "${ROS_DISTRO:-unknown}") and the workspace both sourced"
   echo "    ros2            : $(command -v ros2)"
   echo "    arm_station     : $(ros2 pkg prefix arm_station 2>/dev/null || echo MISSING)"
+  echo "    install         : $(python3 "$SCRIPT_DIR/install_sync.py" --check "$WS_ROOT" 2>&1)"
   echo "    display         : ${WAYLAND_DISPLAY:-${DISPLAY:-none}}"
   echo "    ros domain      : ${ROS_DOMAIN_ID:-unset, so 0}"
   echo "    ros.env         : $ARM_STATION_ROS_ENV$([ -f "$ARM_STATION_ROS_ENV" ] || echo ' (missing)')"
@@ -250,6 +283,11 @@ cleanup() {
   # die_with_session). From its PID file, not this shell's RELAY_PID:
   # arm_power may have restarted the relay since launch.
   stop_relay
+  # A start that failed: before the GUI ran, or a GUI that closed with an
+  # error inside its first minute. A long session's end closes as always.
+  if [ -z "${STATION_STARTED:-}" ] || [ $((SECONDS - STATION_STARTED)) -lt 60 ]; then
+    hold_window "$rc"
+  fi
   exit "$rc"
 }
 trap cleanup EXIT INT TERM HUP
@@ -472,4 +510,5 @@ ros2 run arm_station station_supervisor "${SUPERVISOR_ARGS[@]}" \
 echo "starting the station..."
 # Foreground: when the operator closes the window, the trap above tears the
 # rest down. That is the whole point of running it last.
+STATION_STARTED=$SECONDS
 ros2 run arm_station station
