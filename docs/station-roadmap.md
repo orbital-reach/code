@@ -3990,6 +3990,59 @@ D-044 has the measurements and the change.
   REST POSE, watching the way down (with the magnet, 27.8 s from the
   shipped HOME, where the line took 14.5 s)
 
+## The icon builds what a merge added, and a failed start stays on screen · `BUILT 2026-11-30` (D-081), not yet clicked
+
+The user: "often, we would add a new feature and build, and then the icon
+would stop working". `install/` is half live: an edit to an existing file
+is in the icon at the merge, a new file, node or package only once its
+package is built in `~/arm_ws`, and sessions build in their own worktrees
+and overlays. And the icon's terminal closed as the script failed, taking
+the reason with it. `station-gui-testing.md` s4, "Why a new feature
+stopped the icon", has the cases and the evidence.
+
+- `scripts/install_sync.py`, run by `run_station.sh` before it sources
+  `install/`: a whole-workspace `colcon build --symlink-install` when `src/`
+  has changed since its last build, or a package is missing from
+  `install/`; nothing otherwise. `--check` reports it.
+- `hold_window()`: a failed start keeps its window until Enter.
+
+**Evidence, on `orbitalreach-latitude` 2026-11-30** (a laptop with no real
+arm), snap env stripped, private domain:
+
+```
+test_install_sync.py + test_station_launcher.py   116 passed   (860ce76)
+arm_station, whole suite                          3500 passed, 1 skipped   (860ce76, before comment-only edits)
+arm_station, whole suite, merged with main        1 failed, 3503 passed, 1 skipped   (f25a9c6)
+```
+
+The one failure on the merge was
+`test_station_signals.py::test_the_signals_still_quit_it_with_the_bridge_up[SIGTERM]`,
+`station_gui never appeared on the graph`, which runs no launcher; its
+re-run was stopped before it finished, so whether it is flaky is not
+known. On a scratch copy the 25 tests the change touches passed unbroken,
+and each of 15 breaks failed at least one. Then, on `~/arm_ws` after the
+merge, as the icon runs it (`env -i`, ROS sourced):
+
+```
+building the workspace first: no build has been recorded by the station.
+Summary: 10 packages finished [49.5s]
+built in 50 s.
+```
+
+and `run_station.sh --check` then printed `install : up to date with src/`,
+with every Python package still an egg-link.
+
+- [ ] Start the station from the icon on this laptop, and see it start
+      with no build (nothing in `src/` has changed since)
+- [ ] The same on the station host, after the user's push and its
+      `git pull`: its first start builds, up to about a minute
+- [ ] See a failed start hold its window in GNOME Terminal itself (tested
+      on a pty only)
+- [ ] Settle `test_station_signals.py`'s SIGTERM failure: flaky, or not
+- [ ] The Power Switches icon, `panel_keeper`, `run_robot.sh` and
+      `run_sim.sh` source `install/` without this; decide whether they
+      should
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

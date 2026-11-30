@@ -927,6 +927,16 @@ is a plain copy under `install/`, not a symlink, so GUI edits reach the icon onl
 after `colcon build --packages-select arm_station`. Tests run from
 `src/arm_station` import the source tree, so they cannot tell you this.
 
+**Since 2026-11-30 the icon does this build itself (D-081).** At its start,
+`run_station.sh` builds the whole workspace when anything under `src/` has
+changed since its last build, so a merge that adds a node, a file or a
+package is installed before the stack starts. Everything else that sources
+`install/` (`run_robot.sh`, `run_sim.sh`, a scratch launch, the Power
+Switches icon) still needs the build by hand, in the order this section
+gives. "Why a new feature stopped the icon", near the end of this section,
+has the whole story. (`arm_station` is no longer a copy either: see the
+SCREEN MODE lessons, 2026-11-22.)
+
 **Re-hit 2026-10-13, through a xacro include.** `arm_description` is
 symlink-installed too, so adding an include of a NEW file to
 `arm.urdf.xacro` (the magnet's macro, D-037) went live the moment it was
@@ -4518,7 +4528,9 @@ So "built without `--symlink-install`" (the simulation views' lesson) and
 "`arm_station` is a copy" (the lidar's scanning modes) are overtaken, and
 a merge into `main` is in the icon at its next start, with no build.
 `ls install/<pkg>/lib/python3*/site-packages/` says which, as "Rebuild in
-the mode you found it in" has it.
+the mode you found it in" has it. (An edit, that is. A new file, node or
+package was not, until D-081 had the icon build at its start: "Why a new
+feature stopped the icon", below.)
 
 **A new test anchored inside an old one splits it.** Three times in one
 session. Twice new tests went into `test_screen_pointer.py` after a line
@@ -4564,7 +4576,7 @@ A test that runs an installer must move every place the installer writes,
 not the one the test reads back. When the icon fails, read its `Exec=` line
 first.
 
-### Why a new feature stopped the icon, and the icon now builds (2026-11-30)
+### Why a new feature stopped the icon, and the icon now builds (2026-11-30, D-081)
 
 The operator: "often, we would add a new feature and build, and then the
 icon would stop working". The `Exec=` above was one cause, once. The one
@@ -4585,24 +4597,34 @@ other:
 | 2026-09-30 | `robot.launch.xml` starts `joint_highlight` | its entry point | the stack aborted, `not found on the libexec directory` (above) |
 | 2026-10-13, 2026-10-29 | a xacro includes a new file | the file | every expansion of the description failed, about a minute each |
 | 2026-10-24 | `arm_station` depends on `arm_interfaces` | the package | `--packages-select arm_station` failed twice (`log/build_2026-10-24_02-10-4*`) |
-| 2026-11-28 22:33 | the URDF names `meshes/arm_end/*.stl` (`3b64c0c`) | the meshes | not looked at |
-| 2026-11-30 16:54 | `robot.launch.xml` loads `enclosure_real_floor.yaml` for the real arm (`3ea907f`) | the file | see below |
+| 2026-11-30 | the URDF names `meshes/arm_end/*.stl` (`3b64c0c`) | the meshes | not looked at |
+| 2026-11-30 | `robot.launch.xml` loads `enclosure_real_floor.yaml` for the real arm (`3ea907f`) | the file | see below |
 
-Both of the last two were installed at 18:08:28 that day, by a peer's
+On `orbitalreach-latitude` both of the last two came in by `git pull` at
+18:02:21 (`git reflog show main --date=iso`), committed on another
+machine (the station host, by the roadmap's evidence), and were installed at 18:08:28 by a peer session's
 `colcon build --symlink-install --packages-select arm_description`
-(`log/build_2026-11-30_18-08-28`). A missing params file is NOT an error to
-launch. A probe launch on domain 97, a `demo_nodes_cpp` talker with
-`<param from=...>` naming a file that does not exist, printed this and
-started the talker:
+(`log/build_2026-11-30_18-08-28`). The session that wrote the floor file
+had built it too, "into a scratch overlay" on its branch (the roadmap's
+evidence for the real enclosure's floor): built, and not where the icon
+looks. A missing params file is NOT an error to launch. A probe launch on
+domain 97, a `demo_nodes_cpp` talker with `<param from=...>` naming a file
+that does not exist, printed this and started the talker:
 
 ```
 [WARNING] [launch_ros.actions.node]: Parameter file path is not a file: /home/orbitalreach/arm_ws/install/arm_description/share/arm_description/config/no_such_file_probe.yaml
 ```
 
-So from 16:54 to 18:08, SWITCH TO REAL ARM would have started teleop with
-`enclosure.yaml`'s `floor_z: 0.000` (and `ee_bounds_min` z 0.020) where the
-real floor is 0.070 (0.090): `mycobot_teleop.yaml`, loaded after, sets no
-bounds. Whether the real arm was flown in that hour was not looked into.
+So on a machine flying the real arm without that file installed, SWITCH TO
+REAL ARM would start teleop with `enclosure.yaml`'s `floor_z: 0.000` (and
+`ee_bounds_min` z 0.020) where the real floor is 0.070 (0.090):
+`mycobot_teleop.yaml`, loaded after, sets no bounds. The laptop has no real
+arm (no `ARM_HARDWARE` in its `ros.env`); the OptiPlex, which has, was not
+read.
+
+**First drafted wrong, and shipped in `860ce76`:** "from 16:54 to 18:08",
+16:54 being `3ea907f`'s commit time. The reflog says when a commit reached
+this checkout; a commit's date says when it was made, on whichever machine.
 
 **And the window that should have said why closed.** The `.desktop` file has
 `Terminal=true` so a failed start can show its reason, but the default GNOME

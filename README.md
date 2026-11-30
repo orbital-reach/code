@@ -91,9 +91,14 @@ colcon build --symlink-install
 colcon test --packages-select arm_teleop arm_gazebo && colcon test-result --verbose
 ```
 
-`--symlink-install` means edits to launch files, YAML, URDFs and Python take
-effect without rebuilding. Only `arm_gazebo`'s generated world SDFs need a
-build.
+`--symlink-install` means edits to *existing* launch files, YAML, URDFs and
+Python take effect without rebuilding (`arm_gazebo`'s generated world SDFs
+excepted). A *new* file, node or package, or a new dependency, reaches
+`install/` only when its package is built, while an edit that names it is
+live at once: that is how new features kept stopping the desktop icon. The
+icon now builds the whole workspace itself when `src/` has changed (D-081,
+`scripts/install_sync.py`); anything else you start by hand needs
+`colcon build --symlink-install` first.
 
 A caution from experience, worth repeating: **the comments in this repo are
 claims, not facts.** Several confidently-stated numbers have been wrong.

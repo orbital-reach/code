@@ -21,8 +21,8 @@
 # testable at all. test_station_launcher.py runs exactly that command.
 #
 # Usage:
-#   scripts/run_station.sh                    # the whole exhibit
-#   scripts/run_station.sh --check            # verify the environment, start nothing
+#   scripts/run_station.sh                    # the whole exhibit, built first if src/ changed (D-081)
+#   scripts/run_station.sh --check            # verify the environment, start nothing, build nothing
 #   scripts/run_station.sh --no-stack         # GUI only, against a stack already up
 #   scripts/run_station.sh --install-launcher # icon on the desktop AND in the menu
 #
