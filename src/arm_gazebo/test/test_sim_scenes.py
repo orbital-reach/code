@@ -59,7 +59,7 @@ def _quiet(fn, *args, **kwargs):
 @pytest.fixture(scope='module', params=sorted(ss.JAWS))
 def gripper(request):
     """(end effector, its twin URDF), for each gripper that can pick up."""
-    return request.param, _quiet(twin.build_urdf, request.param, 'arducam_wrist')
+    return request.param, _quiet(twin.build_urdf, request.param, 'none', wrist_camera='arducam_flange')
 
 
 # --- a scene to play with -----------------------------------------------------
@@ -322,7 +322,7 @@ def test_a_grab_records_no_miss():
 @pytest.mark.parametrize('gripper', ['flexible_gripper', 'adaptive_gripper'])
 def test_the_jaws_close_along_the_tcps_x_axis(gripper):
     """The sweep is along tcp x, so it must be the jaws' line on both."""
-    urdf = _quiet(twin.build_urdf, gripper, 'arducam_wrist')
+    urdf = _quiet(twin.build_urdf, gripper, 'none', wrist_camera='arducam_flange')
     kinematics, jaws = ss.Kinematics(urdf), ss.JAWS[gripper]
     for q in (jaws.closed, jaws.opened):
         positions = {'gripper_joint': q}
@@ -612,7 +612,7 @@ def test_the_flexible_grippers_jaw_width_is_the_urdfs():
     """The pads' inner faces, at the tcp's height, measured on the URDF."""
     config = yaml.safe_load((GRIPPER_CONFIG / 'flexible_gripper.yaml').read_text())[
         'flexible_gripper']
-    urdf = _quiet(twin.build_urdf, 'flexible_gripper', 'arducam_wrist')
+    urdf = _quiet(twin.build_urdf, 'flexible_gripper', 'none', wrist_camera='arducam_flange')
     kinematics, jaws = ss.Kinematics(urdf), ss.JAWS['flexible_gripper']
     faces = (('gripper_finger_left', config['left']['pad_min'][0]),
              ('gripper_finger_right', config['right']['pad_max'][0]))
@@ -635,7 +635,7 @@ def test_the_adaptive_grippers_jaw_width_is_the_urdfs():
     Its fingers stay parallel, so the gap moves as their spacing does;
     pinned to Elephant's CAD closed gap, as test_adaptive_gripper is.
     """
-    urdf = _quiet(twin.build_urdf, 'adaptive_gripper', 'arducam_wrist')
+    urdf = _quiet(twin.build_urdf, 'adaptive_gripper', 'none', wrist_camera='arducam_flange')
     kinematics, jaws = ss.Kinematics(urdf), ss.JAWS['adaptive_gripper']
 
     def spacing(q):
@@ -655,7 +655,7 @@ def test_the_adaptive_grippers_jaw_width_is_the_urdfs():
 # --- the follower holds the jaws -------------------------------------------------------
 
 def test_a_hold_stops_the_twins_jaws_and_both_follow_it():
-    urdf = _quiet(twin.build_urdf, 'flexible_gripper', 'arducam_wrist')
+    urdf = _quiet(twin.build_urdf, 'flexible_gripper', 'none', wrist_camera='arducam_flange')
     root = ET.fromstring(urdf)
     joints, mimic_of = twin.movable_joints(root), twin.mimics(root)
     out = follower.targets({'gripper_joint': 0.0}, joints, mimic_of, hold=0.2)

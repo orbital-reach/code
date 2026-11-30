@@ -12,16 +12,18 @@
 #   CHECKED    tested on the arm, cited
 #   UNVERIFIED told to us in words, not yet checked against the lidar's data
 #
-# THE MOUNT IS TEMPORARY. On 2026-10-12 the lidar was taped to the flange to
-# test it, and "the current mount is not even the one we'll be using in the
-# final product". Since 2026-11-02 it sits on the operator's own mount, off
-# the flange face by `standoff`, beside the wrist camera (where it is with the
-# gripper, arducam_flange.yaml) and the flashlight (D-056). The operator: "the
-# lidar is not super well attached, so its base might not be perfectly
-# parallel to the end of the arm". Geometry is a box, the body's listed size,
-# because that is what teleop's body guard and PARK's clearance can check.
-# Replace these numbers, not the shape of this file, when the real bracket
-# exists. docs/lidar.md s14.
+# THE MOUNT (2026-11-28) is the operator's printed one, in their SolidWorks
+# assembly: a plate on four spacers over the intermediate mount that the
+# printed arm-end plate's LEGO pins hold (arducam_flange.yaml), the lidar on
+# it, beside the wrist camera and the flashlight (D-056). Drawn from that CAD
+# (meshes/arm_end/rplidar_c1.stl, lidar_mount.stl); boxed, the body's listed
+# size and the stack under it, because that is what teleop's body guard and
+# PARK's clearance can check. Labels as below, and CAD: read off
+# assem_arm-end_lidar_v1.SLDASM by scripts/arm_end_from_solidworks.py.
+# Before: taped to the flange on 2026-10-12 ("the current mount is not even
+# the one we'll be using in the final product"), then on the operator's own
+# mount from 2026-11-02 ("not super well attached, so its base might not be
+# perfectly parallel to the end of the arm"). docs/lidar.md s14.
 #
 # FRAMES.
 #   lidar_body - the C1's body, a box, its bottom face `standoff` out from
@@ -35,26 +37,33 @@ rplidar_c1:
   # face is 1.7 mm out along link6 +z.
   flange_offset: 0.0017
   # MEASURED by the operator, 2026-11-02: "the base of the lidar is now
-  # 20.66mm away from the face of the end of the arm". Centred on the flange
-  # axis is ESTIMATED: no side offset was given. What holds it across the
-  # gap, and the camera board and flashlight beside it, are not described:
-  # the body guard sees the lidar's box and nothing under it.
+  # 20.66mm away from the face of the end of the arm". CAD, 2026-11-28: the
+  # top of its printed mount is 20.67 mm out, and the C1 centred on the
+  # flange axis. (The CAD has the C1 2.04 mm above the mount's top, which
+  # nothing holds it at: drawn resting on it, as the 20.66 says it is.)
   standoff: 0.02066
+  # CAD: what holds it across the gap, from the pins' collar (4.78 mm out
+  # from the flange face) to its base: the intermediate mount, four 12 mm
+  # spacers and the mount's 3.2 mm plate. Its tightest box is turned 45 deg
+  # on link6, as the C1's arrow is (mount_yaw, below). Its 26 g (the CAD's
+  # volume as solid PLA) is not in `mass`.
+  stack: {size: [0.0559, 0.0533, 0.01588], bottom: 0.00478, yaw: 0.7854}
+  # CAD: the cable connector, out of the C1's -x side (its back, the lid
+  # arrow being +x) past the listed size: 9.2 mm out, 9.0 wide, 6.0 tall.
+  # In lidar_body's own frame, as the C1 model has it. Boxed since
+  # 2026-11-28; outside every box before.
+  connector: {size: [0.0092, 0.0090, 0.0060], xyz: [-0.0324, 0.0, -0.01547], yaw: 0.0}
   # LISTED by Slamtec: 55.6 x 55.6 x 41.3 mm, 110 g. The collision box, the
   # one teleop's body guard and PARK's clearance check, is all of it.
   body: [0.0556, 0.0556, 0.0413]
   mass: 0.110
-  # ITS LOOK, drawn only (2026-11-02, the operator: "a cylinder with a
-  # rectangular base like it actually looks"): a square base the body's
-  # width, and the round optical enclosure on it. LISTED, Slamtec's C1
-  # datasheet v1.0, "Mechanical Dimensions": the base 23.1 mm tall, the
-  # enclosure 18.2 mm (41.3 in all). The enclosure's width is not
-  # dimensioned there: SCALED off the drawing's side view, 600 px against
-  # the base's 652 px for 55.6 mm, so 51 mm, to about a millimetre. Its top
-  # edge is chamfered on the drawing; drawn square here.
-  base_height: 0.0231
-  enclosure_diameter: 0.051
-  # LISTED, the same drawing: "Laser Receiving and Emitting Height (29.8)",
+  # ITS LOOK is the CAD's since 2026-11-28 (meshes/arm_end/rplidar_c1.stl,
+  # the C1 model in the operator's assembly, 41.30 mm tall, as listed).
+  # Superseded: from 2026-11-02, "a cylinder with a rectangular base like it
+  # actually looks" (the operator), a 23.1 mm base (LISTED, Slamtec's C1
+  # datasheet v1.0, "Mechanical Dimensions") and a 51 mm enclosure (SCALED
+  # off its drawing).
+  # LISTED, the same datasheet: "Laser Receiving and Emitting Height (29.8)",
   # from the bottom face. Superseded 2026-11-02: 0.030, ESTIMATED.
   scan_height: 0.0298
   # CHECKED 2026-11-02 by a hand at its sides (docs/lidar.md s14), first

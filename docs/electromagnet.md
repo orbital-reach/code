@@ -488,3 +488,13 @@ reverse has been sent to the board yet. Tests, from
 controls in a copy, each unbroken copy run first: without the start's OFF,
 without the double-click, without the cloud's pause, and with a hold button
 that does not let go when the panel folds, each failed its test.
+
+## 11. The printed post (2026-11-28)
+
+The magnet is fitted at the tip of the operator's printed post, 90 mm long,
+on a plate over the intermediate mount the LEGO pins hold: its face is
+111.4 mm out along link6 +z, where the description had the bare magnet at
+16.7 (`adafruit_3872.yaml`, from their CAD). The tcp moves with it, so
+Cartesian jogging turns about the magnet's real face. PARK keeps the post,
+its foot and the stack 29.9 mm off the table at rest by FK; not run on the
+arm. `docs/arm-end.md` has the rest.

@@ -2,7 +2,8 @@
 Hold up the lidar setup's description: the RPLIDAR C1 on the flange (D-031).
 
 The lidar is a box of its listed size with lidar_link in its scan plane,
-from config/lidar_mounts/rplidar_c1.yaml. What the rest of the stack relies
+over a box for the printed stack that holds it, from
+config/lidar_mounts/rplidar_c1.yaml. What the rest of the stack relies
 on, checked against the GENERATED URDF:
 
   - lidar_link is where arm_lidar's stopgap puts it, so a cloud built
@@ -98,30 +99,31 @@ def test_the_body_is_the_listed_size_the_standoff_out_from_the_flange_face(lidar
                                                      + LIDAR['standoff'])
 
 
-def test_it_is_drawn_as_a_square_base_with_a_round_enclosure_on_it(lidar):
+def test_it_is_drawn_from_the_cad_and_boxed_down_to_the_pins(lidar):
     """
-    As it looks, from Slamtec's drawing; the collision box is all of it.
+    Drawn from the operator's CAD, and its stack boxed as well as its body.
 
-    The operator, 2026-11-02: "a cylinder with a rectangular base like it
-    actually looks". The base is the body's width and 23.1 mm tall, the
-    enclosure stands on it to the lid, no wider than the base, and the scan
-    plane is inside the enclosure, where its window is.
+    The C1 and its printed mount are meshes (2026-11-28;
+    test_arm_end_meshes.py holds where they sit). The guard drops meshes, so
+    the stack under the C1 is a box from the pins' collar to the C1's base,
+    the body's box is all of the C1, its listed size, and its cable
+    connector, out of its back past that, a third.
     """
     body = next(link for link in lidar.links if link.name == 'lidar_body')
-    width, depth, height = LIDAR['body']
-    base, enclosure = body.visuals
-    assert list(base.geometry.size) == pytest.approx(
-        [width, depth, LIDAR['base_height']])
-    base_top = base.origin.xyz[2] + LIDAR['base_height'] / 2
-    assert base_top - LIDAR['base_height'] == pytest.approx(-height / 2)
-    assert 2 * enclosure.geometry.radius == pytest.approx(
-        LIDAR['enclosure_diameter'])
-    assert LIDAR['enclosure_diameter'] < min(width, depth)
-    half = enclosure.geometry.length / 2
-    assert enclosure.origin.xyz[2] - half == pytest.approx(base_top)
-    assert enclosure.origin.xyz[2] + half == pytest.approx(height / 2)
-    assert base_top < LIDAR['scan_height'] - height / 2 < height / 2
-    assert list(body.collisions[0].geometry.size) == LIDAR['body']
+    meshes = sorted(v.geometry.filename.rsplit('/', 1)[-1] for v in body.visuals)
+    assert meshes == ['lidar_mount.stl', 'rplidar_c1.stl']
+    whole, stack, connector = body.collisions
+    assert list(connector.geometry.size) == pytest.approx(LIDAR['connector']['size'])
+    assert connector.origin.xyz[0] < -LIDAR['body'][0] / 2   # behind its back
+    assert list(whole.geometry.size) == LIDAR['body']
+    assert list(stack.geometry.size) == pytest.approx(LIDAR['stack']['size'])
+    height = LIDAR['body'][2]
+    top = stack.origin.xyz[2] + LIDAR['stack']['size'][2] / 2
+    bottom = stack.origin.xyz[2] - LIDAR['stack']['size'][2] / 2
+    # The C1's base, and the collar, measured from the flange face.
+    assert top == pytest.approx(-height / 2, abs=1e-4)
+    assert bottom + height / 2 + LIDAR['standoff'] == pytest.approx(
+        LIDAR['stack']['bottom'])
 
 
 def test_lidar_link_is_where_the_stopgap_put_it(lidar):
@@ -145,7 +147,9 @@ def test_the_arrow_points_where_the_operator_said_from_the_camera():
 
     "if i am lookng in the direction the camera is looking, the front arrow
     of the lidar points to the right (90 degrees clockwise from up)", with up
-    "from lidar center to camera center" (2026-11-02).
+    "from lidar center to camera center" (2026-11-02). To 0.3 deg: the
+    CAD's lens axis sits 0.18 deg round from its board's centre, which is
+    where the arrow's 45 deg was read against (2026-11-28).
     """
     robot = URDF.from_xml_string(_expand(lidar_mount='rplidar_c1',
                                          wrist_camera='arducam_flange'))
@@ -154,12 +158,12 @@ def test_the_arrow_points_where_the_operator_said_from_the_camera():
     look = np.array(_xyz(camera.M.UnitX()))
     up = np.array([camera.p[0] - lidar.p[0], camera.p[1] - lidar.p[1], 0.0])
     up /= np.linalg.norm(up)
-    assert _xyz(lidar.M.UnitX()) == pytest.approx(list(np.cross(look, up)), abs=1e-4)
+    assert _xyz(lidar.M.UnitX()) == pytest.approx(list(np.cross(look, up)), abs=0.005)
     # So in the camera's picture (REP-103: +x right, +y down) the arrow points
     # left as it comes off the sensor, and right once the tile flips it.
     optical = _frame_in_link6(robot, 'wrist_optical_frame')
     in_picture = optical.M.Inverse() * lidar.M.UnitX()
-    assert _xyz(in_picture) == pytest.approx([-1.0, 0.0, 0.0], abs=1e-4)
+    assert _xyz(in_picture) == pytest.approx([-1.0, 0.0, 0.0], abs=0.005)
 
 
 def test_the_body_guard_sees_the_lidar(lidar):

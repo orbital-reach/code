@@ -1,17 +1,20 @@
 """
 Hold up the magnet setup's description: the electromagnet on the flange (D-037).
 
-The magnet is a box of its listed size from config/magnet_mounts/
-adafruit_3872.yaml, with its own tcp at the middle of its face. What the rest
-of the stack relies on, checked against the GENERATED URDF:
+The magnet is at the tip of the operator's printed post (2026-11-28),
+boxed with the post's foot and the stack under it, from
+config/magnet_mounts/adafruit_3872.yaml, with its own tcp at the middle of
+its face. What the rest of the stack relies on, checked against the
+GENERATED URDF:
 
   - the tcp is at the magnet's face, so Cartesian jogging moves and turns
     about what it holds, and it is turned on link6 as every other tool's is;
   - the body guard sees the magnet, so teleop cannot drive it into the table;
   - PARK's pose for this setup keeps it 10 mm off the table all the way
-    down, and the reason given for borrowing the lidar's pose - the magnet's
-    box lies inside the lidar's - is held too, so a bracket that makes the
-    magnet longer fails here before PARK can press it into the table;
+    down. It is the lidar's pose; until 2026-11-28 the bare magnet also lay
+    inside the lidar's box, which held that up too. On its 90 mm post it
+    reaches 111 mm out, past the lidar's lid, and this clearance alone holds
+    it (test_arm_end_meshes.py holds it with the arm's printed plate on);
   - a magnet beside a gripper or a lidar is refused, not drawn.
 """
 import pathlib
@@ -30,8 +33,6 @@ SHARE = pathlib.Path(get_package_share_directory('arm_description'))
 SRC = pathlib.Path(__file__).resolve().parents[2]
 MAGNET = yaml.safe_load((SHARE / 'config' / 'magnet_mounts' / 'adafruit_3872.yaml')
                         .read_text())['adafruit_3872']
-LIDAR = yaml.safe_load((SHARE / 'config' / 'lidar_mounts' / 'rplidar_c1.yaml')
-                       .read_text())['rplidar_c1']
 REAL_ARM = yaml.safe_load(
     (SRC / 'arm_hardware' / 'config' / 'mycobot_teleop.yaml').read_text()
 )['cartesian_teleop']['ros__parameters']
@@ -86,7 +87,7 @@ def test_the_magnet_setup_has_a_body_and_a_tcp_and_no_gripper(magnet):
     assert 'lidar_body' not in names
 
 
-def test_the_body_is_the_listed_size_with_its_back_on_the_flange(magnet):
+def test_the_body_is_the_post_with_its_back_on_its_mount(magnet):
     body = next(link for link in magnet.links if link.name == 'magnet_body')
     assert list(body.collision.geometry.size) == pytest.approx(MAGNET['body'])
     xyz, rpy = _in_link6(magnet, 'magnet_body')
@@ -213,21 +214,26 @@ def test_the_bare_park_would_put_the_magnet_into_the_table(magnet):
     assert _lowest(magnet, 'magnet_body', REAL_ARM['park_positions']) < 0.0
 
 
-def test_the_magnets_box_lies_inside_the_lidars_column():
+def test_its_boxes_are_the_post_its_foot_and_the_stack_down_to_the_pins(magnet):
     """
-    Part of the reason mycobot_teleop.yaml gives for borrowing the lidar's park.
+    The guard drops meshes, so the printed parts are boxed (2026-11-28).
 
-    Inside the lidar's footprint however either box is turned (its corners
-    inside the circle the lidar's sides touch), and no further out than the
-    lidar's lid. Since the lidar's standoff (2026-11-02) the magnet sits
-    under it, not inside its box, and its own clearance test above is what
-    holds the park.
+    The post's box, the magnet at its tip, is the first; its foot sits at
+    the post's back; the stack goes from the pins' collar up to that back.
+    Measured from the flange face, as the YAML gives them.
     """
-    magnet_corner = float(np.hypot(*(b / 2 for b in MAGNET['body'][:2])))
-    assert magnet_corner <= min(LIDAR['body'][:2]) / 2
-    magnet_top = MAGNET['flange_offset'] + MAGNET['mount_thickness'] + MAGNET['body'][2]
-    lidar_top = LIDAR['flange_offset'] + LIDAR['standoff'] + LIDAR['body'][2]
-    assert magnet_top <= lidar_top, 'a bracket this long needs its own PARK pose'
+    body = next(link for link in magnet.links if link.name == 'magnet_body')
+    post, foot, stack = body.collisions
+    length = MAGNET['body'][2]
+    assert list(post.geometry.size) == pytest.approx(MAGNET['body'])
+    assert list(foot.geometry.size) == pytest.approx(MAGNET['foot'])
+    assert foot.origin.xyz[2] - MAGNET['foot'][2] / 2 == pytest.approx(-length / 2)
+    assert list(stack.geometry.size) == pytest.approx(MAGNET['stack']['size'])
+    top = stack.origin.xyz[2] + MAGNET['stack']['size'][2] / 2
+    bottom = stack.origin.xyz[2] - MAGNET['stack']['size'][2] / 2
+    assert top == pytest.approx(-length / 2, abs=1e-4)
+    assert bottom + length / 2 + MAGNET['mount_thickness'] == pytest.approx(
+        MAGNET['stack']['bottom'])
 
 
 def test_the_magnet_park_is_inside_the_joint_limits(magnet):

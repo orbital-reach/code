@@ -265,8 +265,11 @@ cameras:
     description: Straight down from the ceiling, right above the arm.
 
   # A second sensor in the same place as the wrist camera, not the wrist
-  # camera itself: `wrist` becomes a real USB camera once its bracket is
-  # printed, and this one has to keep working in the sim after that.
+  # camera itself: `wrist` is the real USB camera, and this one works in
+  # the sim. Since 2026-11-28 it sits on the real camera's frame on the
+  # twin's printed plate, with its lens (arducam_flange.yaml `sensor`), so
+  # it sees what `wrist` does, upside down as it does; the tile turns it
+  # over. Until then it was on the sim bracket, aimed at the grasp point.
   - id: sim_wrist
     label: Arm camera
     source: sim
