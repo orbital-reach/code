@@ -17,12 +17,14 @@ package by hand, the icon ran the one half without the other:
   and every expansion of the description failed, for about a minute each
 - 2026-10-24: `--packages-select arm_station` failed for want of a new
   package it depended on, arm_interfaces
-- 2026-11-28 to 2026-11-30 18:08: the real arm's end meshes were not
-  installed, and from 16:54 robot.launch.xml named enclosure_real_floor.yaml,
-  which was not either. A missing params file is only a WARNING to launch
-  (`Parameter file path is not a file`), and the node starts without it, so
-  the real arm's teleop would have had the simulation's floor_z, 0.000 for
-  0.070
+- 2026-11-30: the real arm's end meshes and enclosure_real_floor.yaml,
+  named by the URDF and by robot.launch.xml, reached orbitalreach-latitude
+  by `git pull` at 18:02:21 and its install/ at 18:08:28, when a session
+  built arm_description. A missing params file is only a WARNING to launch
+  (`Parameter file path is not a file`), and the node starts without it,
+  so on a machine flying the real arm teleop would have had the
+  simulation's floor_z, 0.000 for 0.070. That laptop has no real arm; the
+  station host, where the roadmap says both were committed, was not read
 
 So run_station.sh calls this before it sources install/. It takes a
 fingerprint of every file under src/ (its path, its executable bit and its
@@ -35,7 +37,11 @@ other half of the trap. A build with nothing to do takes about 7 s here
 unchanged.
 
 A build run by hand does not update the saved fingerprint, so the next start
-after one builds again. That costs a few seconds and is always safe.
+after one builds again, which costs a few seconds.
+
+Why this and not a git hook, a smaller build or a build at every start:
+station-decisions.md D-081. The evidence: station-gui-testing.md s4, "Why
+a new feature stopped the icon".
 
 Usage:
   install_sync.py WS_ROOT           build if src/ changed (run_station.sh)
