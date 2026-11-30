@@ -408,6 +408,20 @@ DOOR_CLOSED:
     The door to the robot arm is shut.
   manual: "What the MISSION LOG says"
 
+ARM_DOOR_HELD:
+  title: "THE ARM WAITS FOR THE DOOR"
+  detail: >-
+    The robot arm stays still while the door to it is open, so nobody's
+    hands get hurt. Ask a grown-up to close the door, then fly it again.
+  manual: "The arm stopped"
+
+ARM_DOOR_FREED:
+  title: "THE ARM CAN MOVE AGAIN"
+  detail: >-
+    The door is shut, so the robot arm can move. It waits for you to
+    steer it.
+  manual: "The arm stopped"
+
 MISSION_STARTED:
   title: "MISSION: {mission}"
   detail: >-

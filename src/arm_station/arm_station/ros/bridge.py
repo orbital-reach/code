@@ -226,6 +226,9 @@ class StationBridge(QObject):
     # The enclosure door, from the same driver: OPEN / CLOSED / UNKNOWN
     # (D-061). Nothing where it does not run.
     door_state_changed = pyqtSignal(str)
+    # Whether the door holds the real arm (D-061, amended 2026-11-30), from
+    # cartesian_teleop. Only the real arm's ever says True.
+    door_frozen_changed = pyqtSignal(bool)
     # The arm pushing on something, mycobot_bridge's /arm/contact level
     # (D-036): NONE, CONTACT, HARD or OFF. For the panel's light C (D-072).
     arm_contact_changed = pyqtSignal(str)
@@ -501,6 +504,10 @@ class StationBridge(QObject):
         # teleop, which must still find the grown-up's choice.
         self._contact_stop_pub = self._node.create_publisher(
             Bool, contact_stop.SET_TOPIC, LATCHED)
+        # DOOR SENSOR OFF (D-061, amended 2026-11-30), LATCHED for the same
+        # reason: the real arm's teleop starts at every SWITCH TO REAL ARM.
+        self._door_stop_pub = self._node.create_publisher(
+            Bool, door.SET_TOPIC, LATCHED)
         # Whether block code may say typed words (D-068). LATCHED, so a
         # block_bridge that starts after the GUI still hears it.
         self._code_typing_pub = self._node.create_publisher(
@@ -519,6 +526,9 @@ class StationBridge(QObject):
         self._node.create_subscription(
             String, door.STATE_TOPIC,
             lambda msg: self.door_state_changed.emit(str(msg.data)), LATCHED)
+        self._node.create_subscription(
+            Bool, door.FROZEN_TOPIC,
+            lambda msg: self.door_frozen_changed.emit(bool(msg.data)), LATCHED)
         self._node.create_subscription(
             ArmContact, '/arm/contact',
             lambda msg: self.arm_contact_changed.emit(str(msg.level)), LATCHED)
@@ -924,6 +934,12 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._contact_stop_pub.publish(Bool(data=bool(on)))
+
+    def publish_door_stop(self, on: bool) -> None:
+        """Options' DOOR SENSOR OFF: the door holds the real arm, or not."""
+        if self._node is None:
+            return
+        self._door_stop_pub.publish(Bool(data=bool(on)))
 
     def publish_code_typing(self, on: bool) -> None:
         """Options' switch: block code may say typed words, or only its phrases."""

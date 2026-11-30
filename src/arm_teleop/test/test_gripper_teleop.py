@@ -317,6 +317,40 @@ def test_halt_stops_the_jaws_and_cancels_the_toggle(gripper):
     assert len(gripper.sent) == count, 'the halted toggle resumed'
 
 
+def test_the_door_stops_the_jaws_as_halt_does(gripper):
+    """/arm_teleop/door_frozen (D-061, amended 2026-11-30): cancelled, not paused."""
+    node = gripper.node
+    gripper.press()
+    gripper.run(3)
+    node._on_door_frozen(Bool(data=True))
+    count = len(gripper.sent)
+    gripper.press()
+    gripper.run(10, axis=-1.0)
+    assert len(gripper.sent) == count, 'moved while the door held the arm'
+    node._on_door_frozen(Bool(data=False))
+    gripper.run(10)
+    assert len(gripper.sent) == count, 'the held toggle resumed'
+    gripper.run(10, axis=-1.0)
+    assert len(gripper.sent) > count, 'still held after the door let go'
+
+
+@pytest.mark.parametrize('first', ['halt', 'door'])
+def test_halt_and_the_door_each_hold_until_both_let_go(gripper, first):
+    """Releasing one of the two leaves the other holding."""
+    node = gripper.node
+    halt = lambda on: node._on_halted(Bool(data=on))          # noqa: E731
+    door = lambda on: node._on_door_frozen(Bool(data=on))     # noqa: E731
+    halt(True)
+    door(True)
+    (halt if first == 'halt' else door)(False)
+    count = len(gripper.sent)
+    gripper.run(10, axis=-1.0)
+    assert len(gripper.sent) == count, f'moved with only {first} released'
+    (door if first == 'halt' else halt)(False)
+    gripper.run(10, axis=-1.0)
+    assert len(gripper.sent) > count
+
+
 def test_stale_joy_stops_the_hold(gripper):
     """A dead input must not latch a rate."""
     node = gripper.node

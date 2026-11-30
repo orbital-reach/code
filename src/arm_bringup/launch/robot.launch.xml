@@ -110,6 +110,13 @@
        description="Where SET REST POSE saves the rest poses it sets (D-035):
                     a ROS parameter file. none: nowhere. Read only on every
                     arm but the real one."/>
+  <arg name="door_freeze" default="false"
+       description="Hold the real arm still while the enclosure's door is not
+                    reported shut on /station/door/state (D-061, amended
+                    2026-11-30): open, the board silent, or nothing heard.
+                    arm_stack.sh passes true for the myCobot where a
+                    flashlight.toml says a board reads the door. Ignored on
+                    every arm but the real one."/>
   <arg name="real_arm_poses" default="false"
        description="Give an arm that is not the real one the real myCobot's
                     HOME and PARK poses (arm_hardware/config/mycobot_teleop.yaml):
@@ -246,6 +253,8 @@
     <!-- Only the real arm's stack writes it: a pose set on the screen arm
          never becomes the real one's (D-035). The others only read it. -->
     <param name="park_store_read_only" value="$(if $(var real_arm) false true)"/>
+    <!-- The door holds the real arm only: the screen arm flies with it open. -->
+    <param name="door_freeze" value="$(and $(var real_arm) $(var door_freeze))"/>
   </node>
 
   <!-- The walls, drawn. Same node and same YAML as under Gazebo. Without this

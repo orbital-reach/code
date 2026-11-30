@@ -165,7 +165,11 @@ class GripperTeleop(Node):
         self.goal = None           # where a toggle is taking the jaws, or None
         self.holding = False       # whether the hold axis moved them last tick
         self.axis = 0.0
+        # Stopped: a latched halt or the enclosure's door holding the arm
+        # (/arm_teleop/door_frozen, D-061, amended 2026-11-30), either one.
         self.halted = False
+        self.halt_latched = False
+        self.door_frozen = False
         # PARK's close (TOOL_REST_TOPIC): whether one is under way, and the
         # ticks left before the answer, once the command is closed.
         self.resting = False
@@ -186,6 +190,10 @@ class GripperTeleop(Node):
                              durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(Bool, '/arm_teleop/halted', self._on_halted,
                                  latched)
+        # The door holds the jaws as it holds the arm: cartesian_teleop says
+        # when, latched, and is the one authority on it, as on halt.
+        self.create_subscription(Bool, '/arm_teleop/door_frozen',
+                                 self._on_door_frozen, latched)
         # Assisted mode's grasp step (D-053): cartesian_teleop says 'close'
         # when a PICK UP is confirmed and 'open' for a PUT DOWN. The full
         # stroke, as the toggle's, and halt stops it the same way. Reliable
@@ -260,10 +268,18 @@ class GripperTeleop(Node):
                 f'gripper at {self.percent_open(self.g_cmd):.0f}% open. Ready.')
 
     def _on_halted(self, msg: Bool):
-        self.halted = bool(msg.data)
+        self.halt_latched = bool(msg.data)
+        self._stop_changed('HALTED')
+
+    def _on_door_frozen(self, msg: Bool):
+        self.door_frozen = bool(msg.data)
+        self._stop_changed('DOOR NOT SHUT')
+
+    def _stop_changed(self, why):
+        self.halted = self.halt_latched or self.door_frozen
         if self.halted and (self.goal is not None or self.holding):
             self.get_logger().warn(
-                f'HALTED - gripper stopped at '
+                f'{why} - gripper stopped at '
                 f'{self.percent_open(self.g_cmd):.0f}% open')
         if self.halted:
             # Cancelled, not paused: a toggle pending at the moment of a halt

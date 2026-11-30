@@ -162,6 +162,10 @@ FLASHLIGHT_DISCONNECTED = 'FLASHLIGHT_DISCONNECTED'
 # /station/door/state.
 DOOR_OPEN = 'DOOR_OPEN'
 DOOR_CLOSED = 'DOOR_CLOSED'
+# The door holding the real arm still, or letting it go (D-061, amended
+# 2026-11-30), as cartesian_teleop says on /arm_teleop/door_frozen.
+ARM_DOOR_HELD = 'ARM_DOOR_HELD'
+ARM_DOOR_FREED = 'ARM_DOOR_FREED'
 
 EVENT_CODES = (
     CAMERA_ON,
@@ -198,6 +202,8 @@ EVENT_CODES = (
     FLASHLIGHT_DISCONNECTED,
     DOOR_OPEN,
     DOOR_CLOSED,
+    ARM_DOOR_HELD,
+    ARM_DOOR_FREED,
 )
 
 ALL_CODES = (

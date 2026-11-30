@@ -30,6 +30,7 @@ from PyQt5.QtWidgets import (QAbstractItemView, QActionGroup, QCheckBox,
                              QTabBar, QVBoxLayout, QWidget)
 
 from arm_station import contact_stop
+from arm_station import door
 from arm_station.lander.scores import Board as LanderBoard
 from arm_station.lights import idle as idle_lights
 from arm_station.missions import search
@@ -145,6 +146,14 @@ CONTACT_STOP_OFF_DONE_TEXT = ('The arm will not stop itself when it hits somethi
                               'Hits still show in red.')
 CONTACT_STOP_ON_DONE_TEXT = 'The arm stops itself again when it hits something hard.'
 CONTACT_STOP_FAILED_TEMPLATE = "The arm's stop could not be changed ({error})."
+# DOOR SENSOR OFF (D-061, amended 2026-11-30): the real arm holds still while
+# the enclosure's door is not shut, unless a grown-up ticks this, for a
+# broken sensor. The screen arm is never held.
+DOOR_SENSOR_OFF_TEXT = "Don't stop the arm when the door is open"
+DOOR_SENSOR_OFF_DONE_TEXT = ('The real arm will move with the door open. '
+                             'Keep hands out of the way.')
+DOOR_SENSOR_ON_DONE_TEXT = 'The real arm stays still again while the door is open.'
+DOOR_SENSOR_FAILED_TEMPLATE = "The door's stop could not be changed ({error})."
 # Block code's say block: the station's phrases only, or typed words too,
 # through a filter (D-068). Not kept: every start is phrases only.
 CODE_TYPING_TEXT = 'Let block code say typed words'
@@ -207,6 +216,8 @@ class MissionView(QWidget):
     objects_muted_changed = pyqtSignal(bool)
     # Options switched the arm's stop on a hard hit on or off: True is on.
     contact_stop_changed = pyqtSignal(bool)
+    # Options switched the door's hold on the real arm on or off: True is on.
+    door_stop_changed = pyqtSignal(bool)
     # Options let block code say typed words, or only its phrases (D-068).
     code_typing_changed = pyqtSignal(bool)
     # The lighting between missions: saved, or its window closed without
@@ -314,6 +325,11 @@ class MissionView(QWidget):
         self.contact_stop_off_action.setCheckable(True)
         self.contact_stop_off_action.setChecked(not contact_stop.read_stop_on())
         self.contact_stop_off_action.triggered.connect(self.set_contact_stop_off)
+        # DOOR SENSOR OFF: ticked is OFF, like the line above, and kept.
+        self.door_sensor_off_action = self.options_menu.addAction(DOOR_SENSOR_OFF_TEXT)
+        self.door_sensor_off_action.setCheckable(True)
+        self.door_sensor_off_action.setChecked(not door.read_sensor_on())
+        self.door_sensor_off_action.triggered.connect(self.set_door_sensor_off)
         self.code_typing_action = self.options_menu.addAction(CODE_TYPING_TEXT)
         self.code_typing_action.setCheckable(True)
         self.code_typing_action.triggered.connect(self.set_code_typing)
@@ -784,6 +800,22 @@ class MissionView(QWidget):
         self.contact_stop_off_action.setChecked(off)
         self._show_undo(None, CONTACT_STOP_OFF_DONE_TEXT if off else CONTACT_STOP_ON_DONE_TEXT)
         self.contact_stop_changed.emit(not off)
+
+    def set_door_sensor_off(self, off: bool) -> None:
+        """Let the real arm move with the door open, or not. Asks for the PIN."""
+        off = bool(off)
+        if not pin_dialog.require(self, "change the arm's stop when the door is open"):
+            self.door_sensor_off_action.setChecked(not off)     # the tick goes back
+            return
+        try:
+            door.save_sensor_on(not off)
+        except OSError as error:
+            self.door_sensor_off_action.setChecked(not off)
+            self._show_undo(None, DOOR_SENSOR_FAILED_TEMPLATE.format(error=error.strerror))
+            return
+        self.door_sensor_off_action.setChecked(off)
+        self._show_undo(None, DOOR_SENSOR_OFF_DONE_TEXT if off else DOOR_SENSOR_ON_DONE_TEXT)
+        self.door_stop_changed.emit(not off)
 
     def set_code_typing(self, on: bool) -> None:
         """

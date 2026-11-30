@@ -273,6 +273,9 @@ class ShellController:
         # What flashlight_driver last said, so a latched repeat is not logged.
         self._flashlight_state = None
         self._door_state = None
+        # Whether teleop last said the door holds the arm: a latched repeat,
+        # or a new teleop saying False at its start, logs nothing.
+        self._door_frozen = False
 
         # SHUT DOWN (D-025). The arm is asked through the control panel, as
         # TURN ARM OFF asks, and the cameras through their panel's signal.
@@ -413,6 +416,17 @@ class ShellController:
         line = DOOR_EVENTS.get(state)
         if line is not None:
             self._log.note(codes.SUBSYSTEM_DOOR, *line)
+
+    def note_door_frozen(self, frozen: bool) -> None:
+        """The door began, or stopped, holding the real arm (D-061, amended 2026-11-30)."""
+        frozen = bool(frozen)
+        if frozen == self._door_frozen:
+            return
+        self._door_frozen = frozen
+        if frozen:
+            self._log.note(codes.SUBSYSTEM_DOOR, codes.ARM_DOOR_HELD, codes.WARN)
+        else:
+            self._log.note(codes.SUBSYSTEM_DOOR, codes.ARM_DOOR_FREED, codes.OK)
 
     def note_code_mode(self, on: bool) -> None:
         """BLOCK CODE was switched on or off (D-050)."""

@@ -15,6 +15,7 @@ from PyQt5.QtCore import QTimer
 from PyQt5.QtWidgets import QApplication
 
 from arm_station import contact_stop
+from arm_station import door
 from arm_station import flashlight
 from arm_station.config import ARM_VIEW_SIDES, LAYOUTS, load_config
 from arm_station.cameras import registry as camera_registry
@@ -401,6 +402,7 @@ def main(argv=None) -> int:
         panel.volume.level_changed.connect(bridge.publish_volume)
         panel.volume.level_kept.connect(station_volume.save_level)
         bridge.door_state_changed.connect(shell.note_door)
+        bridge.door_frozen_changed.connect(shell.note_door_frozen)
 
         # The gamepad drives the panel, never /joy itself (D-027). It is told
         # what the arm reports exactly as the panel is.
@@ -558,6 +560,8 @@ def main(argv=None) -> int:
         # Options' switch for the arm's stop on a hard hit (D-066, amended
         # 2026-11-11), sent latched for every teleop started after it.
         missions.select_view.contact_stop_changed.connect(bridge.publish_contact_stop)
+        # And DOOR SENSOR OFF (D-061, amended 2026-11-30), the same way.
+        missions.select_view.door_stop_changed.connect(bridge.publish_door_stop)
         # And for typed words in block code's say block (D-068).
         missions.select_view.code_typing_changed.connect(bridge.publish_code_typing)
         missions.mission_started.connect(lambda _mission: bridge.request_objects_reset())
@@ -579,6 +583,7 @@ def main(argv=None) -> int:
         bridge.publish_music_muted(sound_library.read_music_muted())
         bridge.publish_objects_muted(object_sounds.read_muted())
         bridge.publish_contact_stop(contact_stop.read_stop_on())
+        bridge.publish_door_stop(door.read_sensor_on())
         # Never kept: every start says phrases only, over anything latched.
         bridge.publish_code_typing(False)
         bridge.publish_attention(missions.wants_attention)

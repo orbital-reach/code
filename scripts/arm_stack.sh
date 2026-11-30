@@ -95,6 +95,13 @@ select_arm() {
       ROBOT_ARGS=(hardware_plugin:=joint_state_topic_hardware_interface/JointStateTopicSystem
                   "${TOOL_ARGS[@]}"
                   park_store:="${XDG_CONFIG_HOME:-$HOME/.config}/arm_station/rest_poses.yaml")
+      # The enclosure's door holds the arm still unless it is reported shut
+      # (D-061, amended 2026-11-30), where a board reads it: the flashlight's
+      # ESP32, which run_station.sh drives only while flashlight.toml exists.
+      # Without one nothing says the door is shut, so nothing holds the arm.
+      if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/arm_station/flashlight.toml" ]; then
+        ROBOT_ARGS+=(door_freeze:=true)
+      fi
       [ -n "${MYCOBOT_HOST:-}" ] || arm_die "ARM_HARDWARE=mycobot, but no MYCOBOT_HOST says where the arm is.
        Set it in ${ARM_STATION_ROS_ENV:-~/.config/arm_station/ros.env} (docs/mycobot-hardware.md section 2)."
       ;;

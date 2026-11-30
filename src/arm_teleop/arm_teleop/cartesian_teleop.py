@@ -206,6 +206,22 @@ CONTACT_HARD = 'HARD'
 # rehearsal against a recording did exactly that, 86 deg on joint 1, before
 # this existed. Past it the halt still happens; only the hold is not sent.
 CONTACT_HOLD_MAX_JUMP = math.radians(10.0)
+# The enclosure's door (D-061, amended 2026-11-30): flashlight_driver says
+# OPEN, CLOSED or UNKNOWN on DOOR_STATE_TOPIC, latched. With door_freeze on
+# (the real arm's launch, where a board reads the door), anything but CLOSED
+# holds the arm still: an open door, a cut wire (which reads OPEN) and a board
+# not answering alike. The station's DOOR SENSOR OFF, behind the PIN, sends
+# False on DOOR_SET_TOPIC for a broken sensor. DOOR_FROZEN_TOPIC says whether
+# the door holds the arm now; gripper_teleop obeys it as it obeys halted.
+DOOR_STATE_TOPIC = '/station/door/state'
+DOOR_CLOSED = 'CLOSED'
+DOOR_SET_TOPIC = '/arm_teleop/set_door_stop'
+DOOR_STOP_TOPIC = '/arm_teleop/door_stop'
+DOOR_FROZEN_TOPIC = '/arm_teleop/door_frozen'
+# The moves that go on with no stick held. The door cancels them as it shuts
+# the arm down, and refuses them while it is open, so shutting the door never
+# sets the arm off on its own.
+DOOR_CANCELS = (MODE_HOME, MODE_PARK, MODE_SCAN)
 # The `why` of a contact from mycobot_bridge's rest check (D-066), whose hold
 # is all six joints as the arm itself read them once stopped. That is where
 # the arm is, however far teleop's goal ran on past it, so the limit above
@@ -1602,6 +1618,11 @@ class CartesianTeleop(Node):
         # /arm_teleop/set_mode - is refused in _set_mode, so no input can
         # reach it. True here, so every other caller is unchanged.
         self.fly_the_hand = bool(self.declare_parameter('fly_the_hand', True).value)
+        # Whether the enclosure's door holds this arm still while it is not
+        # reported shut (D-061, amended 2026-11-30). Only the real arm's launch
+        # passes true, and only where a board reads the door (flashlight.toml):
+        # the screen arm flies with the door open.
+        self.door_freeze = bool(self.declare_parameter('door_freeze', False).value)
         # Whether the workspace bounds bind at startup. Set false alongside a
         # world that has no enclosure in it - leaving the soft limit on there
         # would stop the arm at walls that do not exist. Toggled at runtime
@@ -1828,6 +1849,13 @@ class CartesianTeleop(Node):
         # Options say otherwise (D-066, amended 2026-11-11): see
         # _on_set_contact_stop.
         self.contact_stop = True
+        # The door (D-061, amended 2026-11-30): what the board last said, None
+        # until it has said anything, which counts as not shut; whether the
+        # station's Options use the sensor (DOOR SENSOR OFF turns it off); and
+        # whether the two hold the arm now, which _tick obeys as it does halted.
+        self.door_state = None
+        self.door_stop = True
+        self.door_frozen = False
         self.prev_buttons = []
 
         # HEAD mode state. frame_yaw is the azimuth the control frame falls
@@ -2042,6 +2070,19 @@ class CartesianTeleop(Node):
                                  self._on_set_contact_stop, latched)
         self.contact_stop_pub = self.create_publisher(
             Bool, '/arm_teleop/contact_stop', latched)
+        # The door (D-061, amended 2026-11-30): its state from
+        # flashlight_driver, and the station's DOOR SENSOR OFF, both LATCHED
+        # as they are sent, so every SWITCH TO REAL ARM's new teleop has them.
+        # Whether the door holds the arm, latched too, for gripper_teleop and
+        # the station's MISSION LOG.
+        self.create_subscription(String, DOOR_STATE_TOPIC,
+                                 self._on_door_state, latched)
+        self.create_subscription(Bool, DOOR_SET_TOPIC,
+                                 self._on_set_door_stop, latched)
+        self.door_stop_pub = self.create_publisher(
+            Bool, DOOR_STOP_TOPIC, latched)
+        self.door_frozen_pub = self.create_publisher(
+            Bool, DOOR_FROZEN_TOPIC, latched)
         # Whether the enclosure guard refused the last move. Latched state
         # for the operator station, whose log strip is the only place a
         # child can learn the arm stopped at an invisible wall rather than
@@ -2122,11 +2163,15 @@ class CartesianTeleop(Node):
         self.enclosure_pub.publish(Bool(data=self.enclosure_on))
         self.halted_pub.publish(Bool(data=self.halted))
         self.contact_stop_pub.publish(Bool(data=self.contact_stop))
+        self.door_stop_pub.publish(Bool(data=self.door_stop))
         self.blocked_pub.publish(Bool(data=self.blocked))
         self._publish_heading_lock()
         self._publish_park()
         self._set_speed(SPEED_NORMAL)
         self.mode = self.base_mode = wanted
+        # Held from the start where the door counts, until the board says it
+        # is shut; said either way, over whatever an earlier teleop latched.
+        self._update_door(first=True)
         if self.mode == MODE_HEAD:
             self.get_logger().info(
                 'starting in HEAD mode: the translation keys move the end '
@@ -2393,6 +2438,13 @@ class CartesianTeleop(Node):
     def _set_mode(self, mode):
         if mode == self.mode:
             return
+        if self.door_frozen and mode in DOOR_CANCELS:
+            # Entered now, it would set off on its own the moment the door
+            # shut. The one door into every mode change, as below.
+            self.get_logger().warn(
+                f'{mode} refused: the enclosure door is not shut, so the arm '
+                'is held still (D-061).')
+            return
         if mode == MODE_CARTESIAN and not self.fly_the_hand:
             # The one door into every mode change, so refusing here covers
             # the toggle button and set_mode alike (D-041).
@@ -2478,6 +2530,61 @@ class CartesianTeleop(Node):
             'and up and down are true world up and down.' if self.levelled
             else 'gravity lock OFF: forward is exactly where the head is '
                  'looking, tilt included.')
+
+    def _on_door_state(self, msg):
+        """Take the board's word on the door: OPEN, CLOSED or UNKNOWN (D-061)."""
+        self.door_state = str(msg.data)
+        self._update_door()
+
+    def _on_set_door_stop(self, msg):
+        """
+        Use the door sensor or not (DOOR SENSOR OFF, D-061, amended 2026-11-30).
+
+        Off is for a broken sensor: the real arm then moves with the door
+        open, as the screen arm always does. Idempotent, as the contact
+        stop's is.
+        """
+        wanted = bool(msg.data)
+        if wanted == self.door_stop:
+            return
+        self.door_stop = wanted
+        self.door_stop_pub.publish(Bool(data=wanted))
+        if wanted:
+            self.get_logger().info(
+                'door sensor ON: the arm is held still while the door is not shut.')
+        else:
+            self.get_logger().warn(
+                'door sensor OFF (station Options): the arm moves with the door open.')
+        self._update_door()
+
+    def _update_door(self, first=False):
+        """
+        Hold the arm while the door is not shut, and let it go once it is.
+
+        Not shut is anything but CLOSED: OPEN, UNKNOWN (the board silent,
+        or still starting after TURN ARM ON) and nothing heard yet (the
+        user, 2026-11-30). Holding stops publishing, as a halt does, and
+        drops whatever would carry on with no stick held: a drag, HOME,
+        PARK or a SCAN. Letting go moves nothing: the arm goes on only when
+        it is driven again.
+        """
+        frozen = bool(self.door_freeze and self.door_stop
+                      and self.door_state != DOOR_CLOSED)
+        if frozen == self.door_frozen and not first:
+            return
+        self.door_frozen = frozen
+        self.door_frozen_pub.publish(Bool(data=frozen))
+        if frozen:
+            self.jog_goal.clear()
+            if self.mode in DOOR_CANCELS:
+                was = self.mode
+                self._set_mode(self.base_mode)
+                self.get_logger().warn(f'{was} cancelled by the door.')
+            self.get_logger().warn(
+                f'DOOR {self.door_state or "not yet heard"}: the arm is held '
+                'still until the door is shut (D-061).')
+        elif not first:
+            self.get_logger().info('the door no longer holds the arm: it can move.')
 
     def _on_contact(self, msg):
         """
@@ -3171,14 +3278,15 @@ class CartesianTeleop(Node):
 
         axes = self.axes
         joy_age = self._age(self.last_joy_time)
-        if self.halted or (joy_age is not None and joy_age > JOY_STALE_TIMEOUT):
+        if self.halted or self.door_frozen \
+                or (joy_age is not None and joy_age > JOY_STALE_TIMEOUT):
             axes = [0.0] * NUM_AXES
 
         # Halt has to stop every mode, not only the axis-driven ones. HOME
         # ramps from a computed delta and would otherwise keep driving the
         # arm straight through a halt, which is the single thing that button
-        # exists to prevent.
-        if self.halted:
+        # exists to prevent. An open door holds every mode the same way.
+        if self.halted or self.door_frozen:
             return
 
         if self.mode == MODE_JOINT_EDIT:
