@@ -43,10 +43,10 @@ def urdf():
 @pytest.fixture(scope='module')
 def bounds():
     """
-    The shipped enclosure with its floor at the table (z 0) it had until 2026-11-30.
+    Return the sim's enclosure, the floor at the table (z 0) these were found on.
 
     TOO_LOW and the shipped rest pose were found there; the real floor is
-    70 mm higher (enclosure.yaml), and TOO_LOW is 37 mm under it.
+    70 mm higher (enclosure_real_floor.yaml), and TOO_LOW is 37 mm under it.
     """
     share = pathlib.Path(get_package_share_directory('arm_description'))
     found = yaml.safe_load((share / 'config' / 'enclosure.yaml').read_text())[

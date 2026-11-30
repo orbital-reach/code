@@ -365,7 +365,7 @@ PARK_TABLE_CLEARANCE = 0.010
 # 2026-10-11, has link5's box corners 33.9 mm under the table. 40 mm keeps
 # that much slop. Every rest pose in mycobot_teleop.yaml was set with the
 # arm on a table at z = 0, and is 89-104 mm under the enclosure's floor of
-# 2026-11-30 (enclosure.yaml): PARK there would drive into the floor.
+# 2026-11-30 (enclosure_real_floor.yaml): PARK there would drive into it.
 PARK_BELOW_FLOOR = 0.040
 # Points checked along that line, ends included, as those tests do.
 PARK_LINE_SAMPLES = 121
@@ -1153,7 +1153,7 @@ class LinkHull:
     change its corners' heights, so its depth under the floor is the same in
     every pose and says nothing about a move. On the myCobot that is link1,
     joint 1's turning part, which since 2026-11-30 stands at the enclosure's
-    floor (enclosure.yaml) and would otherwise read 10 mm under body_bounds
+    floor (enclosure_real_floor.yaml) and would otherwise read 10 mm under body_bounds
     for good - and, being the worst corner every time, hide any other link
     going under it by as much. Its corners still count against the walls.
     """
@@ -1561,7 +1561,8 @@ class CartesianTeleop(Node):
         # every mode. Same never-binding defaults as ee_bounds.
         self.declare_parameter('body_bounds_min', [-10.0, -10.0, -10.0])
         self.declare_parameter('body_bounds_max', [10.0, 10.0, 10.0])
-        # m - the enclosure's floor in the base frame (enclosure.yaml,
+        # m - the enclosure's floor in the base frame (enclosure.yaml, or for
+        # the real arm enclosure_real_floor.yaml,
         # interior_min z): what PARK's line keeps PARK_TABLE_CLEARANCE over,
         # and what a rest pose may not lie under. 0.0, the base's own
         # bottom, is the table the arm stood on before the enclosure.

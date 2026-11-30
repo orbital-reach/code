@@ -38,12 +38,12 @@ REAL_ARM = yaml.safe_load(
 )['cartesian_teleop']['ros__parameters']
 # The enclosure as it was until 2026-11-30, with its floor at the base's
 # bottom (z 0), where the starts below and the gripper's rest pose were
-# found. The real floor is 70 mm higher (enclosure.yaml), where every one of
+# found. The real floor is 70 mm higher (enclosure_real_floor.yaml), where every one of
 # them lies under it, and PARK refuses that rest pose (PARK_BELOW_FLOOR).
 # HOME's way home does not depend on the floor's height, so it is tested
 # here as it was measured: on the table, with these bounds.
 SHIPPED = yaml.safe_load(
-    (SRC / 'arm_description' / 'config' / 'enclosure.yaml').read_text()
+    (SRC / 'arm_description' / 'config' / 'enclosure_real_floor.yaml').read_text()
 )['cartesian_teleop']['ros__parameters']
 BOUNDS = {'ee_bounds_min': [-0.361, -0.361, 0.020],
           'ee_bounds_max': [0.361, 0.361, 0.767],

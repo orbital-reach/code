@@ -69,6 +69,41 @@ def test_floor_z_is_the_interior_floor():
         params['floor_z'], enc['interior_min'][2])
 
 
+REAL_FLOOR = SRC / 'arm_description' / 'config' / 'enclosure_real_floor.yaml'
+
+
+def test_the_real_floor_file_is_the_same_box_raised():
+    """
+    enclosure_real_floor.yaml (2026-11-30, the real arm only) moves z alone.
+
+    The same walls, the same 0.787 m from floor to ceiling, and its teleop
+    bounds derived with enclosure.yaml's own margins.
+    """
+    cfg = yaml.safe_load(CONFIG.read_text())
+    enc = cfg['enclosure']['ros__parameters']
+    real = yaml.safe_load(REAL_FLOOR.read_text())
+    lo, hi = (real['enclosure']['ros__parameters'][k] for k in ('interior_min', 'interior_max'))
+    assert lo[:2] == enc['interior_min'][:2] and hi[:2] == enc['interior_max'][:2]
+    assert abs((hi[2] - lo[2]) - (enc['interior_max'][2] - enc['interior_min'][2])) < 1e-9
+    assert lo[2] > enc['interior_min'][2]
+    params = real['cartesian_teleop']['ros__parameters']
+    for prefix, margin in (('ee', enc['ee_margin']), ('body', enc['body_margin'])):
+        for axis in range(3):
+            assert abs(params[f'{prefix}_bounds_min'][axis] - (lo[axis] + margin)) < 1e-9
+            assert abs(params[f'{prefix}_bounds_max'][axis] - (hi[axis] - margin)) < 1e-9
+    assert abs(params['floor_z'] - lo[2]) < 1e-9
+
+
+def test_the_real_arm_launch_loads_the_real_floor_after_the_enclosure():
+    launch = (SRC / 'arm_bringup' / 'launch' / 'robot.launch.xml').read_text()
+    assert 'config/enclosure_real_floor.yaml' in launch
+    for node in ('name="cartesian_teleop"', 'name="enclosure"'):
+        body = launch[launch.index(node):]
+        body = body[:body.index('</node>')]
+        assert (body.index('<param from="$(var enclosure_config)"/>')
+                < body.index('<param from="$(var real_floor_config)"/>')), node
+
+
 def test_margin_does_not_invert_the_box():
     """A margin wider than half the box would put min above max."""
     cfg = yaml.safe_load(CONFIG.read_text())

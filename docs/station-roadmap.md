@@ -3919,6 +3919,52 @@ plate, not hiding the bracket, and the old bracket twin each failed.
 - [x] The twin wears the plate, and sim_wrist rides its camera (2026-11-28, `docs/arm-end.md` s6)
 - [x] The C1's cable connector boxed
 
+## The real enclosure's floor, 70 mm up, for the real arm · `BUILT 2026-11-30`, not yet run on the arm
+
+The operator: "the actual floor of the enclosure is about at the bottom of
+joint 1 ... so the collision detection not working with the floor like it
+should". The floor was z 0 in base_link, the bottom of the base block; the
+real one is where joint 1's turning part begins, ESTIMATED 0.070 m from the
+meshes (base top 0.073, link1's box bottom 0.0696). The operator's magnet
+rest pose, set on the real arm on 2026-11-20, has its lowest moving part
+0.079 up by FK, which fits.
+
+- `arm_description/config/enclosure_real_floor.yaml`: the floor 0.070 and
+  the ceiling 0.857 (0.787 over the floor), loaded after `enclosure.yaml`
+  by `robot.launch.xml` for the REAL ARM ONLY (teleop and the drawn walls).
+  The screen arm, Gazebo and the twin keep `enclosure.yaml`'s floor at 0
+  until the mission scenes are raised with it: the operator, "get the real
+  arm working first", the simulation later. That work is on branch
+  `floor-height` (`0c1b3b2`, not merged), which found that pointing
+  straight down the tcp reaches only 0.155 m at 20 cm out and 0.18 m at
+  15 cm (base_link), so Block Tower Training, Moon Base, Build the Rocket,
+  Station Resupply and Comet Catcher, and assisted mode's 60 mm hover over
+  pedestal blocks, do not fit over the raised floor as they stand.
+- `cartesian_teleop`: link1 is left out of the floor test (FLOOR_EXEMPT):
+  it stands at the floor for good and only turns, and counted it would read
+  10.4 mm under the body bounds in every pose. `floor_z`: PARK keeps its
+  10 mm over it, and refuses a rest pose more than 40 mm under it
+  (PARK_BELOW_FLOOR; the bare rest pose ON its table had box corners 33.9
+  mm under it). Every rest pose in `mycobot_teleop.yaml` is 89-104 mm under
+  the real floor, so on the real arm PARK does nothing for a tool until
+  SET REST POSE saves one; the magnet's saved pose stands (9 mm over).
+
+**Evidence, on the station host 2026-11-30**, branch `real-arm-floor`,
+`arm_description` built into a scratch overlay, private domain, snap env
+stripped, from each package's `src/`:
+
+```
+arm_teleop    1094 passed, 1 skipped, 4 xfailed
+arm_gazebo    312 passed, 2 skipped
+arm_bringup   89 passed
+```
+
+`test_floor_height.py` (17): a copy without the link1 exemption failed 5,
+and a copy without the rest-pose check failed 5, the unbroken copy first.
+The launch file's `let`s, evaluated with the launch API and no launch:
+the real arm's plugin gives `enclosure_real_floor.yaml`, mock gives
+`enclosure.yaml`. Not run on the arm, and the 0.070 is not measured.
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

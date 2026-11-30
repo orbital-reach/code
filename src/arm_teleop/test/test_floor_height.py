@@ -2,10 +2,11 @@
 The enclosure's floor is where joint 1's turning part begins (2026-11-30).
 
 The operator: "the actual floor of the enclosure is about at the bottom of
-joint 1". Until then enclosure.yaml put it at z 0, the bottom of the base
+joint 1". Until then the real arm's floor was z 0, the bottom of the base
 block, 70 mm lower, and teleop let the arm that far under the real floor.
 
-Two things follow, pinned here against the shipped enclosure.yaml and the
+Two things follow, pinned here against the real arm's enclosure (enclosure.yaml
+with enclosure_real_floor.yaml over it, as robot.launch.xml loads them) and the
 real arm's config in the source tree:
 
   - link1 stands at the floor for good and only turns, so LinkHull leaves
@@ -31,9 +32,12 @@ import xacro
 import yaml
 
 SRC = pathlib.Path(__file__).resolve().parents[2]
-ENCLOSURE = yaml.safe_load(
-    (SRC / 'arm_description' / 'config' / 'enclosure.yaml').read_text())
-BOUNDS = ENCLOSURE['cartesian_teleop']['ros__parameters']
+CONFIG = SRC / 'arm_description' / 'config'
+SIM = yaml.safe_load((CONFIG / 'enclosure.yaml').read_text())
+REAL = yaml.safe_load((CONFIG / 'enclosure_real_floor.yaml').read_text())
+# The later file's keys win, as for a node given both params files.
+BOUNDS = {**SIM['cartesian_teleop']['ros__parameters'],
+          **REAL['cartesian_teleop']['ros__parameters']}
 REAL_ARM = yaml.safe_load(
     (SRC / 'arm_hardware' / 'config' / 'mycobot_teleop.yaml').read_text()
 )['cartesian_teleop']['ros__parameters']
@@ -73,7 +77,7 @@ def bare():
 
 
 def test_the_floor_is_where_joint_1_begins():
-    enc = ENCLOSURE['enclosure']['ros__parameters']
+    enc = REAL['enclosure']['ros__parameters']
     assert enc['interior_min'][2] == pytest.approx(0.070)
     # The ceiling was measured from the floor, 0.787 m up.
     assert enc['interior_max'][2] - enc['interior_min'][2] == pytest.approx(0.787)
