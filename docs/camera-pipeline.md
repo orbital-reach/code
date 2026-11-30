@@ -934,14 +934,29 @@ frame sizes and subscribers; very likely the same kernel, 7.0.0-43,
 installed 2026-11-12 and run by that evening's later boot, where the
 measured boot's own was not read); and what still leaves
 datagrams unfinished (`IpReasmTimeout 35` in the 5 s after the fix; the
-cards' drop counters were read only before it). `sysctl -w` lasts until a reboot: the setting
-belongs in `/etc/sysctl.d/` on the OptiPlex (a `sudo` step, the user's).
+cards' drop counters were read only before it). A lead, not followed: a
+laptop with this repo (`orbitalreach-latitude`) installed kernel 7.0.0-44
+by `unattended-upgrade` at 12:21 that day (its `/var/log/apt/history.log`); whether
+the OptiPlex did too, and booted it at 14:52, was not read (`uname -r`
+there). `sysctl -w` lasts until a reboot: the setting
+belongs in `/etc/sysctl.d/` on the OptiPlex (a `sudo` step, the user's;
+done that evening, below).
 A Fast DDS `maxMessageSize` under the MTU would take the kernel out of it
 altogether; not tried.
 
 To check it: `nstat -n; sleep 5; nstat IpReasmFails IpReasmOKs` and
 `grep FRAG /proc/net/sockstat`. A `memory` at the `ipfrag_high_thresh`
 value is this.
+
+**Kept across reboots, 2026-11-30 evening.** The user made the fix
+permanent on the OptiPlex with a command given by a session on the laptop
+above, which writes the three values to `/etc/sysctl.d/60-arm-cameras.conf`
+(their report: that session could not reach the OptiPlex to read the file
+back). `scripts/bootstrap.sh`
+writes the same file on every dev-profile machine, and
+`scripts/run_station.sh --check` prints the value as `ip fragments`,
+saying so when it is under 33554432. Not yet seen: the corners' rate
+after a reboot of the OptiPlex with the file in place.
 
 ## 10. The first end-to-end run — 2026-09-28 (EMPIRICAL)
 
