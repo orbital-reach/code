@@ -12,8 +12,8 @@
 ## 1. What it is
 
 On 2026-11-28 the operator added `additional cad/arm end assem/` to the
-checkout (not committed): their SolidWorks assembly of what is printed and
-fitted to the myCobot's flange. A plate, pressed over the flange, carries the
+repo (committed 2026-11-30, without SolidWorks' `~$` lock files): their
+SolidWorks assembly of what is printed and fitted to the myCobot's flange. A plate, pressed over the flange, carries the
 Arducam on four standoffs, the flashlight (D-056) in a ring, and a strain
 relief for the camera's cable down the arm's side. Two LEGO pins go through
 it into the flange's holes; every tool goes on them. For the lidar and the

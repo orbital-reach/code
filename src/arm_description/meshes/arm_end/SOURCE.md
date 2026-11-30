@@ -5,8 +5,8 @@ Generated from the operator's own SolidWorks assembly (2026-11-28) by
 `docs/arm-end.md` has where every number came from and how the reading was
 checked.
 
-**Source:** `additional cad/arm end assem/` in the operator's checkout, not
-committed: `assem_arm-end_lidar_v1.SLDASM` and `assem_magnet_v1.SLDASM`,
+**Source:** `additional cad/arm end assem/` in the repo (committed
+2026-11-30): `assem_arm-end_lidar_v1.SLDASM` and `assem_magnet_v1.SLDASM`,
 SolidWorks 2015-or-later files, read without SolidWorks. The C1 and camera
 models inside them are vendor models the operator placed.
 
