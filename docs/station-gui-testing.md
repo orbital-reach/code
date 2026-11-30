@@ -4564,6 +4564,93 @@ A test that runs an installer must move every place the installer writes,
 not the one the test reads back. When the icon fails, read its `Exec=` line
 first.
 
+### Why a new feature stopped the icon, and the icon now builds (2026-11-30)
+
+The operator: "often, we would add a new feature and build, and then the
+icon would stop working". The `Exec=` above was one cause, once. The one
+underneath all the others is how `install/` is built.
+
+**`install/` is half live.** Since the whole-workspace `--symlink-install`
+builds of 2026-11-09 and 2026-11-18, every Python package is an egg-link to
+`src/` and every launch, config, URDF and mesh file of the CMake packages is
+a symlink to its file in `src/` (`ls -la install/<pkg>/share/<pkg>/`). An
+edit to an existing file is in the icon the moment it is merged. A new file,
+a new node, a new package or a new dependency is not, until the package that
+owns it is built, and a feature usually brings both: an edit to a live file
+that names something new. Each time, the icon ran one half without the
+other:
+
+| When | The live edit | What was not installed | What it did |
+|---|---|---|---|
+| 2026-09-30 | `robot.launch.xml` starts `joint_highlight` | its entry point | the stack aborted, `not found on the libexec directory` (above) |
+| 2026-10-13, 2026-10-29 | a xacro includes a new file | the file | every expansion of the description failed, about a minute each |
+| 2026-10-24 | `arm_station` depends on `arm_interfaces` | the package | `--packages-select arm_station` failed twice (`log/build_2026-10-24_02-10-4*`) |
+| 2026-11-28 22:33 | the URDF names `meshes/arm_end/*.stl` (`3b64c0c`) | the meshes | not looked at |
+| 2026-11-30 16:54 | `robot.launch.xml` loads `enclosure_real_floor.yaml` for the real arm (`3ea907f`) | the file | see below |
+
+Both of the last two were installed at 18:08:28 that day, by a peer's
+`colcon build --symlink-install --packages-select arm_description`
+(`log/build_2026-11-30_18-08-28`). A missing params file is NOT an error to
+launch. A probe launch on domain 97, a `demo_nodes_cpp` talker with
+`<param from=...>` naming a file that does not exist, printed this and
+started the talker:
+
+```
+[WARNING] [launch_ros.actions.node]: Parameter file path is not a file: /home/orbitalreach/arm_ws/install/arm_description/share/arm_description/config/no_such_file_probe.yaml
+```
+
+So from 16:54 to 18:08, SWITCH TO REAL ARM would have started teleop with
+`enclosure.yaml`'s `floor_z: 0.000` (and `ee_bounds_min` z 0.020) where the
+real floor is 0.070 (0.090): `mycobot_teleop.yaml`, loaded after, sets no
+bounds. Whether the real arm was flown in that hour was not looked into.
+
+**And the window that should have said why closed.** The `.desktop` file has
+`Terminal=true` so a failed start can show its reason, but the default GNOME
+Terminal profile's `exit-action` reads `'close'` on `orbitalreach-latitude`,
+where the icon is (`gsettings`, read 2026-11-30), so the window went the
+moment `run_station.sh` exited, and the icon looked as if it did nothing.
+
+**What changed.**
+
+- `scripts/install_sync.py`, called by `run_station.sh` after sourcing ROS
+  and before sourcing `install/`, fingerprints every file under `src/` (path,
+  executable bit, contents; caches skipped) and, when that differs from the
+  fingerprint saved by its last build, or a package is missing from
+  `install/`, runs `colcon build --symlink-install` for the whole workspace:
+  the mode the workspace is in, and every package, since picking one is how
+  2026-10-24 failed. The fingerprint is taken before the build, so a file
+  changed during it is built next time; a lock makes two clicks build once;
+  the stamp is `build/station_install.stamp`, not under `install/`. A failed
+  build is said, not saved, and the station starts on what was built before.
+  Measured in a worktree, 10 packages: 51 s from nothing, 6.7 s with nothing
+  to do. Hashing `src/` (617 files, 46 MB) took 0.06 s.
+- `--check` says `install : up to date with src/` or `build due (...)`,
+  and builds nothing.
+- `hold_window()` keeps the window open on a failed start ("The station did
+  not start (exit N). ... Press Enter to close this window."): from `die`,
+  and from `cleanup()` when the GUI never ran or closed with an error inside
+  its first minute. Not under `--check`, not without a terminal, and not for
+  129, 130 or 143 (the window closed, Ctrl-C, `kill_sim.sh`). A long session
+  that ends badly closes as before, because whether the station exits 0 on
+  a normal close was not measured: running it headless here starts its twin.
+
+`test_install_sync.py` (17 tests, a fake `colcon` first on `PATH`, nothing
+built for real) and 8 new or changed tests in `test_station_launcher.py`
+hold it. On a scratch copy the unbroken copy passed all 25 of them, and
+each of 15 breaks failed at least one: the sync call removed, its `--check`
+guard removed, `hold_window` doing nothing, holding under `--check`, holding
+with no terminal, `cleanup()` always or never holding, `--packages-select`,
+a build without `--symlink-install`, the executable bit or the cache skips
+left out of the fingerprint, the fingerprint taken after the build, the
+stamp saved after a failed build, no check for a package missing from
+`install/`, and no lock.
+
+**For a session:** after a merge into `main`, nothing. The icon builds at its
+next start, and `run_station.sh --check` says whether it will. A build by
+hand does not save the fingerprint, so the next start builds again (about
+7 s). Not covered: the Power Switches icon and `panel_keeper` source
+`install/` without this, and `run_robot.sh` and `run_sim.sh` too.
+
 ## 5. What the Pi actually has
 
 ```
