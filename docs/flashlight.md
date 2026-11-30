@@ -13,6 +13,9 @@
 > **2026-11-06: and reads the enclosure door's switch (D-061)**: section 10.
 > The door seen from the real board on the OptiPlex's USB, through the
 > repo's relay and the installed driver; not yet seen in the GUI.
+> **2026-11-30: the door holds the real arm** (D-061, amended): section 10,
+> "What the door does". Tested on live nodes and offscreen; NOT yet tried
+> on the arm.
 > **2026-11-07: a vibration sensor on D34 (D-065)**: section 11. Read on
 > the bench; since D-065 the driver streams it to the ARM SHAKE camera
 > tile, tested against a fake board, not yet seen in the station.
@@ -440,11 +443,60 @@ MISSION LOG, once per change. UNKNOWN logs nothing: the flashlight's NO
 CONTACT line already says the board is not answering. After an UNKNOWN the
 door is logged again when the board answers, moved or not.
 
-**Not built: what the door does.** `control-panel.md` s3 has the plan (the
-user, 2026-10-15): the real arm freezes while the door is open, the screen
-arm keeps working, DOOR SENSOR OFF behind the PIN for a broken switch, and
-L4 on the panel. Whether the board's silence (UNKNOWN) should freeze the
-real arm as an open door does is the user's to say.
+### What the door does (2026-11-30, D-061 amended)
+
+`control-panel.md` s3 had the plan (the user, 2026-10-15), and on
+2026-11-30 the user asked for it: the real arm's `cartesian_teleop` holds the arm, and `gripper_teleop` the
+jaws, while `/station/door/state` is anything but `CLOSED`: `OPEN`,
+`UNKNOWN` (the board silent, or still starting after TURN ARM ON) and
+nothing heard yet alike (the user chose UNKNOWN to hold too, 2026-11-30).
+HOME, PARK and a SCAN under way are cancelled as it holds, and refused
+while it holds, so shutting the door never sets the arm off by itself: it
+waits to be driven. The screen arm is never held. Only the real arm's
+launch passes `door_freeze`, and `arm_stack.sh` only where
+`flashlight.toml` exists (no board, nothing could say the door is shut).
+Teleop says it on `/arm_teleop/door_frozen`, and the MISSION LOG shows THE
+ARM WAITS FOR THE DOOR, then THE ARM CAN MOVE AGAIN. **DOOR SENSOR OFF**,
+in the mission list's Options behind the PIN ("Don't stop the arm when the
+door is open"), is for a broken sensor: kept in
+`~/.config/arm_station/door_sensor` and sent latched on
+`/arm_teleop/set_door_stop`, as the contact stop's switch is.
+
+**To try it:** SWITCH TO REAL ARM with the door open: the MISSION LOG says
+THE ARM WAITS FOR THE DOOR and the sticks do nothing. Shut it: THE DOOR IS
+SHUT and THE ARM CAN MOVE AGAIN, and the arm stays where it is until it is
+driven. L4 on the panel is still not built. Teleop's own log says:
+
+```
+DOOR OPEN: the arm is held still until the door is shut (D-061).
+```
+
+**Evidence (2026-11-30, the station host; nothing run on the arm).** Live
+`cartesian_teleop` and `gripper_teleop` nodes driven by hand
+(`arm_teleop/test/test_door_freeze.py`, `test_gripper_teleop.py`), and the
+GUI offscreen (`arm_station/test/test_door_sensor.py`). From the branch's
+worktree, its packages first on `PYTHONPATH`, domain 97, localhost, the
+snap variables unset, after `main` (`4d4d050`) was merged in:
+
+```bash
+python3 -m pytest -q test/   # arm_teleop  -> 1076 passed, 1 skipped, 4 xfailed
+python3 -m pytest -q test/   # arm_station -> 3456 passed, 20 failed, 1 skipped
+python3 -m pytest -q test/   # arm_hardware -> 412 passed, 1 skipped
+python3 -m pytest -q test/   # arm_bringup -> 89 passed
+```
+
+`arm_station`'s 20: the 19 in `test_station_launcher.py`, which run
+`scripts/run_station.sh --check` and stop on `error: <worktree>/install is
+missing` (a worktree has no build), and
+`test_startup_switches.py::test_the_codes_are_the_messages_own`, which
+fails on `main` too: `ImportError: cannot import name 'PanelLights' from 'arm_interfaces.msg'`, an `arm_interfaces` not rebuilt since.
+
+Negative controls, each in a copy of the branch's three Python packages
+(the unbroken copy first: 90 passed in the two teleop files), each
+caught: UNKNOWN taken as shut failed 3; HOME and PARK let in while held
+failed 2; `gripper_teleop` deaf to the door failed 4; and `_tick` without
+its hold failed 1, `test_a_ring_drag_with_the_door_open_sends_nothing`,
+added for it: until then it failed nothing, as the zeroed stick hid it.
 
 ### Evidence (2026-11-06, the board on the OptiPlex's USB, the station closed)
 

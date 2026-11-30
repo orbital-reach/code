@@ -153,7 +153,7 @@ the twin's views (`docs/assisted-mode.md` s8).
 | `/station/flashlight/level` | `std_msgs/Float32` (0 dark to 1 full, as bright as it should LOOK) | transient-local, depth 1, **latched on purpose** | the GUI's Flashlight slider in CONTROLS (D-056); `twin_scene`'s spotlight follows it, whichever arm is flown. Not on `/joy`: the slider holds its level, where every stick centres |
 | `/station/flashlight/real_level` | `std_msgs/Float32` (the same scale) | transient-local, depth 1, **latched on purpose** | the GUI (D-056): the slider's level while `/station/arm/power` is `ON` or `ON_PARKED`, 0 otherwise; nothing before arm_power has reported. `flashlight_driver` follows it |
 | `/station/flashlight/state` | `std_msgs/String` (`ONLINE` / `OFFLINE`) | transient-local, depth 1 | `arm_hardware`'s `flashlight_driver` (D-056), only where `flashlight.toml` exists; ONLINE only once its ESP32 has answered, nothing before the first try ends. The MISSION LOG logs each change |
-| `/station/door/state` | `std_msgs/String` (`OPEN` / `CLOSED` / `UNKNOWN`) | transient-local, depth 1 | `arm_hardware`'s `flashlight_driver` (D-061): the enclosure door's switch, on the flashlight's ESP32; only where `flashlight.toml` exists. UNKNOWN when the link is lost or the board has not said the door for 3 s; nothing before the first try ends. The MISSION LOG logs OPEN and CLOSED, each change. Nothing acts on it yet |
+| `/station/door/state` | `std_msgs/String` (`OPEN` / `CLOSED` / `UNKNOWN`) | transient-local, depth 1 | `arm_hardware`'s `flashlight_driver` (D-061): the enclosure door's switch, on the flashlight's ESP32; only where `flashlight.toml` exists. UNKNOWN when the link is lost or the board has not said the door for 3 s; nothing before the first try ends. The MISSION LOG logs OPEN and CLOSED, each change. Since 2026-11-30 the real arm's `cartesian_teleop` holds the arm while it is anything but CLOSED (D-061, amended) |
 | `/station/vibration` | `arm_interfaces/Vibration` (the vibration sensor on the arm: each 10 ms window's lowest, highest and mean reading in mV at the ESP32's pin, those since the last message, oldest first) | reliable, depth 10, volatile, twenty a second | `arm_hardware`'s `flashlight_driver` (D-065), while the flashlight's board answers, only where `flashlight.toml` exists and `arm_interfaces` has `Vibration`; `shake_view` draws it |
 | `/station/imu` | `arm_interfaces/ImuSamples` (the BNO055 on the arm, read every 10 ms: acceleration with gravity taken out in m/s^2 and turn rates in rad/s, in the chip's axes, those since the last message, oldest first; the chip's latest orientation and calibration) | reliable, depth 10, volatile, twenty a second | `arm_hardware`'s `flashlight_driver` (D-067), while the flashlight's board answers with the chip on it, only where `flashlight.toml` exists and `arm_interfaces` has `ImuSamples`; `shake_view` draws it |
 | `/station/sim_scene` | `std_msgs/String` (a scene's name, a file stem in `arm_gazebo/config/sim_scenes`; `''` = the twin's default world) | transient-local, depth 1, **latched on purpose** | the GUI (D-038); `arm_gazebo`'s `twin_scene` subscribes |
@@ -425,6 +425,9 @@ Held up by `arm_teleop/test/test_set_topics.py`.
 | `/arm_teleop/set_halted` | `std_msgs/Bool` | absolute: true freezes, false lets go. **The GUI publishes it since D-079**, for the control panel's SCREEN MODE (`bridge.request_halted`): on freezes, off lets go of a freeze SCREEN MODE made. Answered on `/arm_teleop/halted` |
 | `/arm_teleop/set_contact_stop` | `std_msgs/Bool` | whether a `HARD` on `/arm/contact` holds the arm and latches the halt: true unless the station's Options say otherwise (D-066, amended 2026-11-11). **Transient-local at both ends**, unlike the other `set_*` topics, because every SWITCH TO REAL ARM starts a teleop after the station has sent it. Answered on `/arm_teleop/contact_stop` |
 | `/arm_teleop/contact_stop` | `std_msgs/Bool` | **published by** `cartesian_teleop`, transient-local: the stop in force, true at start. The supervisor reads it to choose `ARM_PUSHING_HARD` over `ARM_HIT_HARD` |
+| `/arm_teleop/set_door_stop` | `std_msgs/Bool` | whether the enclosure's door holds the real arm: true unless the station's Options say DOOR SENSOR OFF (D-061, amended 2026-11-30). **Transient-local at both ends**, as `set_contact_stop`. Answered on `/arm_teleop/door_stop` |
+| `/arm_teleop/door_stop` | `std_msgs/Bool` | **published by** `cartesian_teleop`, transient-local: whether the door's hold is switched on, true at start |
+| `/arm_teleop/door_frozen` | `std_msgs/Bool` | **published by** `cartesian_teleop`, transient-local, at start and on each change: true while the door holds the arm (`door_freeze` on, the sensor on, `/station/door/state` not `CLOSED`). `gripper_teleop` holds the jaws on it as on `/arm_teleop/halted`; the GUI logs it. Only the real arm's teleop ever says true |
 | `/arm_teleop/set_speed` | `std_msgs/String` | `slow` / `normal` / `fast` / `fastest`. The station's "Speed" row sends `/joy` buttons 15-17, and 19 for Fastest (2026-10-28), instead, as the lock row sends 0-2; this is for scripts and missions. Added 2026-10-07 |
 | `/arm_teleop/select_joint` | `std_msgs/String` | a joint name, a **request**. Existed before the station for `joint_edit_markers`; the "Pick a joint" buttons use it too. Also switches the arm into JOINT_EDIT. Unknown names are ignored with a warning. Answered on `/arm_teleop/selected_joint` |
 | `/arm_teleop/blocked` | `std_msgs/Bool` | **published by** `cartesian_teleop`, transient-local; true when the enclosure guard refuses a move — see below |
@@ -527,9 +530,24 @@ spotlight section.
 
 **The enclosure door (D-061)** is read by the flashlight's ESP32 and said by
 `flashlight_driver` on `/station/door/state`. The GUI keeps its own copy of
-the topic and words (`arm_station/door.py`) and logs each change. Nothing
-acts on it yet: the real arm's freeze (`control-panel.md` s3) is not built.
-`docs/flashlight.md` s10; held up by `test_door.py`,
+the topic and words (`arm_station/door.py`) and logs each change. Since
+2026-11-30 (D-061, amended) the real arm's `cartesian_teleop` holds the arm, and `gripper_teleop` the
+jaws, while `/station/door/state` is anything but `CLOSED`: `OPEN`,
+`UNKNOWN` (the board silent, or still starting after TURN ARM ON) and
+nothing heard yet alike (the user chose UNKNOWN to hold too, 2026-11-30).
+HOME, PARK and a SCAN under way are cancelled as it holds, and refused
+while it holds, so shutting the door never sets the arm off by itself: it
+waits to be driven. The screen arm is never held. Only the real arm's
+launch passes `door_freeze`, and `arm_stack.sh` only where
+`flashlight.toml` exists (no board, nothing could say the door is shut).
+Teleop says it on `/arm_teleop/door_frozen`, and the MISSION LOG shows THE
+ARM WAITS FOR THE DOOR, then THE ARM CAN MOVE AGAIN. **DOOR SENSOR OFF**,
+in the mission list's Options behind the PIN ("Don't stop the arm when the
+door is open"), is for a broken sensor: kept in
+`~/.config/arm_station/door_sensor` and sent latched on
+`/arm_teleop/set_door_stop`, as the contact stop's switch is.
+`docs/flashlight.md` s10; held up by `test_door.py`, `test_door_sensor.py`,
+`arm_teleop`'s `test_door_freeze.py` and `test_gripper_teleop.py`,
 `test_flashlight_driver.py` and `test_flashlight_relay.py`.
 
 ## 5. Camera contract

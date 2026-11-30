@@ -3728,7 +3728,7 @@ bothering anyone in the trailer; the speakers' current upsetting the Pi
 (a powered hub first).
 
 ### D-061 · The enclosure door's switch on the flashlight's ESP32
-*2026-11-06. Built; the door read from the real board through the installed driver, not yet seen in the GUI. Nothing acts on it yet.*
+*2026-11-06. Built; the door read from the real board through the installed driver, not yet seen in the GUI. **Amended 2026-11-30: the door holds the real arm** (below); tested on live nodes and offscreen, not yet tried on the arm.*
 
 The user's magnetic door switch, wired to D33 of the flashlight's ESP32
 (D-056, D-058) and GND, read by that board and shown in the MISSION LOG.
@@ -3749,9 +3749,31 @@ The user's magnetic door switch, wired to D33 of the flashlight's ESP32
 - **Three words, not a Bool.** `/station/door/state` is `OPEN`, `CLOSED`
   or `UNKNOWN`, latched: UNKNOWN on a lost link or 3 s without the door's
   line, so an old CLOSED never outlives the link that said it.
-- **Shown, not acted on.** THE DOOR IS OPEN (WARN) and THE DOOR IS SHUT
+- **Shown** (2026-11-06). THE DOOR IS OPEN (WARN) and THE DOOR IS SHUT
   (OK) in the MISSION LOG, once per change; UNKNOWN logs nothing, since the
   flashlight's own line says the board is not answering.
+- **And acted on since 2026-11-30** (the user: "can we make it so that
+  when the door is open the arm is frozen now?"): the real arm's `cartesian_teleop` holds the arm, and `gripper_teleop` the
+  jaws, while `/station/door/state` is anything but `CLOSED`: `OPEN`,
+  `UNKNOWN` (the board silent, or still starting after TURN ARM ON) and
+  nothing heard yet alike (the user chose UNKNOWN to hold too, 2026-11-30).
+  HOME, PARK and a SCAN under way are cancelled as it holds, and refused
+  while it holds, so shutting the door never sets the arm off by itself: it
+  waits to be driven. The screen arm is never held. Only the real arm's
+  launch passes `door_freeze`, and `arm_stack.sh` only where
+  `flashlight.toml` exists (no board, nothing could say the door is shut).
+  Teleop says it on `/arm_teleop/door_frozen`, and the MISSION LOG shows THE
+  ARM WAITS FOR THE DOOR, then THE ARM CAN MOVE AGAIN. **DOOR SENSOR OFF**,
+  in the mission list's Options behind the PIN ("Don't stop the arm when the
+  door is open"), is for a broken sensor: kept in
+  `~/.config/arm_station/door_sensor` and sent latched on
+  `/arm_teleop/set_door_stop`, as the contact stop's switch is.
+- **In teleop, not the GUI or the bridge.** Teleop is what moves the arm
+  and already holds it for STOP and a hard hit; a hold there stops every
+  input alike (`/joy`, ARM VIEW ring drags, assisted mode) and the gripper
+  through one latched topic, as halt does. Its own flag, not the halt:
+  STOP is the operator's toggle, and shutting the door should not need a
+  STOP press, nor a STOP press let the arm go with the door open.
 
 Rejected:
 
@@ -3762,10 +3784,10 @@ Rejected:
 - **Asking with STATE** instead of a new `DOOR` command: every answer
   would republish the magnet's state and the light's, once a second.
 
-**Open:** whether UNKNOWN freezes the real arm as an open door does. That
-is the safer reading, but then the flashlight's board must answer for the
-real arm to fly, and DOOR SENSOR OFF is the way round it. The freeze
-itself, DOOR SENSOR OFF and L4 wait on it.
+**Answered 2026-11-30:** UNKNOWN holds the real arm as an open door does
+(the user). So the flashlight's board must answer for the real arm to
+fly, and DOOR SENSOR OFF is the way round it. L4 on the panel is still
+not built.
 
 **What would overturn it:** unasked lines lost often enough to matter at
 a second's asking; the board's link through the Jetson dropping in use;

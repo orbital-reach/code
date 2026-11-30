@@ -2827,9 +2827,10 @@ The station features it needs (each useful on its own):
   press of START MISSION to MISSION ACCOMPLISHED or back to the list
 - [ ] The gripper's speed in mm/s, worked out from TF (display 3)
 - [ ] The output volume, through the `sound` node. Since 2026-11-11 that is the on-screen Volume slider, which Pot 1 moves (`control-panel.md` s3)
-- [ ] The door freezing the real arm, under its own name, not "enclosure";
+- [x] The door freezing the real arm, under its own name, not "enclosure";
   works even when the panel is ignored; DOOR SENSOR OFF behind the PIN for
-  a broken sensor
+  a broken sensor. Built 2026-11-30 (D-061, amended), in teleop, so the
+  panel cannot affect it; not yet tried on the arm
 - [ ] Assisted on the mode switch: the arm holds still and the log says why
 
 Boot and power:
@@ -3118,7 +3119,7 @@ The host's output muted, its copy still carried the station's music (RMS
 - [ ] The two clocks measured, and no clicks heard
 - [ ] Whether the host's volume reaches the panel's speakers. It no longer decides the panel's Pot 1, which moves the station's own Volume slider (2026-11-11)
 
-## The enclosure door · `BUILT 2026-11-06` (D-061), shown, not acted on
+## The enclosure door · `BUILT 2026-11-06` (D-061); holds the real arm since 2026-11-30, not yet tried on the arm
 
 The user's magnetic switch on the enclosure's door, on D33 of the
 flashlight's ESP32: `flashlight_driver` says `OPEN`, `CLOSED` or `UNKNOWN`
@@ -3126,6 +3127,23 @@ on `/station/door/state`, and the MISSION LOG says THE DOOR IS OPEN or THE
 DOOR IS SHUT at each change. Like the flashlight it needs `flashlight.toml`,
 and with `board = "jetson"` it reads only while the arm is on.
 `docs/flashlight.md` s10.
+
+**Since 2026-11-30 (D-061, amended)** the real arm's `cartesian_teleop` holds the arm, and `gripper_teleop` the
+jaws, while `/station/door/state` is anything but `CLOSED`: `OPEN`,
+`UNKNOWN` (the board silent, or still starting after TURN ARM ON) and
+nothing heard yet alike (the user chose UNKNOWN to hold too, 2026-11-30).
+HOME, PARK and a SCAN under way are cancelled as it holds, and refused
+while it holds, so shutting the door never sets the arm off by itself: it
+waits to be driven. The screen arm is never held. Only the real arm's
+launch passes `door_freeze`, and `arm_stack.sh` only where
+`flashlight.toml` exists (no board, nothing could say the door is shut).
+Teleop says it on `/arm_teleop/door_frozen`, and the MISSION LOG shows THE
+ARM WAITS FOR THE DOOR, then THE ARM CAN MOVE AGAIN. **DOOR SENSOR OFF**,
+in the mission list's Options behind the PIN ("Don't stop the arm when the
+door is open"), is for a broken sensor: kept in
+`~/.config/arm_station/door_sensor` and sent latched on
+`/arm_teleop/set_door_stop`, as the contact stop's switch is.
+`docs/flashlight.md` s10, "What the door does".
 
 **Evidence, on the station host 2026-11-06**, the board on the OptiPlex's
 USB (`flashlight.md` s10 has the rest):
@@ -3142,9 +3160,11 @@ python3 -m pytest -v test/   # arm_station, offscreen -> 2578 passed
 - [x] Flashed, and the door read from the real board through the repo's relay and the installed driver (2026-11-06)
 - [ ] Seen in the MISSION LOG from the icon
 - [ ] The cut wire reads OPEN (D33's wire pulled with the door shut)
-- [ ] Whether UNKNOWN freezes the real arm as an open door does (the user to say)
-- [ ] The real arm frozen while the door is open, the screen arm not (`control-panel.md` s3)
-- [ ] DOOR SENSOR OFF behind the PIN
+- [x] Whether UNKNOWN freezes the real arm as an open door does: yes (the user, 2026-11-30)
+- [x] The real arm frozen while the door is not shut, the screen arm not (`control-panel.md` s3): built 2026-11-30, tested on live nodes
+- [x] DOOR SENSOR OFF behind the PIN: built 2026-11-30, offscreen-tested
+- [ ] The real arm seen held with the door open, and going on once shut and driven
+- [ ] THE ARM WAITS FOR THE DOOR seen in the MISSION LOG from the icon
 - [ ] L4 on the panel
 
 ## Sounds on tagged objects · `BUILT 2026-11-06` (D-062), not yet heard
