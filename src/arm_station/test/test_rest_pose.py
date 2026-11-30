@@ -111,7 +111,7 @@ def test_arm_power_follows_a_set_and_ignores_every_other_answer(tmp_path):
             return Quiet()
 
     node = Node()
-    ArmPower._on_park_result(node, String(data='PATH_TOO_LOW'))
+    ArmPower._on_park_result(node, String(data='OUTSIDE_LIMITS'))
     assert node._link.park == [0.0] * 6
     ArmPower._on_park_result(node, String(data='SET'))
     assert node._link.park == [0.2] * 6

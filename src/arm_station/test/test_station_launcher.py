@@ -21,6 +21,7 @@ import os
 from pathlib import Path
 import pty
 import re
+import select
 import shutil
 import signal
 import subprocess
@@ -184,6 +185,123 @@ def test_help_works_with_nothing_sourced():
     assert 'run_station.sh' in done.stdout
 
 
+def test_the_check_says_whether_install_is_behind_src():
+    """And only says it: install_sync.py builds on a start, never on --check."""
+    done = run_bare('--check')
+    line = re.search(r'^    install         : (.+)$', done.stdout, re.M)
+    assert line, done.stdout + done.stderr
+    assert line.group(1) == 'up to date with src/' or line.group(1).startswith('build due ('), line
+
+
+# --- a start that fails keeps its window open --------------------------------
+#
+# The icon's terminal closes the moment run_station.sh exits (GNOME Terminal's
+# "When command exits: close", the default, and orbitalreach-latitude's), so a
+# start that failed took its reason with it, and the icon looked as if it did
+# nothing. hold_window() keeps the window until Enter.
+
+def on_a_terminal(argv, env, answer_after=1.0, timeout=20):
+    """Run argv on a pty, as the icon's terminal does: (exit status, output, held).
+
+    held means it printed the Enter prompt and was still waiting answer_after
+    seconds later; it is then sent Enter. `setsid --ctty` as in
+    reaps_when_its_terminal_closes below, for the same reason.
+    """
+    master, slave = pty.openpty()
+    proc = subprocess.Popen(['setsid', '--ctty', *argv], env=env,
+                            stdin=slave, stdout=slave, stderr=slave)
+    os.close(slave)
+    out, held = b'', False
+    deadline = time.monotonic() + timeout
+    try:
+        while time.monotonic() < deadline and proc.poll() is None:
+            ready, _, _ = select.select([master], [], [], 0.1)
+            if ready:
+                try:
+                    out += os.read(master, 4096)
+                except OSError:
+                    break
+            if b'Press Enter' in out and not held:
+                time.sleep(answer_after)
+                held = proc.poll() is None
+                os.write(master, b'\n')
+        proc.wait(timeout=10)
+        # What it wrote after the last read, or the not-held checks would
+        # pass on output they never saw.
+        while select.select([master], [], [], 0.2)[0]:
+            try:
+                chunk = os.read(master, 4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            out += chunk
+        return proc.returncode, out.decode(errors='replace'), held
+    finally:
+        os.close(master)
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+NO_ROS = dict(BARE_ENV, ROS_DISTRO_SETUP='/nonexistent/setup.bash')
+
+
+def test_a_failed_start_holds_its_window_until_enter():
+    rc, out, held = on_a_terminal(['bash', str(LAUNCHER)], NO_ROS)
+    assert held, out
+    assert rc == 1
+    assert '/nonexistent/setup.bash not found' in out
+    assert 'The station did not start (exit 1)' in out
+
+
+def test_without_a_terminal_a_failed_start_is_not_held():
+    """Tests and scripts have no terminal: they must never wait on Enter."""
+    done = subprocess.run(['bash', str(LAUNCHER)], env=NO_ROS, stdin=subprocess.DEVNULL,
+                          capture_output=True, text=True, timeout=20)
+    assert done.returncode == 1
+    assert 'Press Enter' not in done.stderr
+
+
+def test_the_check_is_never_held():
+    rc, out, held = on_a_terminal(['bash', str(LAUNCHER), '--check'], NO_ROS)
+    assert rc == 1
+    assert not held and 'Press Enter' not in out, out
+
+
+def cleanup_on_a_terminal(tmp_path, body):
+    """run_station.sh's cleanup() with nothing to reap, then body, on a pty."""
+    text = LAUNCHER.read_text(encoding='utf-8')
+    parts = [re.search(rf'^{name}\(\) \{{$.*?^\}}$', text, re.M | re.S).group(0)
+             for name in ('hold_window', 'cleanup')]
+    (tmp_path / 'kill_sim.sh').write_text('#!/bin/sh\n')
+    (tmp_path / 'kill_sim.sh').chmod(0o755)
+    script = tmp_path / 'session.sh'
+    script.write_text('\n'.join([
+        'set -eu', f'SCRIPT_DIR="{tmp_path}"', 'CHECK_ONLY=0',
+        'stop_stack() { :; }', 'stop_relay() { :; }', *parts,
+        re.search(r'^trap cleanup .*$', text, re.M).group(0), body, '']))
+    return on_a_terminal(['bash', str(script)], BARE_ENV)
+
+
+def test_a_station_that_crashes_as_it_opens_holds_its_window(tmp_path):
+    rc, out, held = cleanup_on_a_terminal(tmp_path, 'STATION_STARTED=$SECONDS\nexit 1')
+    assert held and rc == 1, out
+
+
+def test_a_long_session_that_ends_badly_closes_as_before(tmp_path):
+    """Only a start is held: after a minute, a non-zero end closes the window."""
+    rc, out, held = cleanup_on_a_terminal(tmp_path, 'STATION_STARTED=$((SECONDS - 120))\nexit 1')
+    assert rc == 1
+    assert not held and 'Press Enter' not in out, out
+
+
+def test_a_clean_close_is_never_held(tmp_path):
+    rc, out, held = cleanup_on_a_terminal(tmp_path, 'STATION_STARTED=$SECONDS\nexit 0')
+    assert rc == 0
+    assert not held and 'Press Enter' not in out, out
+
+
 # --- the ROS graph the icon joins ------------------------------------------
 #
 # The domain id lived only in ~/.bashrc, which the icon never reads, so the
@@ -236,6 +354,60 @@ def test_no_domain_is_a_warning_not_a_failure(tmp_path):
     assert done.returncode == 0, done.stderr
     assert 'no ROS_DOMAIN_ID' in done.stderr
     assert '(missing)' in done.stdout
+
+
+# --- the kernel's room for the camera Pi's pictures ------------------------
+#
+# docs/camera-pipeline.md s9, 2026-11-30: the kernel's default 4 MB for
+# putting IP fragments back together filled, and the corner cameras reached
+# the station at under 1 fps. --check says what the machine has.
+# ARM_IPFRAG_FILE stands in for /proc/sys/net/ipv4/ipfrag_high_thresh, so
+# both answers are tried on any machine.
+
+IPFRAG_LINE = re.compile(r'^\s*ip fragments\s*: (.*)$', re.M)
+
+
+def check_with_ipfrag(tmp_path, value):
+    """--check, reading `value` as the kernel's ipfrag_high_thresh."""
+    proc_file = tmp_path / 'ipfrag_high_thresh'
+    proc_file.write_text(f'{value}\n', encoding='utf-8')
+    return check_with(bare_env_with_home(tmp_path, ARM_IPFRAG_FILE=str(proc_file)))
+
+
+def test_the_check_reads_the_kernels_own_fragment_setting():
+    """With no stand-in, the value printed is the one /proc holds."""
+    real = Path('/proc/sys/net/ipv4/ipfrag_high_thresh').read_text().strip()
+    done = run_bare('--check')
+    line = IPFRAG_LINE.search(done.stdout)
+    assert line, done.stdout
+    assert line.group(1).startswith(f'ipfrag_high_thresh {real}'), (real, line.group(1))
+
+
+def test_room_enough_for_the_camera_fragments_is_reported_plainly(tmp_path):
+    done = check_with_ipfrag(tmp_path, 33554432)
+    assert done.returncode == 0, done.stderr
+    line = IPFRAG_LINE.search(done.stdout)
+    assert line, done.stdout
+    assert line.group(1) == 'ipfrag_high_thresh 33554432', line.group(1)
+
+
+def test_the_kernels_default_is_called_too_small_and_still_starts(tmp_path):
+    """4194304, the kernel's default, is what filled on 2026-11-30."""
+    done = check_with_ipfrag(tmp_path, 4194304)
+    assert done.returncode == 0, done.stderr
+    line = IPFRAG_LINE.search(done.stdout)
+    assert line, done.stdout
+    assert line.group(1).startswith('ipfrag_high_thresh 4194304, UNDER the 33554432'), line.group(1)
+    assert 'camera-pipeline.md s9' in line.group(1), line.group(1)
+
+
+def test_an_unreadable_fragment_setting_is_not_a_failure(tmp_path):
+    env = bare_env_with_home(tmp_path, ARM_IPFRAG_FILE=str(tmp_path / 'absent'))
+    done = check_with(env)
+    assert done.returncode == 0, done.stderr
+    line = IPFRAG_LINE.search(done.stdout)
+    assert line, done.stdout
+    assert line.group(1).startswith('unknown'), line.group(1)
 
 
 def test_sourcing_it_is_silent_and_exports(tmp_path):
@@ -457,15 +629,17 @@ def reaps_when_its_terminal_closes(launcher_text, workdir, gap=0.05):
     """
     cleanup = re.search(r'^cleanup\(\) \{$.*?^\}$', launcher_text, re.M | re.S)
     trap = re.search(r'^trap cleanup .*$', launcher_text, re.M)
-    assert cleanup and trap, 'run_station.sh has lost its cleanup() or its trap'
+    hold = re.search(r'^hold_window\(\) \{$.*?^\}$', launcher_text, re.M | re.S)
+    assert cleanup and trap and hold, (
+        'run_station.sh has lost its cleanup(), its trap or hold_window()')
 
     reaper = workdir / 'kill_sim.sh'
     reaper.write_text(SLOW_REAPER)
     reaper.chmod(0o755)
     session = workdir / 'session.sh'
     session.write_text('\n'.join([
-        '#!/usr/bin/env bash', 'set -eu', f'SCRIPT_DIR="{workdir}"',
-        cleanup.group(0), trap.group(0), GUI_STAND_IN, '']))
+        '#!/usr/bin/env bash', 'set -eu', f'SCRIPT_DIR="{workdir}"', 'CHECK_ONLY=0',
+        hold.group(0), cleanup.group(0), trap.group(0), GUI_STAND_IN, '']))
     session.chmod(0o755)
 
     # `setsid --ctty` makes the pty the new session's controlling terminal, as

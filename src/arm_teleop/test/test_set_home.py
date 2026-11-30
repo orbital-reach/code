@@ -3,9 +3,11 @@ SET HOME (D-044): /arm_teleop/set_home makes where the arm is now HOME's pose.
 
 For what is fitted, checked, saved in park_store beside the rest poses and in
 force at once, as SET REST POSE is (test_set_park.py). The checks: the joint
-limits; every link inside the walls, since HOME is guarded and could never
-reach a home outside them; and PARK's line from the new home into the rest
-pose in force, which runs without the guard, as SET REST POSE checks it.
+limits, and every link inside the walls, since HOME is guarded and could never
+reach a home outside them. Until 2026-11-30 also PARK's straight line from
+the new home into the rest pose, which runs without the guard; PARK plans its
+way down instead now when that line would dip, so a home anywhere inside the
+walls is set, and PARK from it still never goes lower than the rest pose.
 
 Run against the real arm's HOME and park poses from arm_hardware's config in
 the source tree, as test_park.py is.
@@ -13,12 +15,14 @@ the source tree, as test_park.py is.
 import pathlib
 
 from ament_index_python.packages import get_package_share_directory
+from arm_teleop import cartesian_teleop
 from arm_teleop.cartesian_teleop import (
-    BUTTON_GO_HOME, BUTTON_PARK, GOAL_REACHED, HOME_MOVING, HOME_NO_POSITION,
-    HOME_NO_STORE, HOME_NOT_SAVED, HOME_OUTSIDE_LIMITS, HOME_OUTSIDE_WALLS,
-    HOME_PATH_TOO_LOW, HOME_RESULTS, HOME_SET, load_park_pose, MODE_HOME,
-    MODE_PARK, PARK_LINE_TOLERANCE, PARK_PATH_TOO_LOW, save_park_pose,
+    BODY_TOLERANCE, BUTTON_GO_HOME, BUTTON_PARK, GOAL_REACHED, HOME_MOVING,
+    HOME_NO_POSITION, HOME_NO_STORE, HOME_NOT_SAVED, HOME_OUTSIDE_LIMITS,
+    HOME_OUTSIDE_WALLS, HOME_RESULTS, HOME_SET, load_park_pose, MODE_HOME,
+    MODE_PARK, PARK_LINE_TOLERANCE, PARK_SET, save_park_pose,
 )
+import numpy as np
 import pytest
 import rclpy
 from std_msgs.msg import Empty
@@ -32,6 +36,7 @@ import yaml
 HERE = [HOME[0] + 0.3] + HOME[1:]
 # Found by search 2026-10-20: within the limits and inside the walls, but
 # PARK's straight line from it into the bare rest pose dips 26 mm too low.
+# Refused as a home until 2026-11-30; PARK plans its way down from it now.
 TOO_LOW = [1.482, -2.184, 0.949, 1.135, -0.791, 0.094]
 
 
@@ -148,16 +153,148 @@ def test_from_rest_home_reaches_the_new_home(arm, urdf, bounds, store):
         node.destroy_node()
 
 
-def test_set_rest_pose_then_checks_from_the_new_home(ros, urdf, bounds, store):
-    """The shipped rest pose passes from HOME, and not from TOO_LOW."""
+def test_set_rest_pose_no_longer_checks_the_line_from_the_new_home(
+        ros, urdf, bounds, store):
+    """
+    The shipped rest pose's line dips from TOO_LOW, and it is set all the same.
+
+    Until 2026-11-30 the two SETs checked each other's line (D-044), and this
+    was PATH_TOO_LOW.
+    """
     node = make(urdf, bounds, store, home_positions=HOME)
     try:
         live = Arm(node)
         live.feedback(TOO_LOW)
         assert node._set_home_here() == HOME_SET
         live.feedback(PARK)
-        assert node._set_park_here() == PARK_PATH_TOO_LOW
+        assert node._park_line_breach(PARK, TOO_LOW) > 0.02
         assert node._park_line_breach(PARK, HOME) <= PARK_LINE_TOLERANCE
+        assert node._set_park_here() == PARK_SET
+    finally:
+        node.destroy_node()
+
+
+# --- PARK and HOME from a home the straight line dips from (2026-11-30) ------
+
+def lowest_allowed(node, rest):
+    """How far out PARK's planned way may take the arm: no further than at rest."""
+    return node._body_violation(rest)[0] + BODY_TOLERANCE
+
+
+def set_too_low_from_start(arm):
+    arm.feedback(START)
+    arm.feedback(TOO_LOW)
+    assert arm.node._set_home_here() == HOME_SET
+
+
+def test_a_home_the_straight_line_dips_from_is_set(arm, store):
+    assert arm.node._body_violation(TOO_LOW)[0] == 0.0
+    assert arm.node._park_line_breach(PARK, TOO_LOW) > 0.02
+    arm.feedback(TOO_LOW)
+    assert arm.node._set_home_here() == HOME_SET
+    assert load_park_pose(store, 'home_positions') == pytest.approx(TOO_LOW)
+
+
+def test_park_from_it_plans_over_and_ends_exactly_at_rest(arm):
+    set_too_low_from_start(arm)
+    arm.press(BUTTON_PARK)
+    run_while(arm, MODE_PARK)
+    assert arm.sent[-1] == pytest.approx(PARK, abs=1e-9)
+    home = [i for i, q in enumerate(arm.sent)
+            if max(abs(a - b) for a, b in zip(q, TOO_LOW)) <= GOAL_REACHED]
+    assert home, 'PARK never reached the new home first'
+    down = arm.sent[home[0]:]
+    # Not the straight line: some command lies well off it.
+    a, b = np.array(TOO_LOW), np.array(PARK)
+    span = b - a
+    off = max(float(np.linalg.norm(np.array(q) - (a + np.clip(
+        np.dot(np.array(q) - a, span) / np.dot(span, span), 0, 1) * span)))
+        for q in down)
+    assert off > 0.1, off
+    # And never further out than the rest pose itself, at any command.
+    limit = lowest_allowed(arm.node, PARK)
+    worst = max(arm.node._body_violation(q)[0] for q in down)
+    assert worst <= limit, (worst, limit)
+
+
+def test_the_way_down_from_it_holds_to_slow(arm):
+    set_too_low_from_start(arm)
+    arm.node._set_speed('fast')
+    arm.press(BUTTON_PARK)
+    run_while(arm, MODE_PARK)
+    slow = [s * cartesian_teleop.SPEED_SHARES[cartesian_teleop.SPEED_SLOW]
+            for s in arm.node.full_step]
+    home = next(i for i, q in enumerate(arm.sent)
+                if max(abs(x - y) for x, y in zip(q, TOO_LOW)) <= GOAL_REACHED)
+    down = arm.sent[home:]
+    for p, q in zip(down, down[1:]):
+        for i, (x, y) in enumerate(zip(p, q)):
+            assert abs(y - x) <= slow[i] * (1 + 1e-9), f'joint {i} too fast'
+
+
+def test_the_home_with_a_clean_line_still_comes_straight_down(arm):
+    """The line from HERE is clean: PARK takes it, as ever, and plans nothing."""
+    set_here_from_start(arm)
+    arm.press(BUTTON_PARK)
+    for _ in range(TICKS):
+        arm.run(1)
+        if arm.node.park_descending:
+            break
+    assert arm.node.park_path == [PARK]
+    assert arm.node.park_valid is None
+    run_while(arm, MODE_PARK)
+    assert arm.sent[-1] == pytest.approx(PARK, abs=1e-9)
+
+
+def recording_plan_home(monkeypatch):
+    """Record the park_q each HOME or PARK plan is given."""
+    given = []
+    real = cartesian_teleop.home_route.plan_home
+
+    def plan_home(*args, park_q=None):
+        given.append(park_q)
+        return real(*args, park_q=park_q)
+
+    monkeypatch.setattr(cartesian_teleop.home_route, 'plan_home', plan_home)
+    return given
+
+
+def test_from_rest_home_goes_up_and_over_to_a_home_the_line_dips_from(
+        ros, urdf, bounds, store, monkeypatch):
+    """TURN ARM ON's move: PARK's line is not the way out when PARK did not come down it."""
+    arm = Arm(make(urdf, bounds, store, home_positions=HOME, park_positions=PARK))
+    try:
+        arm.feedback(TOO_LOW)
+        assert arm.node._set_home_here() == HOME_SET
+    finally:
+        arm.node.destroy_node()
+    given = recording_plan_home(monkeypatch)
+    node = make(urdf, bounds, store, home_positions=HOME, park_positions=PARK)
+    try:
+        woken = Arm(node)
+        woken.feedback(PARK)
+        woken.press(BUTTON_GO_HOME)
+        run_while(woken, MODE_HOME)
+        assert given == [None]
+        assert woken.sent[-1] == pytest.approx(TOO_LOW, abs=1e-9)
+        limit = lowest_allowed(node, PARK)
+        assert max(node._body_violation(q)[0] for q in woken.sent) <= limit
+    finally:
+        node.destroy_node()
+
+
+def test_from_rest_home_still_goes_back_up_a_clean_line(ros, urdf, bounds, store,
+                                                        monkeypatch):
+    """The negative of the test above: HERE's line is clean, and HOME is given it."""
+    given = recording_plan_home(monkeypatch)
+    node = make(urdf, bounds, store, home_positions=HERE, park_positions=PARK)
+    try:
+        woken = Arm(node)
+        woken.feedback(PARK)
+        woken.press(BUTTON_GO_HOME)
+        run_while(woken, MODE_HOME)
+        assert given == [PARK]
+        assert woken.sent[-1] == pytest.approx(HERE, abs=1e-9)
     finally:
         node.destroy_node()
 
@@ -250,12 +387,6 @@ def test_a_home_outside_the_walls_is_refused(arm, store):
     refused(arm, store, HOME_OUTSIDE_WALLS)
 
 
-def test_a_home_whose_way_down_to_rest_dips_too_low_is_refused(arm, store):
-    assert arm.node._body_violation(TOO_LOW)[0] == 0.0
-    arm.feedback(TOO_LOW)
-    refused(arm, store, HOME_PATH_TOO_LOW)
-
-
 def test_with_no_rest_pose_only_the_walls_and_limits_count(ros, urdf, bounds, store):
     node = make(urdf, bounds, store, home_positions=HOME)
     try:
@@ -333,12 +464,28 @@ def test_another_tools_saved_home_is_not_used(ros, urdf, bounds, store):
 
 
 @pytest.mark.parametrize('saved', [[0.1] * 5, [0.0, 99.0, 0.0, 0.0, 0.0, 0.0],
-                                   PARK, TOO_LOW])
+                                   PARK])
 def test_a_saved_home_it_cannot_use_is_ignored_not_fatal(ros, urdf, bounds, store, saved):
     save_park_pose(store, 'home_positions', saved)
     node = make(urdf, bounds, store, home_positions=HOME, park_positions=PARK)
     try:
         assert node.home_q == pytest.approx(HOME)
+    finally:
+        node.destroy_node()
+
+
+def test_a_saved_home_the_straight_line_dips_from_is_used_at_start(ros, urdf, bounds,
+                                                                   store):
+    """
+    Ignored with a warning until 2026-11-30, like the ones above.
+
+    So a home saved before the real floor went up, whose line had room under
+    the old floor, was dropped at the next start once it went up.
+    """
+    save_park_pose(store, 'home_positions', TOO_LOW)
+    node = make(urdf, bounds, store, home_positions=HOME, park_positions=PARK)
+    try:
+        assert node.home_q == pytest.approx(TOO_LOW)
     finally:
         node.destroy_node()
 

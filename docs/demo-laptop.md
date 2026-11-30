@@ -112,7 +112,12 @@ PANEL ON (with switch 5, the bottom one, on).
 
 ## 3. Setting up the laptop, once
 
-1. **Build** the station package, in the mode it was built in before:
+1. **Build** the station package, in the mode it was built in before.
+   *Since D-081 (2026-11-30) the icon does this at its first start, and
+   after every `git pull` that changes `src/`: the whole workspace, always
+   with `--symlink-install`, so a laptop whose `arm_station` was a copy
+   becomes symlinked then. The step below still works, and is the way to
+   see a build's errors before the demo rather than at it.*
    ```bash
    cd ~/arm_ws && source /opt/ros/jazzy/setup.bash && colcon build --packages-select arm_station
    ```

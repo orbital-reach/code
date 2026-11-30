@@ -7,6 +7,11 @@ one place the guard is off, and these tests pin down how narrow that place is:
 only after a completed HOME leg, only along the straight line from HOME, only
 at SLOW's step, and gone the moment PARK is cancelled.
 
+That is for a line that goes no lower than the rest pose, as the shipped
+poses' do. From a HOME whose line would dip lower, PARK plans its way down
+instead (2026-11-30), held no further out than the rest pose itself:
+test_set_home.py and test_floor_height.py.
+
 Run against the shipped enclosure and the real arm's own HOME and park poses,
 read from arm_hardware's config in the source tree, so a change to either pose
 is tested here before it is ever driven.

@@ -20,13 +20,15 @@ import pathlib
 
 from ament_index_python.packages import get_package_share_directory
 from arm_teleop.cartesian_teleop import (
-    build_chain, CartesianTeleop, LinkHull, PARK_BELOW_FLOOR,
+    build_chain, BUTTON_PARK, CartesianTeleop, HOME_SET, LinkHull, MODE_PARK,
+    PARK_BELOW_FLOOR,
 )
 import numpy as np
 import PyKDL as kdl
 import pytest
 import rclpy
 from rclpy.parameter import Parameter
+from test_park import Arm, TICKS
 from urdf_parser_py.urdf import URDF
 import xacro
 import yaml
@@ -42,6 +44,10 @@ REAL_ARM = yaml.safe_load(
 # ceiling, with ee_mount 6.6 mm under body_bounds_min z - less than link1's
 # 10.4, so a guard counting link1 would name link1, not this.
 DIPS = [0.534, -0.88, -0.712, -0.981, -0.676, -0.485]
+# The operator's magnet rest pose of 2026-11-20, set on the real arm.
+MAGNET_REST = [0.6656685767106373, -1.2438961578963585, -1.0445795573186063,
+               0.8681267699419796, 1.6074482410867774, -0.7239625737272478]
+HOME = [float(v) for v in REAL_ARM['home_positions']]
 # The tools as robot.launch.xml names their rest poses' keys.
 TOOLS = {'none': {}, 'flexible_gripper': {}, 'adaptive_gripper': {},
          'lidar': {'lidar_mount': 'rplidar_c1'},
@@ -150,15 +156,15 @@ def ros():
     rclpy.shutdown()
 
 
-def teleop(tool, floor_z):
+def teleop(tool, floor_z, park=None, store='none'):
     key = 'park_positions' if tool == 'none' else f'park_positions_{tool}'
+    park = REAL_ARM[key] if park is None else park
     params = [Parameter('robot_description', Parameter.Type.STRING, description(tool)),
               Parameter('tip_link', Parameter.Type.STRING, 'tcp'),
               Parameter('end_effector', Parameter.Type.STRING, tool),
-              Parameter('home_positions', Parameter.Type.DOUBLE_ARRAY,
-                        [float(v) for v in REAL_ARM['home_positions']]),
-              Parameter('park_store', Parameter.Type.STRING, 'none'),
-              Parameter(key, Parameter.Type.DOUBLE_ARRAY, [float(v) for v in REAL_ARM[key]]),
+              Parameter('home_positions', Parameter.Type.DOUBLE_ARRAY, HOME),
+              Parameter('park_store', Parameter.Type.STRING, str(store)),
+              Parameter(key, Parameter.Type.DOUBLE_ARRAY, [float(v) for v in park]),
               Parameter('floor_z', Parameter.Type.DOUBLE, floor_z)]
     params += [Parameter(name, Parameter.Type.DOUBLE_ARRAY, [float(v) for v in value])
                for name, value in BOUNDS.items() if name != 'floor_z']
@@ -190,10 +196,65 @@ def test_a_rest_pose_just_over_the_floor_is_kept(ros):
     """The operator's magnet rest pose of 2026-11-20, set on the real arm."""
     node = teleop('magnet', BOUNDS['floor_z'])
     try:
-        mine = [0.6656685767106373, -1.2438961578963585, -1.0445795573186063,
-                0.8681267699419796, 1.6074482410867774, -0.7239625737272478]
-        assert node._park_under_floor(mine) is None
-        z, link = node.hull.lowest(node.fk_solver, node._to_jnt(mine))
+        assert node._park_under_floor(MAGNET_REST) is None
+        z, link = node.hull.lowest(node.fk_solver, node._to_jnt(MAGNET_REST))
         assert BOUNDS['floor_z'] < z < BOUNDS['floor_z'] + 0.02, (z, link)
+    finally:
+        node.destroy_node()
+
+
+# --- SET HOME with the magnet, over the raised floor (2026-11-30) -----------
+
+def test_the_straight_line_from_any_turn_of_home_dips_under_the_magnets_rest(ros):
+    """
+    Why SET HOME refused everywhere once the floor went up (the operator, 2026-11-30).
+
+    PARK's straight line from the shipped HOME into the magnet's rest pose
+    takes the magnet's box 3.0 mm lower than the rest pose's lowest corner,
+    mid-way, and turning joint 1 moves nothing up or down, so every home
+    turned from it dips the same. With the floor at z 0, the line was held
+    to 10 mm over it, and its lowest corner (0.076 m) cleared that by 66 mm;
+    over the real floor it is held to the rest pose's own 0.079 m. Until
+    that date SET HOME refused each of them (PATH_TOO_LOW).
+    """
+    node = teleop('magnet', BOUNDS['floor_z'], park=MAGNET_REST)
+    try:
+        for turn in (-1.5, 0.0, 1.5):
+            home = [HOME[0] + turn] + HOME[1:]
+            breach = node._park_line_breach(MAGNET_REST, home)
+            assert 0.002 < breach < 0.004, (turn, breach)
+            assert node._home_unusable(home) is None
+    finally:
+        node.destroy_node()
+
+
+def test_set_home_takes_the_shipped_home_with_the_magnets_rest_pose(ros, tmp_path):
+    node = teleop('magnet', BOUNDS['floor_z'], park=MAGNET_REST,
+                  store=tmp_path / 'rest_poses.yaml')
+    try:
+        Arm(node).feedback(HOME)
+        assert node._set_home_here() == HOME_SET
+    finally:
+        node.destroy_node()
+
+
+def test_park_from_it_comes_down_no_lower_than_the_rest_pose(ros):
+    """The magnet's box never lower than at rest: 0.079 m, 9 mm over the floor."""
+    node = teleop('magnet', BOUNDS['floor_z'], park=MAGNET_REST)
+    try:
+        live = Arm(node)
+        live.feedback(HOME)
+        live.press(BUTTON_PARK)
+        for _ in range(TICKS):
+            if node.mode != MODE_PARK:
+                break
+            live.run(1)
+        assert node.mode != MODE_PARK, f'still parking after {TICKS} ticks'
+        assert live.sent[-1] == pytest.approx(MAGNET_REST, abs=1e-9)
+        z_rest, _ = node.hull.lowest(node.fk_solver, node._to_jnt(MAGNET_REST))
+        assert BOUNDS['floor_z'] < z_rest
+        lowest = min(node.hull.lowest(node.fk_solver, node._to_jnt(q))[0]
+                     for q in live.sent)
+        assert lowest >= z_rest - 1e-6, (lowest, z_rest)
     finally:
         node.destroy_node()

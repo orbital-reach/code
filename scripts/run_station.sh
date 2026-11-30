@@ -21,8 +21,8 @@
 # testable at all. test_station_launcher.py runs exactly that command.
 #
 # Usage:
-#   scripts/run_station.sh                    # the whole exhibit
-#   scripts/run_station.sh --check            # verify the environment, start nothing
+#   scripts/run_station.sh                    # the whole exhibit, built first if src/ changed (D-081)
+#   scripts/run_station.sh --check            # verify the environment, start nothing, build nothing
 #   scripts/run_station.sh --no-stack         # GUI only, against a stack already up
 #   scripts/run_station.sh --install-launcher # icon on the desktop AND in the menu
 #
@@ -63,7 +63,24 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-die() { echo "error: $*" >&2; exit 1; }
+# GNOME Terminal closes an icon's window the moment this script exits (the
+# profile's "When command exits", `close` by default, and so on
+# orbitalreach-latitude, read 2026-11-30), so a station that failed to
+# start took its reason with it, and the icon looked as if it did nothing.
+# hold_window keeps the window open until Enter, which is what
+# Terminal=true in the .desktop file is there for. Never under --check, and never without a terminal, so tests
+# and scripts are not held. 129, 130 and 143 are the window being closed,
+# Ctrl-C and kill_sim.sh: someone meant those.
+hold_window() {
+  case "$1" in 0|129|130|143) return 0 ;; esac
+  { [ "$CHECK_ONLY" -eq 0 ] && [ -t 0 ] && [ -t 2 ]; } || return 0
+  echo >&2
+  echo "The station did not start (exit $1). The lines above say why." >&2
+  echo "Press Enter to close this window." >&2
+  read -r _ || true
+}
+
+die() { echo "error: $*" >&2; hold_window 1; exit 1; }
 
 # ---- install the desktop entry, then stop ----------------------------------
 # Done before the ROS checks on purpose: putting the icon in the menu is
@@ -113,12 +130,27 @@ fi
 # ---- the environment a desktop icon does not give us -----------------------
 [ -f "$ROS_DISTRO_SETUP" ] || die "$ROS_DISTRO_SETUP not found. Is ROS 2 installed?
        Run $SCRIPT_DIR/bootstrap.sh first."
-[ -f "$WS_ROOT/install/setup.bash" ] || die "$WS_ROOT/install is missing - run 'colcon build' first."
 
 # ROS's generated setup scripts read unset variables, so -u must be off.
 set +u
 # shellcheck disable=SC1090
 source "$ROS_DISTRO_SETUP"
+set -u
+
+# install/ catches up with src/ BEFORE it is sourced. Every Python package
+# here is an egg-link and every launch, config and URDF file a symlink, so an
+# edit is live at once, but a new file, node or package is not until its
+# package is built - and a feature that edits a live file to name a new one
+# stopped the icon that way, over and over (install_sync.py lists the times).
+# It builds the whole workspace, in the mode it is in, only when src/ has
+# changed since its last build, and a failed build is said and then started
+# past: what was built before is what ran before.
+if [ "$CHECK_ONLY" -eq 0 ]; then
+  python3 "$SCRIPT_DIR/install_sync.py" "$WS_ROOT" || true
+fi
+[ -f "$WS_ROOT/install/setup.bash" ] || die "$WS_ROOT/install is missing - run 'colcon build' first."
+
+set +u
 # shellcheck disable=SC1091
 source "$WS_ROOT/install/setup.bash"
 set -u
@@ -164,15 +196,35 @@ PANEL_TOML="${XDG_CONFIG_HOME:-$HOME/.config}/arm_station/panel.toml"
 PANEL_SPEAKER_TABLE='^[[:space:]]*\[[[:space:]]*speaker[[:space:]]*\]'
 # And the flashlight (D-056): flashlight.toml says where its ESP32 is plugged in.
 FLASHLIGHT_TOML="${XDG_CONFIG_HOME:-$HOME/.config}/arm_station/flashlight.toml"
+# The kernel's room for putting the camera Pi's pictures back together. Each
+# corner frame crosses the cable as ~50 IP fragments, and on 2026-11-30 the
+# kernel's default 4 MB for them filled: the four corners reached the station
+# at 0.7-0.9 fps while the Pi sent 18, and 16.7-18.0 with 32 MB
+# (docs/camera-pipeline.md s9). bootstrap.sh keeps it in /etc/sysctl.d;
+# --check says what this machine has. ARM_IPFRAG_FILE is for its test.
+CAMERA_IPFRAG_MIN=33554432
+IPFRAG_FILE="${ARM_IPFRAG_FILE:-/proc/sys/net/ipv4/ipfrag_high_thresh}"
 
 if [ "$CHECK_ONLY" -eq 1 ]; then
   echo "ok: ROS $(printf '%s' "${ROS_DISTRO:-unknown}") and the workspace both sourced"
   echo "    ros2            : $(command -v ros2)"
   echo "    arm_station     : $(ros2 pkg prefix arm_station 2>/dev/null || echo MISSING)"
+  echo "    install         : $(python3 "$SCRIPT_DIR/install_sync.py" --check "$WS_ROOT" 2>&1)"
   echo "    display         : ${WAYLAND_DISPLAY:-${DISPLAY:-none}}"
   echo "    ros domain      : ${ROS_DOMAIN_ID:-unset, so 0}"
   echo "    ros.env         : $ARM_STATION_ROS_ENV$([ -f "$ARM_STATION_ROS_ENV" ] || echo ' (missing)')"
   echo "    dds profile     : ${FASTRTPS_DEFAULT_PROFILES_FILE:-none$([ -n "${ARM_DDS_PROFILE:-}" ] && echo ' (ARM_DDS_PROFILE set, but its address is not up)')}"
+  ipfrag_high="$(cat "$IPFRAG_FILE" 2>/dev/null || true)"
+  case "$ipfrag_high" in
+    ''|*[!0-9]*)
+      echo "    ip fragments    : unknown ($IPFRAG_FILE could not be read)" ;;
+    *)
+      if [ "$ipfrag_high" -ge "$CAMERA_IPFRAG_MIN" ]; then
+        echo "    ip fragments    : ipfrag_high_thresh $ipfrag_high"
+      else
+        echo "    ip fragments    : ipfrag_high_thresh $ipfrag_high, UNDER the $CAMERA_IPFRAG_MIN the camera Pi's corners came back at (docs/camera-pipeline.md s9; bootstrap.sh sets it)"
+      fi ;;
+  esac
   # Reported, never contacted: --check starts nothing and reaches nothing.
   if [ "$ARM_HARDWARE" = mycobot ] && [ -n "${ARM_PLUG_NODE:-}" ]; then
     echo "    arm             : mycobot at $MYCOBOT_HOST:${MYCOBOT_PORT:-9000} (opens on the arm on the screen; SWITCH TO REAL ARM connects it)"
@@ -250,6 +302,11 @@ cleanup() {
   # die_with_session). From its PID file, not this shell's RELAY_PID:
   # arm_power may have restarted the relay since launch.
   stop_relay
+  # A start that failed: before the GUI ran, or a GUI that closed with an
+  # error inside its first minute. A long session's end closes as always.
+  if [ -z "${STATION_STARTED:-}" ] || [ $((SECONDS - STATION_STARTED)) -lt 60 ]; then
+    hold_window "$rc"
+  fi
   exit "$rc"
 }
 trap cleanup EXIT INT TERM HUP
@@ -472,4 +529,5 @@ ros2 run arm_station station_supervisor "${SUPERVISOR_ARGS[@]}" \
 echo "starting the station..."
 # Foreground: when the operator closes the window, the trap above tears the
 # rest down. That is the whole point of running it last.
+STATION_STARTED=$SECONDS
 ros2 run arm_station station

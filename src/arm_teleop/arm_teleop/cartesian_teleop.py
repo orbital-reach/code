@@ -331,10 +331,12 @@ PARK_MOVING = 'MOVING'                 # HOME or PARK is under way
 PARK_NO_POSITION = 'NO_POSITION'       # no fresh /joint_states to take
 PARK_NO_HOME = 'NO_HOME'               # PARK descends from HOME; there is none
 PARK_OUTSIDE_LIMITS = 'OUTSIDE_LIMITS'  # a joint is past its limit margin
-PARK_PATH_TOO_LOW = 'PATH_TOO_LOW'     # PARK's line would go lower; see below
 PARK_NOT_SAVED = 'NOT_SAVED'           # park_store could not be written
+# Until 2026-11-30 also PATH_TOO_LOW, for a rest pose PARK's straight line
+# from HOME dipped too low into. PARK plans its way down instead now
+# (_tick_park), so neither SET refuses on its line.
 PARK_RESULTS = (PARK_SET, PARK_NO_STORE, PARK_MOVING, PARK_NO_POSITION,
-                PARK_NO_HOME, PARK_OUTSIDE_LIMITS, PARK_PATH_TOO_LOW, PARK_NOT_SAVED)
+                PARK_NO_HOME, PARK_OUTSIDE_LIMITS, PARK_NOT_SAVED)
 
 # SET HOME (D-044, /arm_teleop/set_home): what it answers on
 # /arm_teleop/home_result, in SET REST POSE's words where they mean the same.
@@ -344,20 +346,20 @@ HOME_MOVING = 'MOVING'                 # HOME or PARK is under way
 HOME_NO_POSITION = 'NO_POSITION'       # no fresh /joint_states to take
 HOME_OUTSIDE_LIMITS = 'OUTSIDE_LIMITS'  # a joint is past its limit margin
 HOME_OUTSIDE_WALLS = 'OUTSIDE_WALLS'   # a link is outside body_bounds
-HOME_PATH_TOO_LOW = 'PATH_TOO_LOW'     # PARK's line from here would go too low
 HOME_NOT_SAVED = 'NOT_SAVED'           # park_store could not be written
+# Until 2026-11-30 also PATH_TOO_LOW, as for SET REST POSE above.
 HOME_RESULTS = (HOME_SET, HOME_NO_STORE, HOME_MOVING, HOME_NO_POSITION,
-                HOME_OUTSIDE_LIMITS, HOME_OUTSIDE_WALLS, HOME_PATH_TOO_LOW,
-                HOME_NOT_SAVED)
+                HOME_OUTSIDE_LIMITS, HOME_OUTSIDE_WALLS, HOME_NOT_SAVED)
 
-# m - how low PARK's line from HOME may take any part of the arm or its
-# tool, above the table (z 0 in the base frame), before it must go no lower
-# than the rest pose itself goes. PARK runs that line without the body
-# guard. The operator chose the rest pose, and it is wherever the arm
-# physically was, so it is allowed; the way there is not, unless it stays
-# above this or above the rest pose. 10 mm, as test_flexible_gripper.py
-# and test_lidar_mount_urdf.py hold the shipped poses; the gripper's own
-# line dips 5 mm under its rest, and stays 12.5 mm up.
+# m - how low PARK's straight line from HOME may take any part of the arm
+# or its tool, above the floor (floor_z), before it must go no lower than
+# the rest pose itself goes. PARK runs that line without the body guard.
+# The operator chose the rest pose, and it is wherever the arm physically
+# was, so it is allowed; the way there is not, unless it stays above this
+# or above the rest pose. A line that does not is not taken: PARK plans its
+# way down instead (_tick_park). 10 mm, as test_flexible_gripper.py and
+# test_lidar_mount_urdf.py hold the shipped poses; the gripper's own line
+# dips 5 mm under its rest, and stays 12.5 mm up.
 PARK_TABLE_CLEARANCE = 0.010
 # m - how far under the floor (floor_z) a rest pose's lowest corner may be
 # before PARK refuses it as a pose the arm cannot be in. The collision boxes
@@ -1960,7 +1962,13 @@ class CartesianTeleop(Node):
             self.chain, np.array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0]), ik_eps)
         self.home_free_ik_solver = kdl.ChainIkSolverPos_LMA(
             self.chain, np.array([1.0, 1.0, 1.0, 0.0, 0.0, 0.0]), ik_eps)
-        self.park_descending = False  # PARK: HOME leg done, on the line in
+        self.park_descending = False  # PARK: HOME leg done, on the way down
+        # PARK's way down from HOME (_tick_park): the planner while it plans,
+        # the waypoints still to reach, and the walls rule they were planned
+        # with (None on the straight line, which runs unguarded).
+        self.park_planner = None
+        self.park_path = None
+        self.park_valid = None
         # PARK's first step (_rest_tool): the live ticks spent on it, whether
         # gripper_teleop has said the jaws are closed, and whether it is done.
         self.park_rest_ticks = 0
@@ -2527,6 +2535,7 @@ class CartesianTeleop(Node):
         # that this same PARK completed.
         self.home_planner = self.home_path = self.home_valid = None
         self.park_descending = False
+        self.park_planner = self.park_path = self.park_valid = None
         # And the tool's rest: every PARK asks again, from its first tick.
         self.park_rest_ticks = 0
         self.park_jaws_closed = False
@@ -3493,14 +3502,17 @@ class CartesianTeleop(Node):
 
     def _park_line_breach(self, q_park, q_home=None):
         """
-        How far PARK's line from HOME into `q_park` dips too low, in metres.
+        How far PARK's straight line from HOME into `q_park` dips too low, in metres.
 
-        0.0 when it does not. Too low is below the higher of
+        0.0 when it does not. Too low is below the LOWER of
         PARK_TABLE_CLEARANCE over floor_z and the lowest point of the arm at
-        rest: the line may come down to 10 mm off the floor freely, and lower only as
-        low as the operator's own rest pose goes. Any link or tool corner
-        counts, gripper jaws across their range, as for the body guard.
-        From `q_home` instead of HOME's pose when given, for SET HOME.
+        rest: the line may come down to 10 mm off the floor freely, and
+        lower only as low as the operator's own rest pose goes. Any link or
+        tool corner counts but link1's (FLOOR_EXEMPT), gripper jaws across
+        their range, as for the body guard. From `q_home` instead of HOME's
+        pose when given. PARK takes the line only when this is 0.0, and
+        plans its way down otherwise (_tick_park); HOME goes back up it from
+        the rest pose only then too (_advance_home_plan).
         """
         home = self.home_q if q_home is None else q_home
         z_rest, _ = self.hull.lowest(self.fk_solver, self._to_jnt(q_park))
@@ -3522,10 +3534,11 @@ class CartesianTeleop(Node):
 
         For what is fitted (park_param), saved in park_store so the next
         stack and arm_power use it too, and in force at once. Whether the
-        arm stays put there when the power is cut is the operator's call;
-        what is checked is PARK's way there, which runs without the body
-        guard: the joint limits, and _park_line_breach. Returns one of
-        PARK_RESULTS.
+        arm stays put there when the power is cut is the operator's call.
+        What is checked: the joint limits, and that it is not deeper under
+        the floor than the arm can lie (_park_unusable). Not PARK's way
+        there since 2026-11-30: PARK plans it when the straight line from
+        HOME would dip (_tick_park). Returns one of PARK_RESULTS.
         """
         log = self.get_logger()
         if not self.park_store:
@@ -3549,13 +3562,6 @@ class CartesianTeleop(Node):
         if why:
             log.warn(f'SET REST POSE: refused, {why}')
             return PARK_OUTSIDE_LIMITS
-        breach = self._park_line_breach(q)
-        if breach > PARK_LINE_TOLERANCE:
-            log.warn(
-                f"SET REST POSE: refused, PARK's line from HOME would take the "
-                f'arm {breach * 1000:.1f} mm lower than both its rest and '
-                f'{PARK_TABLE_CLEARANCE * 1000:.0f} mm off the floor')
-            return PARK_PATH_TOO_LOW
         try:
             save_park_pose(self.park_store, self.park_param, q)
         except OSError as error:
@@ -3572,10 +3578,11 @@ class CartesianTeleop(Node):
         (one of HOME_RESULTS, why) if `q` cannot be HOME's pose, or None.
 
         HOME is guarded (_advance_home_plan), so a home with any link outside
-        the walls could never be reached from inside them. And PARK's line,
-        which runs without the guard, starts at HOME: from `q` into the rest
-        pose in force it must pass _park_line_breach, as SET REST POSE's
-        line must from HOME.
+        the walls could never be reached from inside them. Anywhere inside
+        them will do: PARK's way down from it into the rest pose is planned
+        when the straight line would dip (_tick_park). Until 2026-11-30 a
+        home that line dipped from was refused (PATH_TOO_LOW), which with the
+        real floor 70 mm up refused even the shipped home with the magnet.
         """
         why = self._park_unusable(q)
         if why:
@@ -3586,13 +3593,6 @@ class CartesianTeleop(Node):
                 return HOME_OUTSIDE_WALLS, (
                     f'{link} is {over * 1000:.1f} mm through '
                     f'{surface_name(axis, side)}')
-        if self.park_q:
-            breach = self._park_line_breach(self.park_q, q)
-            if breach > PARK_LINE_TOLERANCE:
-                return HOME_PATH_TOO_LOW, (
-                    f"PARK's line from it would take the arm "
-                    f'{breach * 1000:.1f} mm lower than both its rest and '
-                    f'{PARK_TABLE_CLEARANCE * 1000:.0f} mm off the floor')
         return None
 
     def _adopt_stored_home(self):
@@ -3666,21 +3666,34 @@ class CartesianTeleop(Node):
 
     def _tick_park(self):
         """
-        PARK: the tool to rest, then HOME, then one slow straight line into park_positions.
+        PARK: the tool to rest, then HOME, then slowly down into park_positions.
 
         The tool first (_rest_tool): with jaws fitted the arm holds still
-        until they have closed. HOME is guarded as ever; the body guard is off for that line alone.
-        The park pose is a resting pose the arm survives a power cut in,
-        or the operator's own from SET REST POSE (_set_park_here). On
-        the real myCobot it lies OUTSIDE the body guard - link5 5.4 cm under
-        the floor bound, the tool 7 mm below the base plane, 2026-10-11 - so
-        a guarded move could never end there. The line only ever starts
-        from HOME, reached by this same PARK, which makes it one rehearsed
-        path rather than the guard switched off wherever the arm happens to
-        be. The joint limits still bound it: both ends were checked against
-        them at startup, and a straight joint-space line between two points
-        of a box stays in the box. At SLOW's step whatever the speed level,
-        and interruptible like HOME: p again, SPACE or TAB.
+        until they have closed. HOME is guarded as ever. The park pose is a
+        resting pose the arm survives a power cut in, or the operator's own
+        from SET REST POSE (_set_park_here). On the real myCobot it lies
+        OUTSIDE the body guard - link5 5.4 cm under the floor bound, the
+        tool 7 mm below the base plane, 2026-10-11 - so a guarded move could
+        never end there. The way down only ever starts from HOME, reached by
+        this same PARK, rather than wherever the arm happens to be.
+
+        The way down is one straight joint-space line, with the body guard
+        off, when that line goes no lower than the rest pose or
+        PARK_TABLE_CLEARANCE over the floor (_park_line_breach): the move
+        the real arm was rehearsed with (D-024). The joint limits bound it:
+        both ends were checked against them, and a straight joint-space
+        line between two points of a box stays in the box.
+
+        When the line would dip lower, the way down is planned instead
+        (_advance_park_plan, 2026-11-30): up from HOME, across high, and
+        straight down the rest pose's own column, every pose on it no
+        further outside the walls than the rest pose itself. So HOME may be
+        anywhere inside the walls. With the real floor 70 mm up
+        (enclosure.yaml), the line from the shipped HOME into the
+        operator's magnet rest pose dips 3 mm lower than that rest pose.
+
+        At SLOW's step whatever the speed level, and interruptible like
+        HOME: p again, SPACE or TAB.
         """
         if not self.park_tool_rested and not self._rest_tool():
             return
@@ -3696,15 +3709,99 @@ class CartesianTeleop(Node):
                 self._set_mode(self.base_mode)
                 return
             self.park_descending = True
-            self.get_logger().info('PARK: at home; going down to the park pose')
+            if self._park_line_breach(self.park_q) <= PARK_LINE_TOLERANCE:
+                self.park_path = [list(self.park_q)]
+                self.get_logger().info('PARK: at home; going down to the park pose')
+            else:
+                self.get_logger().info(
+                    'PARK: at home; the straight way down would dip lower '
+                    'than the rest pose, so planning a way over and down '
+                    'into it')
 
-        if max(abs(p - q) for p, q in zip(self.park_q, self.q_cmd)) \
-                <= GOAL_REACHED:
+        if self.park_path is None and not self._advance_park_plan():
+            return
+        while self.park_path and max(
+                abs(w - q) for w, q in zip(self.park_path[0], self.q_cmd)
+        ) <= GOAL_REACHED:
+            self.park_path.pop(0)
+        if not self.park_path:
             self.get_logger().info('PARK: reached the park pose')
             self._set_mode(self.base_mode)
             return
         slow = [s * SPEED_SHARES[SPEED_SLOW] for s in self.full_step]
-        self._accept(step_toward(self.q_cmd, self.park_q, slow))
+        q_new = step_toward(self.q_cmd, self.park_path[0], slow)
+        # The planned way, between the samples it was checked at, against
+        # the rule it was planned with, as HOME does (_step_home). The
+        # straight line has no rule: it runs unguarded, as ever.
+        if self.park_valid is not None and not self.park_valid(q_new):
+            over, link, axis, side = self._body_violation(q_new)
+            self.get_logger().warn(
+                f'PARK stopped: {link} would go {over * 1000:.1f} mm through '
+                f'{surface_name(axis, side)}, further than at rest. Jog '
+                'clear by hand, then press p again.')
+            self._set_blocked(True)
+            self._set_mode(self.base_mode)
+            return
+        self._accept(q_new)
+
+    def _advance_park_plan(self):
+        """
+        Plan PARK's way down from HOME for up to PLAN_BUDGET_S. True once planned.
+
+        home_route.plan_home aimed at the rest pose: the tool up from HOME,
+        across no lower than the tops of both columns, and down the rest
+        pose's column, the tool straight down into it. Every pose on the way
+        is held no further outside the walls than the further of HOME and
+        the rest pose: so never lower than the rest pose goes, a pose the
+        arm has been in. Measured 2026-11-30 on the operator's magnet rest
+        pose and the real floor, from 30 homes whose straight line dipped:
+        a way over from every one, planned in 0.0-2.7 s, and by the meshes
+        the arm never lower than at rest, 14.6 mm over the floor. On failure
+        it logs why and hands control back, the arm still at HOME.
+        """
+        if self.park_planner is None:
+            limit = max(self._body_violation(self.q_cmd)[0],
+                        self._body_violation(self.park_q)[0]) + BODY_TOLERANCE
+
+            def valid(q):
+                return self._body_violation(q)[0] <= limit
+
+            self.park_valid = valid
+            # No park_q: plan_home would take the arm along PARK's straight
+            # line, the one this way down is instead of.
+            self.park_planner = home_route.plan_home(
+                self.q_cmd, self.park_q, self._fk, self._home_ik, valid,
+                self._home_clearance, self._home_plan)
+
+        deadline = time.monotonic() + PLAN_BUDGET_S
+        try:
+            while time.monotonic() < deadline:
+                next(self.park_planner)
+            return False
+        except StopIteration as done:
+            path, how, floor = done.value
+        self.park_planner = None
+
+        if path is None:
+            self.get_logger().warn(
+                'PARK found no way down from HOME into the rest pose that '
+                'stays no lower than the rest pose itself, so the arm stays '
+                'at HOME. SET HOME somewhere more nearly over the rest pose, '
+                'then press p again.')
+            self._set_mode(self.base_mode)
+            return False
+        self.park_path = [list(p) for p in path]
+        if how == home_route.ROUTE_OVER:
+            self.get_logger().info(
+                'PARK: going down: the tool straight up first, then across '
+                f'with the arm no lower than {floor * 100:.1f} cm, then '
+                'straight down into the rest pose')
+        elif how == home_route.ROUTE_DIRECT:
+            self.get_logger().warn(
+                'PARK: found no way across high up, so going a lower way, '
+                'never lower than the rest pose: watch for anything in its '
+                'way')
+        return True
 
     def _rest_tool(self):
         """
@@ -3762,9 +3859,19 @@ class CartesianTeleop(Node):
                 def valid(q):
                     return True
             self.home_valid = valid
+            # Back along PARK's straight line only if PARK would come down
+            # it (_tick_park): from a rest pose it dips under, HOME goes up
+            # and over like anywhere else. The check (~16 ms) only when the
+            # arm is on that line at all, which is when plan_home asks.
+            park_q = self.park_q or None
+            if park_q and not (
+                    home_route.near_line(self.q_cmd, self.home_q, park_q,
+                                         home_route.PARK_LINE_NEAR)
+                    and self._park_line_breach(park_q) <= PARK_LINE_TOLERANCE):
+                park_q = None
             self.home_planner = home_route.plan_home(
                 self.q_cmd, self.home_q, self._fk, self._home_ik, valid,
-                self._home_clearance, self._home_plan, park_q=self.park_q or None)
+                self._home_clearance, self._home_plan, park_q=park_q)
             self.home_plan_ticks = 0
 
         deadline = time.monotonic() + PLAN_BUDGET_S

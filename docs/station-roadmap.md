@@ -3971,17 +3971,20 @@ The launch file's `let`s, evaluated with the launch API and no launch:
 the real arm's plugin gives `enclosure_real_floor.yaml`, mock gives
 `enclosure.yaml`. Not run on the arm, and the 0.070 is not measured.
 
-**Not installed, found the same evening.** The new file was built into a
-scratch overlay only, and `~/arm_ws/install` (last built 2026-11-18) did
-not have it, while the symlinked `robot.launch.xml` named it. launch_ros
-leaves a missing params file out with a warning (`Parameter file path is
-not a file`, `launch_ros/actions/node.py`), so a real-arm start would have
-run teleop on the old floor. `arm_description` was built
+**Not installed here, found the same evening.** On `orbitalreach-latitude`,
+a laptop with no real arm, which got `3ea907f` by `git pull` at 18:02:21
+(the session that wrote it ran on another machine), `~/arm_ws/install`
+(last built 2026-11-18) did not have the new file, while the symlinked
+`robot.launch.xml` named it. launch_ros leaves a missing params file out
+with a warning (`Parameter file path is not a file`,
+`launch_ros/actions/node.py`), so a real-arm launch from that install
+would have run teleop on the old floor. `arm_description` was built
 (`--symlink-install`, the mode the last build used) at 18:08, with nothing
-running; launch_ros's own expansion of the installed launch file then
-gave the real arm's teleop `enclosure.yaml`, `enclosure_real_floor.yaml`,
-`mycobot_teleop.yaml` (which sets no bounds), each a file. The arm was not
-run.
+running; launch_ros's own expansion of the installed launch file then gave
+the real arm's teleop `enclosure.yaml`, `enclosure_real_floor.yaml`,
+`mycobot_teleop.yaml` (which sets no bounds), each a file. The machine the
+real arm is flown from was not looked at from here; since D-081 (below)
+the icon builds at its start when `src/` has changed.
 
 ## The floor raised for everything: the screen arm, the twin, the missions, block code · `BUILT 2026-11-30`, Station Lite NOT done
 
@@ -4042,7 +4045,8 @@ height for the other stuff (sim, missions, etc)". Branch `sim-floor`.
   but draws its floor at 0 and counts block code's z from base_link's 0:
   `station-lite.md` s7, "Not done".
 
-**Evidence, on the station host 2026-11-30**, branch `sim-floor`,
+**Evidence, on `orbitalreach-latitude` 2026-11-30** (a laptop with no real
+arm), branch `sim-floor`,
 `arm_description` and `arm_gazebo` built into a scratch overlay, private
 domains, snap env stripped, from each package's `src/`:
 
@@ -4069,6 +4073,84 @@ five, at the start and built by the rules, with the arm at HOME: things
 on the floor, HOME's gripper clear of each tower, the decor where the
 headers say. **Not run:** a Gazebo twin or the physics sim with the new
 worlds, the station's GUI, TurboWarp, and the real arm.
+
+## SET HOME anywhere, over the real floor · `BUILT 2026-11-30`, not yet run on the arm
+
+The operator: "when i raised the floor height for the real arm, all of a
+sudden it stopped allowing me to set home positions. i want to be able to
+set a home position anywhere". With the magnet's rest pose, PARK's straight
+line from the shipped HOME, or from any home turned from it about joint 1,
+dips 3.0 mm lower than the rest pose itself, and SET HOME refused them all
+(`PATH_TOO_LOW`). By the meshes the check was mostly right (51 of 71
+refused lines take the arm under the floor), so PARK now plans its way down
+when the line would dip, up and over and straight down into the rest pose,
+never further out than the rest pose; and neither SET checks the line.
+D-044 has the measurements and the change.
+
+- [x] `cartesian_teleop`: PARK's planned way down (`_advance_park_plan`),
+  the straight line kept where it does not dip; SET HOME and SET REST POSE
+  without `PATH_TOO_LOW`; HOME from rest back up PARK's line only when PARK
+  comes down it
+- [x] `arm_station`: the two `PATH_TOO_LOW` texts gone; the confirm boxes no
+  longer promise "straight down"
+- [x] Tests, and four breaks on a copy each caught (D-044); the arm_teleop
+  suite: 1102 passed, 1 skipped, 4 xfailed
+- [ ] On the real arm: SET HOME somewhere new with the magnet, then GO TO
+  REST POSE, watching the way down (with the magnet, 27.8 s from the
+  shipped HOME, where the line took 14.5 s)
+
+## The icon builds what a merge added, and a failed start stays on screen · `BUILT 2026-11-30` (D-081), not yet clicked
+
+The user: "often, we would add a new feature and build, and then the icon
+would stop working". `install/` is half live: an edit to an existing file
+is in the icon at the merge, a new file, node or package only once its
+package is built in `~/arm_ws`, and sessions build in their own worktrees
+and overlays. And the icon's terminal closed as the script failed, taking
+the reason with it. `station-gui-testing.md` s4, "Why a new feature
+stopped the icon", has the cases and the evidence.
+
+- `scripts/install_sync.py`, run by `run_station.sh` before it sources
+  `install/`: a whole-workspace `colcon build --symlink-install` when `src/`
+  has changed since its last build, or a package is missing from
+  `install/`; nothing otherwise. `--check` reports it.
+- `hold_window()`: a failed start keeps its window until Enter.
+
+**Evidence, on `orbitalreach-latitude` 2026-11-30** (a laptop with no real
+arm), snap env stripped, private domain:
+
+```
+test_install_sync.py + test_station_launcher.py   116 passed   (860ce76)
+arm_station, whole suite                          3500 passed, 1 skipped   (860ce76, before comment-only edits)
+arm_station, whole suite, merged with main        1 failed, 3503 passed, 1 skipped   (f25a9c6)
+```
+
+The one failure on the merge was
+`test_station_signals.py::test_the_signals_still_quit_it_with_the_bridge_up[SIGTERM]`,
+`station_gui never appeared on the graph`, which runs no launcher; its
+re-run was stopped before it finished, so whether it is flaky is not
+known. On a scratch copy the 25 tests the change touches passed unbroken,
+and each of 15 breaks failed at least one. Then, on `~/arm_ws` after the
+merge, as the icon runs it (`env -i`, ROS sourced):
+
+```
+building the workspace first: no build has been recorded by the station.
+Summary: 10 packages finished [49.5s]
+built in 50 s.
+```
+
+and `run_station.sh --check` then printed `install : up to date with src/`,
+with every Python package still an egg-link.
+
+- [ ] Start the station from the icon on this laptop, and see it start
+      with no build (nothing in `src/` has changed since)
+- [ ] The same on the station host, after the user's push and its
+      `git pull`: its first start builds, up to about a minute
+- [ ] See a failed start hold its window in GNOME Terminal itself (tested
+      on a pty only)
+- [ ] Settle `test_station_signals.py`'s SIGTERM failure: flaky, or not
+- [ ] The Power Switches icon, `panel_keeper`, `run_robot.sh` and
+      `run_sim.sh` source `install/` without this; decide whether they
+      should
 
 ## Open questions, not blocking P0/P1
 

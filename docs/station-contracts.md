@@ -433,9 +433,9 @@ Held up by `arm_teleop/test/test_set_topics.py`.
 | `/arm_teleop/blocked` | `std_msgs/Bool` | **published by** `cartesian_teleop`, transient-local; true when the enclosure guard refuses a move — see below |
 | `/arm_teleop/set_park` | `std_msgs/Empty` | SET REST POSE (D-035): a **request**, volatile, never latched. Make where the arm is now PARK's pose for what is fitted; answered on `/arm_teleop/park_result` |
 | `/arm_teleop/park` | `sensor_msgs/JointState` | **published by** `cartesian_teleop`, transient-local: PARK's pose in force, by joint name; empty when there is none (mock, Gazebo). GO TO REST POSE is shown only while it has one |
-| `/arm_teleop/park_result` | `std_msgs/String` | **published by** `cartesian_teleop`, volatile: what a `set_park` came to, one word from `PARK_RESULTS` (`SET`, `NO_STORE`, `MOVING`, `NO_POSITION`, `NO_HOME`, `OUTSIDE_LIMITS`, `PATH_TOO_LOW`, `NOT_SAVED`). `arm_power` re-reads its park pose on `SET` |
+| `/arm_teleop/park_result` | `std_msgs/String` | **published by** `cartesian_teleop`, volatile: what a `set_park` came to, one word from `PARK_RESULTS` (`SET`, `NO_STORE`, `MOVING`, `NO_POSITION`, `NO_HOME`, `OUTSIDE_LIMITS`, `NOT_SAVED`; `PATH_TOO_LOW` until 2026-11-30). `arm_power` re-reads its park pose on `SET` |
 | `/arm_teleop/set_home` | `std_msgs/Empty` | SET HOME (D-044): a **request**, volatile, never latched, as `set_park` is. Make where the arm is now HOME's pose for what is fitted; answered on `/arm_teleop/home_result` |
-| `/arm_teleop/home_result` | `std_msgs/String` | **published by** `cartesian_teleop`, volatile: what a `set_home` came to, one word from `HOME_RESULTS` (`SET`, `NO_STORE`, `MOVING`, `NO_POSITION`, `OUTSIDE_LIMITS`, `OUTSIDE_WALLS`, `PATH_TOO_LOW`, `NOT_SAVED`). Nothing else listens: `arm_power` never uses HOME |
+| `/arm_teleop/home_result` | `std_msgs/String` | **published by** `cartesian_teleop`, volatile: what a `set_home` came to, one word from `HOME_RESULTS` (`SET`, `NO_STORE`, `MOVING`, `NO_POSITION`, `OUTSIDE_LIMITS`, `OUTSIDE_WALLS`, `NOT_SAVED`; `PATH_TOO_LOW` until 2026-11-30). Nothing else listens: `arm_power` never uses HOME |
 | `/arm_teleop/gripper_state` | `std_msgs/String` | **published by** `gripper_teleop`, transient-local: what it is doing to the jaws' command, one word from `GRIPPER_STATES` (`OPENING`, `CLOSING`, `IDLE`), sent when it changes, and `IDLE` as it starts. The command, not the jaws: CLOSE held on jaws already round something says `CLOSING` until the command reaches closed, then `IDLE`. The station lights OPEN or CLOSE from it while a gripper is fitted, and puts both out while `/station/arm/power` is BUSY (2026-11-21) |
 
 **ARM POSES** (D-044) is one menu in the ARM VIEW, shown while
@@ -445,10 +445,12 @@ names the tool. GO HOME is HOME, `/joy` button 10, and GO TO REST POSE is
 PARK, `/joy` button 18, both pressed through the panel like every press
 (invariant 4); GO TO REST POSE is greyed while `/arm_teleop/park` is empty.
 SET REST POSE publishes `set_park`; `cartesian_teleop` takes the arm's
-measured pose, checks PARK's way there (it runs without the body guard),
-saves it and answers. SET HOME publishes `set_home`, and teleop does the same
-for HOME: the joint limits, every link inside the walls (HOME is guarded),
-and PARK's line from the new home into the rest pose. Held up by
+measured pose, checks it (the joint limits, and not deeper under the floor
+than the arm can lie), saves it and answers. SET HOME publishes `set_home`,
+and teleop does the same for HOME: the joint limits, and every link inside
+the walls (HOME is guarded). Until 2026-11-30 both also checked PARK's
+straight line from HOME into the rest pose; PARK plans its way down instead
+now when that line would dip (D-044). Held up by
 `arm_teleop/test/test_set_park.py`, `test_set_home.py` and `test_rest_pose.py`.
 
 `/arm_teleop/blocked` is **state, not an event**: it answers "did the enclosure
@@ -796,5 +798,6 @@ on the contents of config files rather than trusting them.
 | `arm_hardware/test/test_flashlight_driver.py`, `test_flashlight_relay.py` | against a fake board on a pty: ONLINE only once it answers, OFFLINE said once; the level kept and sent again after a lost link or a restart; only the latest level sent; the relay refuses all but `LIGHT <0-255>`, `MAGNET ON/OFF/REVERSE`, `STATE` and `DOOR`, writes nothing, parses as Python 3.8, imports nothing of the package, and puts the light out however it ends; the door comes from the board's word, is asked for every second, and is UNKNOWN on a lost link or 3 s without it (D-061) |
 | `test_log_events.py` | station events (cameras, camera computer, mission steps) reach the MISSION LOG once each, with a time, in the real catalog's words, and never replace the summary line |
 | `test_camera_consistency.py` | `cameras.yaml` ↔ xacro camera links ↔ `view_arm.rviz` displays — **not written**, needs the simulator half |
-| `test_station_launcher.py` | the `.desktop` `Exec` path exists, and `run_station.sh --check` builds its own ROS environment under `env -i` — a desktop icon reads no `~/.bashrc` |
+| `test_station_launcher.py` | the `.desktop` `Exec` path exists, and `run_station.sh --check` builds its own ROS environment under `env -i` — a desktop icon reads no `~/.bashrc`; `--check` says whether `install/` is behind `src/`; a start that fails keeps its terminal window until Enter, and `--check`, a run with no terminal, a clean close and a long session's end never do (D-081) |
+| `test_install_sync.py` | the icon builds before it sources `install/`, and never under `--check`: when `src/` has a new, removed, edited or newly executable file since its last build, or a package is missing from `install/`, the whole workspace with `--symlink-install`, once for two starts at once; nothing when `src/` is unchanged or only caches changed; a failed build is said and tried again next start; a file changed during the build is built next time (D-081) |
 | `arm_vision/test/test_tag_detector.py` | `/cameras/<id>/tags` gets a message for every picture looked at, empty with no tags; a pose only with a calibration for that picture size and a listed size; the transport comes from `cameras.yaml` |
