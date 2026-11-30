@@ -32,8 +32,9 @@ scripts/arm_stack.sh's tool_args. Without it the twin always had the
 adaptive gripper, whose joint runs over a different range from the flexible
 gripper's, so its jaws opened and closed by the wrong amount - and a scene's
 blocks are picked up by the jaws. A tool changed while the twin is shown
-starts it again with the new one. The twin keeps its wrist camera bracket,
-which the real arm has not got: the sim_wrist view exists only on it.
+starts it again with the new one. The twin wears the real arm's printed
+plate, as every tool does on the station's arm, and its sim_wrist view rides
+on that plate's camera (2026-11-28; the sim bracket until then).
 
 No Qt here: `station_app` calls `start`, `stop` and `reap` from its timers,
 and a test can hand this a fake spawn.
@@ -79,7 +80,8 @@ def twin_available(share_dir=None) -> bool:
 
 
 # The tool's description args, for twin.launch.xml: tool_args in
-# scripts/arm_stack.sh, less camera_mount (above). test_twin_process.py holds
+# scripts/arm_stack.sh, less camera_mount and wrist_camera, which the launch
+# file's defaults give as the station's arm has them. test_twin_process.py holds
 # the two tables together. A tool not here - none said, on a development
 # machine - gets the launch file's defaults.
 TWIN_TOOL_ARGS = {

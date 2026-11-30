@@ -98,21 +98,26 @@ cartesian_teleop:
     # mycobot_280_macro.xacro lim_table). Same wrist, tool turned round its
     # own axis; the table floor test below decides whether it still clears.
     # NOT YET RUN ON THE ARM.
+    # 2026-11-28, the operator's printed mount drawn from their CAD: its stack
+    # under the C1 boxed too, so the lowest corner is now the stack's, 24.6 mm
+    # up at rest by FK. The printed arm-end plate's own boxes are NOT clear in
+    # this pose, nor in any tool's (test_arm_end_meshes.py, docs/arm-end.md
+    # s4): look at the arm at rest before trusting it.
     park_positions_lidar: [-0.03665191429188092, -1.4556045961632709,
                            -1.2838641977670289, 0.49078658566080546,
                            2.707354735693604, -0.4925319149127998]
     # PARK with the electromagnet on the flange (the magnet setup,
-    # magnet_mount adafruit_3872, D-037): the lidar's pose. The magnet's box
-    # (20 x 20 x 15 mm, centred on the flange) lay inside the lidar's
-    # (55.6 x 55.6 x 41.3 mm, centred the same way), so whatever kept the
-    # lidar's corners off the table kept the magnet's off too. Since the
-    # lidar's standoff (2026-11-02) it sits under the lidar instead, and that
-    # argument no longer holds alone: the magnet's own clearance, below, does.
-    # By FK, the bare magnet's lowest corner is 33.6 mm above the table at
-    # rest, its lowest point on PARK's line from HOME; the bare pose would put
-    # it 18.2 mm into the table. test_magnet_mount_urdf.py holds the 10 mm
-    # floor, and fails first if a bracket makes the magnet longer than the
-    # lidar. NOT YET RUN ON THE ARM with the magnet fitted.
+    # magnet_mount adafruit_3872, D-037): the lidar's pose. Until 2026-11-28
+    # the bare magnet's box (20 x 20 x 15 mm) lay inside the lidar's, which
+    # was part of why. Since then it is the operator's printed mount: the
+    # magnet at the tip of a 90 mm post, its face 111.4 mm out along link6
+    # +z, past the lidar's lid, and only its own clearance holds the pose.
+    # By FK, 2026-11-28, the post's, its foot's and its stack's boxes, the
+    # lowest corner is 29.9 mm above the table at rest, its lowest point on
+    # PARK's line from HOME (at rest the tool axis points 45 deg above level).
+    # test_magnet_mount_urdf.py holds the 10 mm floor. The printed arm-end
+    # plate's own boxes are NOT clear here: see the lidar's note above.
+    # NOT YET RUN ON THE ARM with the magnet fitted.
     # joint6 -28.22 deg since 2026-11-18, as the lidar's above.
     park_positions_magnet: [-0.03665191429188092, -1.4556045961632709,
                             -1.2838641977670289, 0.49078658566080546,

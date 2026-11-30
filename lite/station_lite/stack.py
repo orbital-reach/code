@@ -17,7 +17,15 @@ Each parameter is what the launch file gives, typed as rcl types it:
 lite/tests_against_real/test_launch_params.py evaluates robot.launch.xml
 itself, hands its params files to the real rcl, and holds the result against
 `teleop_parameters()` and `gripper_parameters()`, name for name and type for
-type.
+type, all but NO_WALLS.
+
+**No walls** (the user, 2026-11-28: "can we get rid of the walls in lite",
+and asked, both the walls drawn and the arm's limits there, keeping the
+floor). The trailer's arm flies in a real box; a laptop's has none. So
+teleop's bounds are opened sideways and upwards to NO_WALLS_M, the value
+arm_teleop's own tests use for "no walls", and keep the floor's: its
+`ee_bounds` and `body_bounds` (NO_WALLS, open_walls). Nothing draws the
+walls: the ARM VIEW's enclosure markers are not made.
 
 LEFT OUT, from what the launch file starts for the screen arm: RViz and the
 markers made for it (`enclosure_markers`, `joint_edit_markers`,
@@ -36,6 +44,11 @@ from station_lite.paths import get_package_share_directory, packages_root
 
 LITE = Path(__file__).resolve().parents[1]
 URDF_DIR = LITE / 'data' / 'urdf'
+
+# Teleop's walls, opened (above): the bounds Lite gives otherwise than the
+# launch file, and how far out they go.
+NO_WALLS = ('ee_bounds_min', 'ee_bounds_max', 'body_bounds_min', 'body_bounds_max')
+NO_WALLS_M = 10.0
 
 # scripts/arm_stack.sh's tool_args: the description args each tool flies with.
 TOOL_ARGS = {
@@ -116,6 +129,17 @@ def teleop_parameters(tool: str, config_home) -> dict:
         'park_store': rest_store(config_home),
         'park_store_read_only': True,
     })
+    out.update(open_walls(out))
+    return out
+
+
+def open_walls(given: dict) -> dict:
+    """Teleop's bounds with the walls and ceiling NO_WALLS_M away, the floor where it was."""
+    out = {}
+    for name in NO_WALLS:
+        far = NO_WALLS_M if name.endswith('_max') else -NO_WALLS_M
+        bound = [far, far, NO_WALLS_M if name.endswith('_max') else float(given[name][2])]
+        out[name] = bound
     return out
 
 
@@ -181,23 +205,20 @@ class Stack:
         ros_core.set_parameters('sim_view_objects', {'robot_description': twin_description(tool)})
         self.sim_view_objects = SimViewObjects()
         self.nodes += [self.scene, self.sim_cameras, self.sim_objects, self.sim_view_objects]
-        # The ARM VIEW's source (arm_view.py), and the enclosure's markers it
-        # draws: robot.launch.xml's `enclosure` node, with enclosure.yaml's
-        # section for it, as `<param from=...>` gives it.
-        from arm_teleop.enclosure_markers import EnclosureMarkers
+        # The ARM VIEW's source (arm_view.py). Not the enclosure's markers:
+        # Lite has no walls (above).
         from station_lite.arm_view import ViewConfig, ViewSource
-        enclosure_file = _share('arm_description', 'config', 'enclosure.yaml')
-        # It takes no parameter_overrides: given by node name, as a launch does.
-        from station_lite.ros import core
-        core.set_parameters('enclosure', params.read_file(enclosure_file, 'enclosure'))
-        self.enclosure = EnclosureMarkers()
         self.view_source = ViewSource(ViewConfig(_share('arm_description', 'rviz',
                                                         'station_arm.rviz')))
-        self.nodes += [self.enclosure, self.view_source]
+        self.nodes.append(self.view_source)
         # Sound: the station's own sound node, pygame playing (sound.py).
         from station_lite.sound import make_sound_node
         self.sound = make_sound_node(description(tool), self.arm.positions)
         self.nodes.append(self.sound)
+        # Block code: block_bridge's job, fed by Lite's own block pane (block_engine.py).
+        from station_lite.block_engine import BlockEngine
+        self.blocks = BlockEngine(tool, self.scene)
+        self.nodes.append(self.blocks)
         self._executor = SingleThreadedExecutor()
         for node in self.nodes:
             self._executor.add_node(node)

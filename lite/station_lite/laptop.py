@@ -11,21 +11,29 @@ is not changed for it: this is applied to the window the station builds.
 - **One window, maximized.** The station's own `single_window` layout
   (arm_station's config.py), written to Lite's own station.toml when there
   is none, so a teacher's choice there stands.
-- **As many camera views at once as the screen takes.** The station's own
-  CAMERAS AT ONCE choices (6 in three columns, its default, or 4 or 2 in
-  two), and the most of them with which the window, PATH open, still fits
-  the screen's width. Measured 2026-11-22, the window's least width with
-  6 is 1,476 px, with 4 1,268 and with 2 1,524: a 1366-wide laptop gets 4,
-  the other two of the six in the strip under them, to swap in. Lite works
-  it out as it opens; nobody sets it (docs/station-lite.md s1). It is
-  worked out when the SIMULATION side first shows, which is when the
-  station turns to it, once the stack is ready: before then the side shown
-  has no tiles, and every choice measured the same (1,232 px, 2026-11-22).
-- **Only the cameras Lite draws.** The GUI is built from the camera list
-  `open_cameras()` gives it; Lite gives it the twin's six SIMULATION views
-  alone, so no tile is made for a real camera, the lidar, the radar or the
-  sound finder (nodes Lite does not run), and the cameras window has one
-  side.
+- **No camera views: the ARM VIEW is the one view of the arm** (the user,
+  2026-11-28: "i dont want the 6 camera views "window" anymore. the only
+  view i want of the arm is the 3d view"). The GUI is built with no
+  cameras at all (`lite_cameras`), so no tile is made and nothing asks the
+  twin for a picture, and the cameras' panel is hidden. What is left of the
+  cameras' side is PATH, assisted mode's steps (D-053), kept as narrow as
+  its tab, and as its list when open (`narrow_cameras_side`). The mission's
+  scene is drawn in the ARM VIEW instead (arm_view.py).
+- **The station's CONTROLS panel, open, with its keys on it** (key_caps.py;
+  the user, 2026-11-28: "a control layout similar to manual mode in normal
+  gui but labeled with keyboard buttons"). It was hidden from 2026-11-22
+  (keyboard.py's docstring has why); the keys drive it as they did then.
+  It is given the height its controls need, so they do not scroll
+  (`room_for_controls`): at 1366 x 728 they needed 8 px more than the
+  station's split gave (2026-11-28). Taken from the ARM VIEW, never below
+  MIN_ARM_VIEW, and no more once the operator drags the line between them.
+- **One list of missions, and none made or changed in Lite** (the user,
+  2026-11-28: "there should no longer be a custom missions tab", then
+  "remove make a new mission and change this mission from options and get
+  rid of the simulations tab which is rduant"): the Custom and Simulation
+  tabs are taken off, and with All missions alone the tab row is hidden;
+  Options loses "Make a new mission..." and "Change this mission...", the
+  only ways into the mission editor (`fit_mission_list`).
 - **Hidden, and kept hidden**: a filter on the whole application hides any
   widget by these object names whenever it is shown, so one the station
   makes or shows later goes too (BLOCK CODE's button is made after the
@@ -37,8 +45,6 @@ is not changed for it: this is applied to the window the station builds.
       shutdownButton  SHUT DOWN: the trailer's plugs; Lite ends with its window
       blockCode       BLOCK CODE: TurboWarp, a second program, not in Lite yet (s3)
       the CONTROLS panel's Flashlight: the twin's flashlight is not drawn
-      the CONTROLS panel itself: Lite is flown from the keyboard (the user,
-                      2026-11-22), keyboard.py driving the hidden panel
 
   and the Startup switches page (D-072) is taken out of the CONTROLS mode
   list: they are the trailer's control panel's.
@@ -54,6 +60,7 @@ from PyQt5.QtCore import QEvent, QObject
 from PyQt5.QtWidgets import QWidget
 
 HIDDEN_NAMES = ('cameraRestart', 'cameraGroup', 'shutdownButton', 'blockCode')
+MIN_ARM_VIEW = 200          # px the ARM VIEW keeps when the controls are given room
 LAYOUT = 'single_window'
 
 
@@ -68,9 +75,9 @@ def write_station_config(config_home) -> Path:
     return path
 
 
-def lite_cameras(cameras, drawn_ids) -> tuple:
-    """The cameras of the station's list that Lite draws: the twin's views."""
-    return tuple(c for c in cameras if c.id in set(drawn_ids))
+def lite_cameras(_cameras) -> tuple:
+    """The cameras the GUI is built with in Lite: none (the ARM VIEW is its one view)."""
+    return ()
 
 
 class _KeepHidden(QObject):
@@ -119,45 +126,84 @@ def drop_startup_page(panel) -> None:
     fill_without()
 
 
-def settle():
-    from PyQt5.QtWidgets import QApplication
-    # Twice: one pass reads the old layout (CLAUDE.md's trap table).
-    QApplication.processEvents()
-    QApplication.processEvents()
+class _Room(QObject):
+    """Grows the CONTROLS panel's row until its controls need no scroll bar (room_for_controls)."""
+
+    def __init__(self, ops_view):
+        super().__init__(ops_view)
+        self.ops_view = ops_view
+        self.dragged = False
+        ops_view.rows.splitterMoved.connect(self._dragged)
+        scroll = ops_view.control_panel.scroll
+        self.watched = (scroll.viewport(), scroll.widget())
+        for widget in self.watched:
+            widget.installEventFilter(self)
+        # Off as the app quits, as keyboard.py's filter is: a resize then
+        # must not reach a panel Qt is destroying (docs/station-lite.md s9,
+        # "A crash at exit").
+        from PyQt5.QtWidgets import QApplication
+        QApplication.instance().aboutToQuit.connect(self.quit)
+
+    def quit(self):
+        self.dragged = True
+        for widget in self.watched:
+            widget.removeEventFilter(self)
+
+    def _dragged(self, *_args):
+        self.dragged = True
+
+    def eventFilter(self, watched, event):  # noqa: N802 - Qt's name
+        if event.type() in (QEvent.Resize, QEvent.LayoutRequest) and not self.dragged:
+            from PyQt5.QtCore import QTimer
+            QTimer.singleShot(0, self.make_room)
+        return False
+
+    def make_room(self):
+        rows, panel = self.ops_view.rows, self.ops_view.control_panel
+        if self.dragged or panel.collapsed or not panel.scroll.isVisible():
+            return
+        need = (panel.scroll.widget().minimumSizeHint().height()
+                - panel.scroll.viewport().height())
+        sizes = rows.sizes()
+        here, above = rows.indexOf(panel), rows.indexOf(self.ops_view.split)
+        give = min(need, sizes[above] - MIN_ARM_VIEW)
+        if give > 0:
+            sizes[here] += give
+            sizes[above] -= give
+            rows.setSizes(sizes)
 
 
-def choose_grid(shell, available_width: int) -> tuple:
-    """Show the most camera views with which the window fits; (slots, {slots: least width}).
-
-    Measured with PATH open, the widest the window gets, and put back as it was.
-    """
-    from arm_station.ui.camera_view import GRID_CHOICES
-    panel, window, view = shell.cameras_view.panel, shell.windows[0], shell.cameras_view
-    path_was = view.path_tab.isChecked()
-    view.show_path(True)
-    widths, chosen = {}, None
-    for slots in sorted(GRID_CHOICES, reverse=True):
-        panel.set_grid_slots(slots)
-        settle()
-        widths[slots] = window.minimumSizeHint().width()
-        if widths[slots] <= available_width:
-            chosen = slots
-            break
-    if chosen is None:
-        chosen = min(widths, key=widths.get)
-        panel.set_grid_slots(chosen)
-    view.show_path(path_was)
-    return chosen, widths
+def room_for_controls(ops_view) -> None:
+    """Give the CONTROLS panel the height its controls need, from the ARM VIEW's."""
+    ops_view._lite_room = _Room(ops_view)
 
 
-def available_width(window) -> int:
-    from PyQt5.QtGui import QGuiApplication
-    screen = window.screen() or QGuiApplication.primaryScreen()
-    frame = window.frameGeometry().width() - window.geometry().width()
-    return screen.availableGeometry().width() - frame
+def fit_mission_list(select_view) -> None:
+    """All missions only, no tab row, and no way into the mission editor (above)."""
+    from arm_station.missions import search
+    bar = select_view.tab_bar
+    select_view.set_group(search.GROUP_ALL)
+    for index in reversed(range(bar.count())):
+        if bar.tabData(index) != search.GROUP_ALL:
+            bar.removeTab(index)
+    bar.hide()
+    for action in (select_view.new_action, select_view.edit_action):
+        select_view.options_menu.removeAction(action)
 
 
-def fit(shell, screen_width=None) -> list:
+def narrow_cameras_side(view) -> None:
+    """The cameras' side, its panel hidden, as wide as PATH: its tab, and its list when open."""
+    view.panel.hide()
+
+    def fit_width(_open=None):
+        # Each has a fixed width (ui/views.py); a sizeHint is not it.
+        view.setFixedWidth(view.path_tab.minimumWidth()
+                           + (view.waypoints.minimumWidth() if view.path_tab.isChecked() else 0))
+    view.path_tab.toggled.connect(fit_width)
+    fit_width()
+
+
+def fit(shell) -> list:
     """Hide what a laptop cannot use and fill the screen; returns what it hid now."""
     from PyQt5.QtWidgets import QApplication
     keeper = _KeepHidden(shell.windows[0])
@@ -170,29 +216,21 @@ def fit(shell, screen_width=None) -> list:
     for widget in hidden:
         widget.hide()
     drop_startup_page(shell.ops_view.control_panel)
-    # The arm from the keys, not the screen (keyboard.py). The panel is
-    # hidden and kept so, and goes on sending what the keys drive.
+    # The arm from the keys (keyboard.py), which move the panel's own
+    # controls; each wears its keys (key_caps.py), and the panel starts open.
     from arm_station.control.contract import JoyContract
+    from station_lite import key_caps
     from station_lite.keyboard import KeyboardInput
     panel = shell.ops_view.control_panel
-    panel.hide()
-    keeper.widgets.append(panel)
     window = shell.windows[0]
     shell.lite_keyboard = KeyboardInput(panel, JoyContract.load(), window, parent=window)
+    key_caps.keep_dressed(panel, shell.lite_keyboard.contract)
+    panel.set_collapsed(False)
+    room_for_controls(shell.ops_view)
     window.setWindowTitle(f'{window.windowTitle()}  -  F1: the keys')
-    from arm_station.cameras.registry import GROUP_SIMULATION
-    from PyQt5.QtCore import QTimer
-    shell.lite_grid = None
-
-    def choose():
-        width = (screen_width if screen_width is not None
-                 else available_width(shell.windows[0]))
-        shell.lite_grid = choose_grid(shell, width)
-
-    def group_shown(group):
-        if group == GROUP_SIMULATION and shell.lite_grid is None:
-            QTimer.singleShot(0, choose)
-    shell.cameras_view.panel.group_changed.connect(group_shown)
+    keeper.widgets.append(shell.cameras_view.panel)
+    narrow_cameras_side(shell.cameras_view)
+    fit_mission_list(shell.ops_view.mission_panel.select_view)
     for window in shell.windows:
         window.showMaximized()
     return hidden

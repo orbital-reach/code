@@ -1,16 +1,27 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
   <!-- ==================================================================
-       The real arm camera: an Arducam on link6's flange beside the gripper,
-       looking straight out along the tool axis, mounted upside down.
-       Numbers and where each came from: config/camera_mounts/arducam_flange.yaml.
+       The real arm's end: the operator's printed plate on link6's flange
+       (2026-11-28), with an Arducam looking straight out along the tool
+       axis, mounted upside down, the flashlight, and the LEGO pins the tools
+       go on by. Numbers and where each came from:
+       config/camera_mounts/arducam_flange.yaml. Drawn from the operator's
+       CAD (meshes/arm_end/, scripts/arm_end_from_solidworks.py).
 
-       A BRANCH, AND ONLY A BRANCH. One fixed joint off link6 to the camera
-       link, one to the optical frame. No tool_flange, nothing reparented:
-       the gripper, the tcp and every frame teleop reasons with are where
-       they are without it. That is why it is the description arg
-       wrist_camera and not a camera_mount (a camera_mount sits BETWEEN the
-       flange and the tool).
+       Three things off link6:
+         wrist_camera_mount_base - the plate and what is always on it, in
+           link6's own frame: its meshes, and the boxes teleop's body guard
+           checks, since it drops meshes.
+         wrist_camera_link and wrist_optical_frame - the camera.
+         tool_flange - where a gripper sits, link6 pushed out by tool_seat,
+           as the sim bracket's tool_flange is by its plate: each gripper's
+           own flange_offset then lands it on the pins' collar. Unturned, so
+           the gripper sits on link6 at its own mount_yaw, as it did on the
+           bare flange. The lidar and the magnet do not use it: their YAMLs
+           measure their stacks from the flange face, through the plate.
+       Until 2026-11-28 this was the camera alone, a branch that moved
+       nothing; arm.urdf.xacro's ee_parent is what now puts a gripper on
+       tool_flange.
 
        The camera link's orientation, in URDF's rpy (Rz yaw . Ry pitch . Rx
        roll), is three turns read left to right:
@@ -28,16 +39,49 @@
        ================================================================== -->
   <xacro:property name="cf"
     value="${xacro.load_yaml('$(find arm_description)/config/camera_mounts/arducam_flange.yaml')['arducam_flange']}"/>
+  <xacro:property name="arm_end_mesh_dir" value="package://arm_description/meshes/arm_end"/>
+
+  <!-- One of the YAMLs' collision boxes: a box turned `yaw` about z. -->
+  <xacro:macro name="arm_end_box" params="box">
+    <collision>
+      <origin xyz="${box['xyz'][0]} ${box['xyz'][1]} ${box['xyz'][2]}" rpy="0 0 ${box['yaw']}"/>
+      <geometry><box size="${box['size'][0]} ${box['size'][1]} ${box['size'][2]}"/></geometry>
+    </collision>
+  </xacro:macro>
 
   <xacro:macro name="arducam_flange" params="parent id:='wrist'">
-    <link name="${id}_camera_link">
+    <link name="${id}_camera_mount_base">
       <visual>
-        <xacro:corner_box lo="${cf['board_box_min']}" hi="${cf['board_box_max']}"/>
-        <material name="camera_board"><color rgba="0.10 0.35 0.15 1.0"/></material>
+        <geometry><mesh filename="${arm_end_mesh_dir}/plate.stl"/></geometry>
+        <material name="arm_end_print"><color rgba="0.22 0.23 0.26 1.0"/></material>
       </visual>
       <visual>
-        <xacro:corner_box lo="${cf['lens_box_min']}" hi="${cf['lens_box_max']}"/>
-        <material name="camera_lens"><color rgba="0.05 0.05 0.05 1.0"/></material>
+        <geometry><mesh filename="${arm_end_mesh_dir}/flashlight.stl"/></geometry>
+        <material name="flashlight_metal"><color rgba="0.62 0.63 0.66 1.0"/></material>
+      </visual>
+      <xacro:arm_end_box box="${cf['collision_boxes']['plate']}"/>
+      <xacro:arm_end_box box="${cf['collision_boxes']['flashlight']}"/>
+      <xacro:arm_end_box box="${cf['collision_boxes']['cable_relief']}"/>
+      <xacro:arm_end_box box="${cf['collision_boxes']['cable_clamp']}"/>
+      <xacro:arm_end_box box="${cf['collision_boxes']['camera']}"/>
+      <xacro:box_inertial_at mass="${cf['mass']}"
+        x="${cf['collision_boxes']['plate']['size'][0]}"
+        y="${cf['collision_boxes']['plate']['size'][1]}"
+        z="${cf['collision_boxes']['plate']['size'][2]}"
+        xyz="${cf['collision_boxes']['plate']['xyz'][0]} ${cf['collision_boxes']['plate']['xyz'][1]} ${cf['collision_boxes']['plate']['xyz'][2]}"/>
+    </link>
+    <joint name="${id}_camera_mount_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${id}_camera_mount_base"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+
+    <link name="${id}_camera_link">
+      <!-- The board and its lens, in this link's frame: the lens's top at
+           the origin, the board behind it. Its box is the mount base's. -->
+      <visual>
+        <geometry><mesh filename="${arm_end_mesh_dir}/camera.stl"/></geometry>
+        <material name="camera_board"><color rgba="0.10 0.35 0.15 1.0"/></material>
       </visual>
       <!-- Token mass: sdformat drops a massless link and its joint. -->
       <xacro:box_inertial mass="0.001" x="0.005" y="0.005" z="0.005"/>
@@ -56,6 +100,17 @@
       <parent link="${id}_camera_link"/>
       <child link="${id}_optical_frame"/>
       <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+
+    <!-- The tool seam. Not prefixed, as the sim bracket's is not: there is
+         one, and arm.urdf.xacro hangs a gripper on the literal name. -->
+    <link name="tool_flange">
+      <xacro:box_inertial mass="0.001" x="0.005" y="0.005" z="0.005"/>
+    </link>
+    <joint name="tool_flange_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child link="tool_flange"/>
+      <origin xyz="0 0 ${cf['tool_seat']}" rpy="0 0 0"/>
     </joint>
   </xacro:macro>
 </robot>

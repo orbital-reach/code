@@ -7,7 +7,8 @@
        out with no <gazebo> element and no extra links at all. -->
   <xacro:macro name="arm_gazebo_system"
                params="controllers_file position_proportional_gain hold_joints
-                       end_effector:=none camera_mount:=none lidar_mount:=none">
+                       end_effector:=none camera_mount:=none wrist_camera:=none
+                       lidar_mount:=none">
 
     <gazebo>
       <plugin filename="gz_ros2_control-system"
@@ -132,6 +133,18 @@
          tool_flange_joint is deliberately LEFT to lump, like tcp_joint: it
          has no geometry and nothing in Gazebo refers to it, so it becomes an
          SDF frame, which is all it ever was. -->
+    <!-- The real arm's plate (wrist_camera arducam_flange), which the twin
+         wears since 2026-11-28: the same two joints kept, for the same two
+         reasons. Its camera has no sensor of its own here; the twin's
+         sim_wrist rides on wrist_camera_link (arm.urdf.xacro). -->
+    <xacro:if value="${wrist_camera != 'none'}">
+      <gazebo reference="wrist_camera_mount_joint">
+        <preserveFixedJoint>true</preserveFixedJoint>
+      </gazebo>
+      <gazebo reference="wrist_camera_joint">
+        <preserveFixedJoint>true</preserveFixedJoint>
+      </gazebo>
+    </xacro:if>
     <xacro:if value="${camera_mount != 'none'}">
       <gazebo reference="wrist_camera_mount_joint">
         <preserveFixedJoint>true</preserveFixedJoint>

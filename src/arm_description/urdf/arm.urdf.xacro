@@ -50,18 +50,22 @@
        and the launcher chooses. -->
   <xacro:arg name="camera_mount" default="none"/>
 
-  <!-- A camera on the flange BESIDE the tool, not between (2026-10-29).
+  <!-- The real arm's end (2026-11-28; the camera alone from 2026-10-29).
 
-         arducam_flange - the real arm camera: an Arducam looking straight
-                          out along the tool axis, upside down. See
+         arducam_flange - the operator's printed plate on the flange: an
+                          Arducam looking straight out along the tool
+                          axis, upside down, the flashlight, and the LEGO
+                          pins the tools go on by. See
                           config/camera_mounts/arducam_flange.yaml.
-         none           - no such camera.
+         none           - none of it.
 
-       A branch off link6 that moves nothing else, so the gripper and every
-       frame teleop uses are the same with it or without. Refuses
-       camera_mount arducam_wrist beside it: both are the wrist camera and
-       would name the same frames. DEFAULTS TO none for camera_mount's
-       reason; arm_stack.sh, the station's, passes it. -->
+       It puts a gripper on the pins' collar, tool_seat out from the flange
+       face (its tool_flange, below), and changes nothing else teleop uses:
+       the lidar's and the magnet's YAMLs already measure their stacks
+       through the plate. Until 2026-11-28 it was a branch that moved
+       nothing. Refuses camera_mount arducam_wrist beside it: both are the
+       wrist camera and would name the same frames. DEFAULTS TO none for
+       camera_mount's reason; arm_stack.sh, the station's, passes it. -->
   <xacro:arg name="wrist_camera" default="none"/>
 
   <!-- A lidar ON the flange, instead of a gripper (D-031).
@@ -335,10 +339,22 @@
     <xacro:arducam_static id="sim_overhead" parent="base_link"
                           xyz="0 0 0.55" rpy="0 ${pi/2} 0" hfov="1.5"/>
     <!-- A second sensor exactly where the wrist camera is, riding on its
-         link. Only when that link exists: with camera_mount:=none there is no
+         link. Only when that link exists: with neither camera there is no
          wrist camera to sit on, and the Arm camera tile says STANDBY. The
          lens comes from the wrist camera's own config, so the two views
-         cannot drift apart. -->
+         cannot drift apart. On the sim bracket's camera, or since
+         2026-11-28 on the real plate's (the twin's): that one is upside
+         down, as the real picture is, and the tile turns it over. -->
+    <xacro:if value="${wrist_cam == 'arducam_flange'}">
+      <xacro:arducam_static id="sim_wrist" parent="wrist_camera_link"
+                            xyz="0 0 0" rpy="0 0 0"
+                            hfov="${cf['sensor']['hfov']}"
+                            width="${cf['sensor']['width']}"
+                            height="${cf['sensor']['height']}"
+                            update_rate="${cf['sensor']['update_rate']}"
+                            near="${cf['sensor']['near']}"
+                            far="${cf['sensor']['far']}"/>
+    </xacro:if>
     <xacro:if value="${cam_mount == 'arducam_wrist'}">
       <xacro:arducam_static id="sim_wrist" parent="wrist_camera_link"
                             xyz="0 0 0" rpy="0 0 0"
@@ -369,12 +385,21 @@
        on either. It hangs off link6, NOT ee_mount: ee_mount's 75 mm is
        unverified, while link6's flange face is measured (1.7 mm out).
 
-       Unless a camera mount is fitted, in which case the gripper goes on top
-       of THAT - tool_flange, which is link6's flange frame shifted out by the
-       bracket's thickness. Deliberately a frame that behaves like link6, so
-       each gripper's own measured 1.7 mm mount_offset stays correct and no
-       gripper YAML needs to know a mount exists. -->
+       Unless a camera mount or the real arm's plate is fitted, in which case
+       the gripper goes on top of THAT - tool_flange, which is link6's flange
+       frame shifted out by the bracket's thickness or the plate's pin seat.
+       Deliberately a frame that behaves like link6, so each gripper's own
+       measured 1.7 mm mount_offset stays correct and no gripper YAML needs
+       to know a mount exists.
+
+       The lidar and the magnet hang on tool_parent instead: the sim
+       bracket's tool_flange as before, but link6 under the real plate,
+       because their YAMLs measure their stacks from the flange face through
+       the plate (2026-11-28), and the plate is on the real arm whatever is
+       on its pins. -->
   <xacro:property name="ee_parent"
+                  value="${'tool_flange' if cam_mount != 'none' or wrist_cam != 'none' else 'link6'}"/>
+  <xacro:property name="tool_parent"
                   value="${'tool_flange' if cam_mount != 'none' else 'link6'}"/>
   <xacro:if value="${ee == 'adaptive_gripper'}">
     <xacro:adaptive_gripper parent="${ee_parent}" yaw="${ee_yaw}"/>
@@ -417,7 +442,7 @@
        bracket's own turn, as the flexible gripper is (bracket_yaw, above):
        its mount_yaw is from the real arm, which has no bracket. -->
   <xacro:if value="${lidar_m == 'rplidar_c1'}">
-    <xacro:rplidar_c1 parent="${ee_parent}" bracket_yaw="${bracket_yaw}"/>
+    <xacro:rplidar_c1 parent="${tool_parent}" bracket_yaw="${bracket_yaw}"/>
   </xacro:if>
   <xacro:unless value="${lidar_m in ('rplidar_c1', 'none')}">
     <link name="${lidar_mount_must_be_rplidar_c1_or_none}"/>
@@ -429,7 +454,7 @@
   <!-- The magnet setup (D-037): on the flange (or the camera bracket), never
        beside a gripper or a lidar. -->
   <xacro:if value="${magnet_m == 'adafruit_3872'}">
-    <xacro:adafruit_3872 parent="${ee_parent}" bracket_yaw="${bracket_yaw}"
+    <xacro:adafruit_3872 parent="${tool_parent}" bracket_yaw="${bracket_yaw}"
                          tcp_yaw="${tool_tcp_yaw}"/>
   </xacro:if>
   <xacro:unless value="${magnet_m in ('adafruit_3872', 'none')}">
@@ -470,6 +495,7 @@
       hold_joints="$(arg hold_joints)"
       end_effector="${ee}"
       camera_mount="${cam_mount}"
+      wrist_camera="${wrist_cam}"
       lidar_mount="${lidar_m}"/>
   </xacro:if>
 

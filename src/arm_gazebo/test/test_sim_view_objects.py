@@ -35,7 +35,7 @@ scenes = _load('sim_scenes')
 
 @pytest.fixture(scope='module')
 def twin_urdf():
-    return twin.build_urdf('flexible_gripper', 'arducam_wrist')
+    return twin.build_urdf('flexible_gripper', 'none', wrist_camera='arducam_flange')
 
 
 def straight_ahead_camera(width=320, height=240, hfov=1.0):

@@ -157,7 +157,7 @@ program for IT to approve).
 
 The station's screen arm: the mission list, a mission's briefing, steps
 and MISSION ACCOMPLISHED, the ARM VIEW, the CONTROLS with the same keys,
-the SIMULATION views and the MISSION LOG.
+and the MISSION LOG. Not the SIMULATION views, since 2026-11-28 (below).
 
 Hidden, not greyed: SWITCH TO REAL ARM, TURN ARM ON, RESTART CAMERAS, the
 TOOL choices that need hardware, SCAN OPTIONS, the Flashlight slider and
@@ -176,8 +176,143 @@ fitted (`ui/views.py`), and SCAN OPTIONS for a lidar cloud, neither of
 which Lite has; why the other two do not show was not read. The
 station's code is unchanged.
 
+**One view of the arm, the ARM VIEW** (the user, 2026-11-28, after the
+first run on the dev laptop: "i dont want the 6 camera views "window"
+anymore. the only view i want of the arm is the 3d view (this is also
+where all the mission objects should be seen too ..."). Superseded above:
+the camera views at once and the twin's six. The GUI is built with no
+cameras, so no tile is made and the twin draws no picture (0 in
+lite_drive's run); the cameras' side is only PATH's tab, 34 px, and its
+list when open, and the ARM VIEW and the mission pane share the rest. The
+open mission's scene is drawn in the ARM VIEW (`station_lite/arm_view.py`):
+its scenery, platforms, blocks and done light, as the twin's cameras drew
+them, without its sky; the bridge's plain box for each of its things is
+left out there, and their names stay. That box was what turned green
+while held (`ros/object_markers.py`, HELD_COLOUR); whether the scene's own
+block shows holding was not looked at. Block Tower
+Training was finished through the GUI with it (test_tower_runs.py, 1
+passed in 84.4 s, 2026-11-28). **No Custom missions tab** (the user, the
+same day: "there should no longer be a custom missions tab because there
+is no way to create custom missions anymore"). Superseded the same day
+("remove make a new mission and change this mission from options and get
+rid of the simulations tab which is rduant"): All missions alone, its tab
+row hidden, and Options without "Make a new mission..." or "Change this
+mission...", the only ways into the mission editor (`laptop.fit_mission_list`).
+Delete, the songs, the lighting and the rest of Options stay.
+
+**The arm drawn from both sides** (the user, the same day: "the arm seems
+to have holes in it in places"). `reduce_meshes.py`'s vertex clustering
+leaves faces wound the wrong way round, and Lite dropped every face facing
+away, so such a face was a hole: 8,053 pixels of background inside the
+adaptive gripper's arm over 72 views at 640 x 480, measured 2026-11-28,
+and none drawn from both sides, at 9.5 ms a picture against 6.4
+(`station_lite/robot_view.py` has the counts). VTK's quadric decimation
+kept the parts' volumes (link4 24.9 cm3 of 24.0, clustering 6.0) but
+still wound some faces wrong (link6, 49 edges), and would make VTK a
+need of the mesh tool; not taken.
+
+**Each scene's own world in the ARM VIEW** (the user, 2026-11-28:
+"the moon base builder one does not generate moon scenery -- still shows
+in space lol"). A scene's ground and sky (sim_scenes' `ground` and `sky`:
+the Moon's grey and black, Mars's red and dust, the launch pad's grass
+and blue) were never drawn from the ARM VIEW's own view: each is a few
+huge triangles, nearly always with a corner behind the camera, and
+view3d dropped such a triangle. From the default view, each of the six
+(Moon, Mars, launch: ground and sky) left the whole picture background.
+They are now cut at the camera (`view3d._clip_near`), and a scene with a
+sky hides the ARM VIEW's own starfield. Seen in grabs of the three
+missions at 1366 x 700; the sky shows once the view is turned towards
+the horizon. **Its cost**, 560 x 420 on the dev laptop: the arm alone 12
+ms a picture, Moon Base Builder 97 ms as first drawn here, 38-42 ms
+once a scene's still parts were made once and merged by colour
+(`scene_view.SceneItems`) and triangles off the picture left out. And the
+ARM VIEW paces itself: the next picture waits until drawing has had at
+most 0.4 of the GUI thread (`arm_view.BUSY_SHARE`), about ten pictures a
+second for Moon Base there. Not left out: the 4,203 of its 18,369
+triangles under half a pixel, which would take small far rocks whole.
+
+**The station's CONTROLS panel, with its keys on it** (the user,
+2026-11-28: "can we add a controls tab like in the real gui, except this
+one shows what controls the keyboard buttons map too", then, after a list
+of keys was tried and turned down, "could we have a control layout
+similar to manual mode in normal gui but labeled with keyboard buttons so
+we know what does what? not a fan of current layout because it requires a
+lot of reading"). Superseded below: the panel hidden. It is shown, open,
+and each control wears its keys as small caps (`station_lite/key_caps.py`):
+a stick a key at each edge it pushes towards, a slider at its ends, a
+button in its top right corner. Worked out from the keys, the /joy
+contract and each control's semantics, so Manual, Assisted and Single
+joint mode are each dressed as the panel lays them out
+(`lite/tests/test_key_caps.py`); the keys drive the panel as before, so a
+held key's stick moves under its cap. At 1366 x 728 the controls needed
+271 px of height and the station's split gave 263, a scroll bar; the
+panel is given what they need, from the ARM VIEW, which keeps at least
+200 px (`laptop.room_for_controls`): 275 px there, no scroll bar.
+
+**BLOCK CODE, in the right half** (the user, 2026-11-28: "you dont have
+to use turbo warp -- whatever we use, i want it to be in the right side of
+the screen where mission stuff normally is, and the arm view still be on
+the left side ... ultimately i leave that decision up to you").
+`station_lite/block_pane.py`: BLOCK CODE in the mission pane's title row
+puts the blocks in that pane's place, the ARM VIEW out on the left, and
+MISSIONS puts the missions back. Chosen: Lite's own blocks, drawn with Qt.
+Not TurboWarp (a second program in a window of its own, for IT to approve,
+that cannot sit in half of Lite's), and not Blockly in Qt's web engine
+(not installed here; a copy of Chromium in the package, wanting a graphics
+card). A palette in Scratch's colours, a program a block is dragged or
+clicked into, repeat holding blocks of its own, RUN, STOP, CLEAR; the block
+running lit; the program kept in Lite's folder. Each block is one of
+block_bridge's requests, run by `station_lite/block_engine.py` through the
+station's own `blocks/runner.py`, its feed on /station/code/joy as the
+bridge's, and the GUI's own BLOCK CODE switch (its button hidden; no
+TurboWarp started, `app.stand_in_for_turbowarp`) letting it reach the
+CONTROLS. No socket. Measured 2026-11-28 (`lite/tests/blocks_drive.py`,
+offscreen): down 1, left 1 twice, close, wait 0.5 s, up 1 square finished
+in 8 runs of 8, the tool 9.8 cm left (10 asked) and back within 2 mm of
+its height. Going to the blocks folds CONTROLS to its title row and gives
+the blocks 0.6 of the width; MISSIONS puts both back.
+
+**Every block of the station's that Lite can run, in sections** (the user,
+the same day: "the block code you added is super minimimal. i want you to
+add all the blocks that existed befor that pertained to our system,
+including the background change stuff. the code blocks should also be
+well organized, including sections for general blocks like while and if
+and sections for arm specific blocks"). `station_lite/block_catalogue.py`:
+the station's own blocks in its sections and words (arm_blocks.js's
+GROUPS: Arm, Gripper, Things, World, Mission) and Scratch's general ones
+in Scratch's (Control: wait, wait until, repeat, repeat until, while,
+forever, if, if/else, stop; Operators: + - x /, pick random, round, > < =,
+and, or, not; Variables: set, change, and the variable), 55 blocks, each
+section its colour. Value blocks (rounded) and yes-or-no blocks (square)
+are dropped into slots. The engine runs a program as a generator, pausing
+at each arm block, wait, and turn of a loop, so "forever" never holds the
+robot side; a failing block ends the program, as the station's do. The
+Things and World blocks are twin_scene's SimEdit and reset, done by Lite's
+scene player on the same SceneWorld calls (`scene_player.edit`, `reset`);
+with BLOCK CODE on, a scene has the floor grid and no walls drawn, and
+with no mission open block code has its own scene, as the twin does. The
+ARM VIEW draws each change, and its light follows "set the light". Left
+out, as Lite cannot do them: the flashlight, the magnet and changing the
+tool, the arm picture on TurboWarp's stage, "say my own words" (its PIN
+setting and word filter), and the hat "when the mission's tower is built"
+("wait until tower built?" does its work). "say" sends the station's
+phrase to the sound node and shows it in the pane; Lite's voice speaks
+only what was spoken ahead (s7), so it is very likely not heard (inferred
+from that, not tried).
+
+**No walls** (the user, 2026-11-28: "can we get rid of the walls in
+lite", and, asked, both the drawn walls and the arm's limits there, the
+floor kept). Teleop's `ee_bounds` and `body_bounds` are opened sideways
+and up to 10 m and keep enclosure.yaml's floor (`stack.NO_WALLS`,
+`open_walls`); `test_launch_params.py` now holds those four as the only
+parameters that differ from robot.launch.xml's, and was not run here (it
+needs the station host). The enclosure's markers are not made, so no
+wall is drawn. Key B (and the panel's Invisible walls) now switch only
+the floor. Whether teleop lets the arm past the old walls was read from
+its parameters, not flown.
+
 **Flown from the keyboard** (the user, 2026-11-22, s1; `station_lite/keyboard.py`).
-The CONTROLS panel is hidden, and the mission panel has its height. The
+The CONTROLS panel is hidden (superseded 2026-11-28, above), and the mission panel has its height. The
 keys are the station's own (arm_teleop's keyboard_teleop.py: W S A D Q E
 to move, SPACE to stop, F and R V for the gripper, H home, M Head mode, 3
 Assisted mode, and the rest), with Z and X added for the previous and
@@ -632,8 +767,8 @@ Steps 1 to 3 need no Windows machine.
 5. **The IT package,** and a school laptop when one can be had. *Not
    started.*
 
-Later, and only if wanted: block coding, a gamepad, moving missions from
-the station to the laptops.
+Later, and only if wanted: a gamepad, moving missions from the station to
+the laptops. (Block coding was asked for on 2026-11-28: s4.)
 
 ## 8. Where the code lives
 
@@ -711,7 +846,12 @@ it. The station's packages are imported from `src/`, not copied.
   GUI, by keys; `lite/tests/tower.py` builds the tower through the scene
   alone.
 - `station_lite/laptop.py` fits the station's window to one screen, and
-  `station_lite/keyboard.py` flies the arm from the keys (s4).
+  `station_lite/keyboard.py` flies the arm from the keys (s4), and
+  `station_lite/key_caps.py` puts each key on the CONTROLS it drives.
+- `station_lite/block_pane.py`, BLOCK CODE's pane, and
+  `station_lite/block_engine.py`, which runs its programs, and
+  `station_lite/block_catalogue.py`, the blocks and their sections (s4);
+  `lite/tests/blocks_drive.py` runs one through the whole window.
 - `station_lite/sound.py` gives the station's sound node pygame players;
   `lite/tools/make_voice.py` speaks every seed mission's page ahead into
   `lite/data/voice`, which is not in git (`lite/.gitignore`): run it on the
@@ -1107,3 +1247,32 @@ the package itself, run here with both closed, wrote `lite.log`.
 **Name the clock.** The selftest's `seconds_to_ready` first counted from
 the window's building and read 0.26 s, which looks like a start-up time.
 From `app.py`'s loading it is about 1 s.
+
+### 2026-11-28, one view, the keys on the controls, and block code
+
+**Going straight up from HOME meets joint3's velocity limit.** A first
+block program began "move up 2 squares", and in 5 of 10 runs the arm
+slowed and the block's stall rule (2 mm in 1.5 s, blocks/runner.py) ended
+it at 0.9 to 1.2 squares, with teleop's log saying "giving up wrist angle
+to keep moving (0.0 deg this tick): joint3 would exceed its velocity limit
+this tick". Teleop holds the gripper's angle while it translates; the
+program's push was the same every tick (forward -0.828, left 0.389, up
+0.404), as it should be, since the frame it is mixed in does not turn
+while the angle is held. Teleop's step is a fixed `dt`, so which runs
+failed is inferred to depend on where the pushes fall among teleop's
+ticks; not measured. Not Lite's to mend: it is teleop's, and whether the
+station's block code meets it from its own HOME was not looked at. The
+whole-window test uses a path clear of it.
+
+**A crash at exit, again, and the same kind of cause.** The first block
+code runs ended in a segmentation fault once in 9, after the report was
+printed. This session had added three things that could outlive the
+window: an event filter making room for the CONTROLS, the block pane's
+timer, and the station's BLOCK CODE switch kept in a module-level list,
+past Qt's own end. All three now let go at `aboutToQuit`; 10 runs after
+that, and 8 more, exited cleanly. Likely, not proven, as the first time.
+
+**A capture that cannot see is not a check.** The first look at the block
+pane showed it filling the window: the ARM VIEW, tucked to its tab as the
+station opens, had not come out. Only the picture showed it; every test
+had passed.

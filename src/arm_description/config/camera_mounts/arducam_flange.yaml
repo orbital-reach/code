@@ -1,39 +1,59 @@
-# The REAL arm camera, as fitted 2026-10-29: an Arducam on the flange beside
-# the gripper, looking straight out along the tool axis. Not the printed
-# bracket arducam_wrist.yaml describes (that bracket was never made; the twin
-# still wears it for its sim_wrist view). docs/fiducial-tags.md s9.
+# The REAL arm's end: the operator's printed plate on link6's flange, with
+# the Arducam, the flashlight and the cable's strain relief on it, and the
+# LEGO pins every tool goes on by (2026-11-28). Until then this file was the
+# camera alone, "an Arducam on the flange beside the gripper", fitted
+# 2026-10-29 (docs/fiducial-tags.md s9). Not the printed bracket
+# arducam_wrist.yaml describes: that bracket was never made. Since
+# 2026-11-28 the twin wears this plate too, and its sim_wrist view rides on
+# this camera's frame (`sensor`, below).
 #
-# A BRANCH OFF link6 AND NOTHING ELSE. It adds wrist_camera_link and
-# wrist_optical_frame (contracts section 5: `<id>_optical_frame`) and moves
-# no other frame: the gripper, the tcp, the enclosure guard and teleop see
-# the same robot with it fitted or not. test_flange_camera.py holds that.
-# So it is its own description arg, wrist_camera, beside camera_mount.
+# WHAT IT ADDS TO link6:
+#   wrist_camera_mount_base - the plate and what is always on it, drawn from
+#       the CAD and boxed for teleop's body guard. Its frame is link6's.
+#   wrist_camera_link, wrist_optical_frame - the camera (contracts section 5:
+#       `<id>_optical_frame`).
+#   tool_flange - where a GRIPPER sits: link6 pushed out by tool_seat, as the
+#       sim bracket's tool_flange is by its plate, so each gripper's own
+#       flange_offset still lands it on what it sits on. The lidar's and the
+#       magnet's stacks go on the same pins, and their YAMLs measure them from
+#       the flange face, through the plate: they hang on link6.
+# Until 2026-11-28 it was a branch that moved no other frame
+# (test_flange_camera.py held that); a gripper now sits tool_seat further out.
 #
-# Labels as in arducam_wrist.yaml: MEASURED, ESTIMATED, DERIVED.
+# Labels as in arducam_wrist.yaml: MEASURED, ESTIMATED, DERIVED, and CAD:
+# read off the operator's SolidWorks assembly, assem_arm-end_lidar_v1.SLDASM
+# (2026-11-28), by scripts/arm_end_from_solidworks.py, which prints each.
+# A CAD number is where the design puts a thing, not a measurement of the
+# printed part.
 arducam_flange:
 
   # MEASURED (arducam_wrist.yaml): link6's flange face is 1.7 mm out along
   # link6 +z. Everything below is measured from that face.
   flange_offset: 0.0017
 
-  # MEASURED by the operator, 2026-10-29, with a ruler: the lens's centre is
-  # 38.89 mm from the flange's centre...
-  radius: 0.03889
+  # CAD: the lens's axis is 39.08 mm from the flange's centre...
+  # Superseded 2026-11-28: 0.03889, MEASURED by the operator with a ruler,
+  # 2026-10-29.
+  radius: 0.03908
 
-  # ...in the direction the simulated camera sits ("camera sits as shown in
-  # the sim mount"): with the flexible gripper on, the sim bracket's half
-  # turn (arducam_wrist mount_yaw, pi) plus the gripper's further 45 deg on
-  # it, which comes to the flexible gripper's own mount_yaw, 3.9270 rad, 225
-  # deg about link6 +z from link6 +y. test_flange_camera.py checks it against
-  # the twin's camera, so a change to either is seen. In link6's frame:
-  # (-radius sin a, radius cos a).
-  angle: 3.9270
+  # ...at 225.2 deg about link6 +z from link6 +y. In link6's frame:
+  # (-radius sin a, radius cos a). The CAD's own turn about the flange axis
+  # was TAKEN from this camera (the script says how), so this angle and the
+  # old one agree by construction, to the 0.2 deg the lens sits off the
+  # board's centre; the C1's connector checks the turn independently.
+  # Superseded 2026-11-28: 3.9270, the flexible gripper's mount_yaw, where
+  # the operator said it sat ("as shown in the sim mount").
+  angle: 3.9301
 
-  # MEASURED by the operator: the top of the lens bump is 3.3 + 7.75 + 4.55
-  # = 15.6 mm out from the flange face, and the operator gives that as where
-  # the lens is. The optical centre may be a few mm behind the glass; nothing
-  # here can tell, and the hand-eye check will.
-  lens_out: 0.0156
+  # CAD: the top of the lens is 27.54 mm out from the flange face: the plate
+  # 3.18 mm proud of the face, four 12 mm standoffs, the board and the lens
+  # holder. Where the optical centre is behind the glass, nothing here can
+  # tell; the hand-eye check will.
+  # The operator, 2026-11-28: "use what is in the cad (i never actually
+  # measured that before i think. the new stuff should be close to accurate".
+  # Superseded 2026-11-28: 0.0156, 3.3 + 7.75 + 4.55 mm, given as the
+  # operator's measurement on 2026-10-29.
+  lens_out: 0.02754
 
   # MEASURED by the operator: it looks straight out along the tool axis ("as
   # straight as I could get it"). No tilt is stored: the camera link's +x is
@@ -46,12 +66,49 @@ arducam_flange:
   # off the sensor, which is what this frame describes.
   image_roll: 3.141592653589793
 
-  # ESTIMATED, for drawing only: the 38 mm board and its lens barrel, in
-  # camera_link, whose origin is the lens (+x along the optical axis, so
-  # both lie behind it, toward the flange). Visual only, no collision, so
-  # the enclosure guard is unchanged by it; the board reaches 38.89 + 19 mm
-  # from the axis, which the guard does not know.
-  board_box_min: [-0.012, -0.019, -0.019]
-  board_box_max: [-0.006, 0.019, 0.019]
-  lens_box_min: [-0.006, -0.008, -0.008]
-  lens_box_max: [0.000, 0.008, 0.008]
+  # CAD: where a gripper's mounting face lands, on the LEGO pins' collar,
+  # 4.78 mm out from the flange face. The lidar's and the magnet's
+  # intermediate mount sits there; a gripper goes on "via the lego pegs in
+  # the same way" (the operator), and its CAD was not given, so that it
+  # seats on the same collar is ESTIMATED.
+  tool_seat: 0.00478
+
+  # Teleop's body guard checks boxes and drops meshes
+  # (cartesian_teleop.LinkHull), so the plate is boxed as well as drawn.
+  # CAD: each part's tightest box at a turn of 0, 22.5 or 45 deg about link6
+  # +z, printed by the script. In link6's frame, metres; yaw in radians.
+  collision_boxes:
+    # The plate, and the ring that holds the flashlight to it.
+    plate: {size: [0.0559, 0.1128, 0.0133], xyz: [0.0021, -0.0021, -0.0018], yaw: 0.7854}
+    # The flashlight, a 25.4 mm cylinder through the plate.
+    flashlight: {size: [0.0254, 0.0254, 0.0254], xyz: [-0.0252, 0.0252, -0.0078], yaw: 0.0}
+    # The cable's strain relief, down the arm's side under the camera.
+    cable_relief: {size: [0.0559, 0.0400, 0.0816], xyz: [0.0278, -0.0278, -0.0391], yaw: 0.7854}
+    # Its clamp, over the plate under the camera.
+    cable_clamp: {size: [0.0400, 0.0559, 0.0032], xyz: [0.0278, -0.0278, 0.0065], yaw: -0.7854}
+    # The camera, its standoffs under it.
+    camera: {size: [0.0380, 0.0380, 0.0227], xyz: [0.0275, -0.0275, 0.0179], yaw: 0.7854}
+
+  # The twin's sim_wrist view (D-038): a Gazebo camera on wrist_camera_link
+  # itself, so it sees what this camera does, upside down as it does, and
+  # the station's tile turns it over as it does the real one's
+  # (camera_view.FLIPPED_AT_START). gz renders along the link's +x with +z
+  # up, which is how wrist_camera_link is built.
+  sensor:
+    # DERIVED from the camera's own calibration
+    # (config/cameras/calibration/wrist_1600x1200.yaml, 2026-10-29):
+    # 2 atan(800 / fx), fx 1337.11 px, 61.8 deg. Its distortion is not
+    # simulated.
+    hfov: 1.0783
+    # The sim bracket's (arducam_wrist.yaml): 4:3 as the real 1600x1200, at
+    # a size the twin renders cheaply.
+    width: 320
+    height: 240
+    update_rate: 10.0
+    near: 0.02      # ESTIMATED: closer than the jaws can hold anything
+    far: 5.0        # ESTIMATED: past the far wall of the enclosure
+
+  # ESTIMATED: the printed parts' CAD volume as solid PLA, 85 g, which a
+  # print's infill makes less; the camera's 15 g (arducam_wrist.yaml) and the
+  # flashlight's 16 g, its volume as PLA. 0.10 kg, put at the plate's box.
+  mass: 0.10

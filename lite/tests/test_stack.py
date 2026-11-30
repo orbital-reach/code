@@ -48,10 +48,13 @@ def test_the_tool_choice_is_the_stations_own_file_in_lites_folder(tmp_path):
     assert app.choose_tool(tmp_path) == stack.DEFAULT_TOOL
 
 
-def test_teleop_gets_the_station_screen_arms_walls_and_poses(tmp_path):
+def test_teleop_gets_no_walls_but_the_floor_and_the_screen_arms_poses(tmp_path):
     got = stack.teleop_parameters('adaptive_gripper', tmp_path)
-    assert got['ee_bounds_max'] == [0.361, 0.361, 0.767]
-    assert got['body_bounds_min'] == [-0.371, -0.371, 0.01]
+    far = stack.NO_WALLS_M
+    # enclosure.yaml's floor: ee 0.020, body 0.010; its walls 0.361 and 0.371 out.
+    assert got['ee_bounds_min'] == [-far, -far, 0.02] and got['ee_bounds_max'] == [far, far, far]
+    assert got['body_bounds_min'] == [-far, -far, 0.01]
+    assert got['body_bounds_max'] == [far, far, far]
     assert len(got['home_positions']) == 6 and len(got['park_positions_adaptive_gripper']) == 6
     assert got['park_store'] == str(tmp_path / 'arm_station' / 'rest_poses.yaml')
     assert got['park_store_read_only'] is True

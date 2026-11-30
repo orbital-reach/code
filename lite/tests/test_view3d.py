@@ -110,3 +110,32 @@ def test_an_orbit_camera_looks_at_its_focal_point():
     to_focal = np.array([0.1, 0.2, 0.3]) - camera.pose[:3, 3]
     assert np.allclose(forward, to_focal / np.linalg.norm(to_focal))
     assert np.isclose(np.linalg.norm(to_focal), 1.0)
+
+
+def counted(items, size=(80, 60)):
+    image = QImage(size[0], size[1], QImage.Format_RGB888)
+    painter = QPainter(image)
+    drawn = view3d.draw(painter, items, view3d.Camera(at(0.0, 0.0, 0.0), hfov=1.0), size[0],
+                        size[1], background=BLACK).drawn
+    painter.end()
+    return drawn
+
+
+def test_a_triangle_off_the_picture_is_not_painted(qapp):
+    red = (1.0, 0.0, 0.0, 1.0)
+    box = view3d.box((0.1, 0.1, 0.1))
+    ahead = counted([view3d.Item(box, at(1.0, 0.0, 0.0), red)])
+    aside = counted([view3d.Item(box, at(1.0, 3.0, 0.0), red)])     # well left of the view
+    assert ahead > 0 and aside == 0
+
+
+def test_a_huge_sheet_through_the_camera_is_cut_not_dropped(qapp):
+    """A scene's ground under the ARM VIEW's camera: a corner behind it (view3d._clip_near)."""
+    green = (0.0, 1.0, 0.0, 1.0)
+    camera = view3d.Camera(view3d.look_at((0.0, 0.0, 0.5), (1.0, 0.0, 0.0)), hfov=1.0)
+    sheet = view3d.box((6.0, 6.0, 0.002))
+    # Lit by itself: the test's one light shines along the floor, which it would leave black.
+    whole = picture([view3d.Item(sheet, at(0.0, 0.0, 0.0), green, glow=True)], camera)
+    cut = picture([view3d.Item(sheet, at(0.0, 0.0, 0.0), green, glow=True, clip=True)], camera)
+    assert rgb(whole, y=55) == (0, 0, 0)            # below the horizon: nothing, unclipped
+    assert rgb(cut, y=55)[1] > 0 and rgb(cut, y=5) == (0, 0, 0)

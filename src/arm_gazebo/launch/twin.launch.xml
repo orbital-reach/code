@@ -34,17 +34,20 @@
        description="Must match the arm being mirrored."/>
   <arg name="magnet_mount" default="none"
        description="Must match the arm being mirrored."/>
-  <!-- Kept for the sim_wrist view even where the real arm has no bracket,
-       which the station passes on: that view only exists on the bracket. -->
-  <arg name="camera_mount" default="arducam_wrist"
-       description="The wrist bracket, for the sim_wrist view. Same default
-                    as arm_bringup/launch/robot.launch.xml."/>
+  <!-- The real arm's printed plate, and its camera, which the sim_wrist
+       view rides on (2026-11-28): the station's arm wears it for every tool
+       (scripts/arm_stack.sh), so the twin does too. Until then the twin wore
+       the sim bracket for that view, which the real arm has not got. -->
+  <arg name="wrist_camera" default="arducam_flange"
+       description="The real arm's plate and camera, for the sim_wrist view."/>
+  <arg name="camera_mount" default="none"
+       description="The sim bracket. None: the plate is the real arm's camera."/>
   <arg name="partition" default="arm_station_twin"
        description="GZ_PARTITION for this twin."/>
 
   <let name="tool" value="$(find-pkg-prefix arm_gazebo)/lib/arm_gazebo/twin_description.py"/>
   <let name="twin_urdf"
-       value="$(command '$(var tool) urdf --end-effector $(var end_effector) --camera-mount $(var camera_mount) --lidar-mount $(var lidar_mount) --magnet-mount $(var magnet_mount)')"/>
+       value="$(command '$(var tool) urdf --end-effector $(var end_effector) --wrist-camera $(var wrist_camera) --camera-mount $(var camera_mount) --lidar-mount $(var lidar_mount) --magnet-mount $(var magnet_mount)')"/>
 
   <set_env name="GZ_PARTITION" value="$(var partition)"/>
 

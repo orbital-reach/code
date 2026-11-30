@@ -4,10 +4,13 @@
        The electromagnet on the flange: the "magnet" tool setup (D-037).
 
        All numbers live in config/magnet_mounts/adafruit_3872.yaml, which
-       says where each came from. GEOMETRY IS A BOX around the magnet, for
+       says where each came from. ITS COLLISION IS BOXES, the printed post
+       the magnet sits at the tip of, its foot and the stack under it, for
        the reason the lidar's is: cartesian_teleop's body guard checks boxes
        and drops meshes, and PARK's clearance is held by the same corners
-       (test_magnet_mount_urdf.py).
+       (test_magnet_mount_urdf.py). It is DRAWN from the operator's CAD
+       (2026-11-28, meshes/arm_end/), in magnet_body's frame; a 20 mm box
+       on the flange face before.
 
        It brings its own tcp, at the middle of the magnet's face, the way a
        gripper brings one between its fingertips: turning the tool then
@@ -30,13 +33,14 @@
   <xacro:macro name="adafruit_3872" params="parent bracket_yaw:=0.0 tcp_yaw:=0.0">
     <link name="magnet_body">
       <visual>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry>
-          <box size="${mg['body'][0]} ${mg['body'][1]} ${mg['body'][2]}"/>
-        </geometry>
+        <geometry><mesh filename="package://arm_description/meshes/arm_end/magnet.stl"/></geometry>
         <material name="magnet_grey">
           <color rgba="0.55 0.56 0.58 1.0"/>
         </material>
+      </visual>
+      <visual>
+        <geometry><mesh filename="package://arm_description/meshes/arm_end/magnet_mount.stl"/></geometry>
+        <material name="arm_end_print"><color rgba="0.22 0.23 0.26 1.0"/></material>
       </visual>
       <collision>
         <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -44,6 +48,12 @@
           <box size="${mg['body'][0]} ${mg['body'][1]} ${mg['body'][2]}"/>
         </geometry>
       </collision>
+      <!-- The post's foot, at its back; then the stack under it, whose
+           numbers are from the flange face and turned on link6, so here
+           they come off the body's own height (the body is not turned on
+           link6). -->
+      <xacro:arm_end_box box="${dict(size=mg['foot'], yaw=0.0, xyz=[0.0, 0.0, (mg['foot'][2] - mg['body'][2]) / 2])}"/>
+      <xacro:arm_end_box box="${dict(size=mg['stack']['size'], yaw=mg['stack']['yaw'], xyz=[0.0, 0.0, mg['stack']['bottom'] + mg['stack']['size'][2] / 2 - mg['mount_thickness'] - mg['body'][2] / 2])}"/>
       <xacro:box_inertial mass="${mg['mass']}"
                           x="${mg['body'][0]}" y="${mg['body'][1]}" z="${mg['body'][2]}"/>
     </link>
