@@ -103,7 +103,7 @@ def make(urdf, bounds, end_effector, **overrides):
     merged.update(overrides)
     params += [Parameter(name, Parameter.Type.DOUBLE_ARRAY,
                          [float(v) for v in value])
-               for name, value in merged.items()]
+               for name, value in merged.items() if name != 'floor_z']
     return CartesianTeleop(parameter_overrides=params)
 
 

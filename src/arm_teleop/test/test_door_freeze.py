@@ -64,7 +64,7 @@ def make(urdf, bounds, door_freeze):
               Parameter('park_positions', Parameter.Type.DOUBLE_ARRAY, PARK)]
     params += [Parameter(name, Parameter.Type.DOUBLE_ARRAY,
                          [float(v) for v in value])
-               for name, value in bounds.items()]
+               for name, value in bounds.items() if name != 'floor_z']
     return CartesianTeleop(parameter_overrides=params)
 
 
@@ -90,7 +90,7 @@ def screen(ros, urdf, bounds):
     params = [Parameter('robot_description', Parameter.Type.STRING, urdf)]
     params += [Parameter(name, Parameter.Type.DOUBLE_ARRAY,
                          [float(v) for v in value])
-               for name, value in bounds.items()]
+               for name, value in bounds.items() if name != 'floor_z']
     node = CartesianTeleop(parameter_overrides=params)
     yield live(node)
     node.destroy_node()

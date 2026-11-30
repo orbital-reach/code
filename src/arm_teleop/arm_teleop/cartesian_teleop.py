@@ -359,6 +359,14 @@ HOME_RESULTS = (HOME_SET, HOME_NO_STORE, HOME_MOVING, HOME_NO_POSITION,
 # and test_lidar_mount_urdf.py hold the shipped poses; the gripper's own
 # line dips 5 mm under its rest, and stays 12.5 mm up.
 PARK_TABLE_CLEARANCE = 0.010
+# m - how far under the floor (floor_z) a rest pose's lowest corner may be
+# before PARK refuses it as a pose the arm cannot be in. The collision boxes
+# are bigger than the arm: the bare rest pose, which lay ON the table on
+# 2026-10-11, has link5's box corners 33.9 mm under the table. 40 mm keeps
+# that much slop. Every rest pose in mycobot_teleop.yaml was set with the
+# arm on a table at z = 0, and is 89-104 mm under the enclosure's floor of
+# 2026-11-30 (enclosure.yaml): PARK there would drive into the floor.
+PARK_BELOW_FLOOR = 0.040
 # Points checked along that line, ends included, as those tests do.
 PARK_LINE_SAMPLES = 121
 # m - slack in that check. The line's last point is the rest pose only to
@@ -1139,6 +1147,15 @@ class LinkHull:
     guard looser than the real gripper by centimetres. So each driving joint's
     range is sampled once, and every joint it drives is placed at
     multiplier * q + offset of that same sample.
+
+    The chain's first link is left out of the FLOOR test (FLOOR_EXEMPT)
+    when its joint turns about the base's own vertical: then no joint can
+    change its corners' heights, so its depth under the floor is the same in
+    every pose and says nothing about a move. On the myCobot that is link1,
+    joint 1's turning part, which since 2026-11-30 stands at the enclosure's
+    floor (enclosure.yaml) and would otherwise read 10 mm under body_bounds
+    for good - and, being the worst corner every time, hide any other link
+    going under it by as much. Its corners still count against the walls.
     """
 
     def __init__(self, robot, base_link, tip_link):
@@ -1165,6 +1182,15 @@ class LinkHull:
 
         self.corners = np.array(self._corner_list, dtype=float).reshape(-1, 3)
         self.owner = np.array(self._owner_list, dtype=int)
+        # The links whose height no joint changes (class docstring).
+        self.floor_exempt = []
+        if chain and chain[0].type in ('revolute', 'continuous'):
+            _, axis = joint_origin_and_axis(chain[0])
+            axis.Normalize()
+            if abs(abs(axis[2]) - 1.0) < 1e-9:
+                self.floor_exempt = [chain[0].child]
+        exempt = np.array([name in self.floor_exempt for name in self.names], dtype=bool)
+        self._floor_counts = ~exempt[self.owner] if len(self.owner) else exempt
         # One FK per SEGMENT rather than per group: the gripper puts four
         # groups (housing, both jaws, ee_mount) on the one segment.
         self._fk_segments = sorted(set(self.segments))
@@ -1362,6 +1388,7 @@ class LinkHull:
             return 0.0, None, None, None
         pts = self.points(fk_solver, q_jnt)
         over = np.concatenate((lo - pts, pts - hi), axis=1)   # (n, 6)
+        over[~self._floor_counts, 2] = -np.inf               # FLOOR_EXEMPT
         flat = int(np.argmax(over))
         corner, col = divmod(flat, 6)
         metres = float(over[corner, col])
@@ -1386,11 +1413,15 @@ class LinkHull:
                 + pos[self._corner_fk])
 
     def lowest(self, fk_solver, q_jnt):
-        """Return (z, link) of the lowest corner of any link at `q_jnt`."""
-        if not self.names:
+        """
+        Return (z, link) of the lowest corner of any link at `q_jnt`.
+
+        Not of a FLOOR_EXEMPT link, whose height no pose changes.
+        """
+        if not self.names or not self._floor_counts.any():
             return float('inf'), None
         pts = self.points(fk_solver, q_jnt)
-        corner = int(np.argmin(pts[:, 2]))
+        corner = int(np.argmin(np.where(self._floor_counts, pts[:, 2], np.inf)))
         return float(pts[corner, 2]), self.names[self.owner[corner]]
 
 
@@ -1530,6 +1561,11 @@ class CartesianTeleop(Node):
         # every mode. Same never-binding defaults as ee_bounds.
         self.declare_parameter('body_bounds_min', [-10.0, -10.0, -10.0])
         self.declare_parameter('body_bounds_max', [10.0, 10.0, 10.0])
+        # m - the enclosure's floor in the base frame (enclosure.yaml,
+        # interior_min z): what PARK's line keeps PARK_TABLE_CLEARANCE over,
+        # and what a rest pose may not lie under. 0.0, the base's own
+        # bottom, is the table the arm stood on before the enclosure.
+        self.declare_parameter('floor_z', 0.0)
         # rad/s at full axis deflection in JOINT_EDIT. Slower than a joint
         # can go on purpose: this mode exists for careful untangling, not
         # for covering ground. It is capped again by max_step below, so it
@@ -1648,6 +1684,7 @@ class CartesianTeleop(Node):
                                  dtype=float)
         self.body_max = np.array(self.get_parameter('body_bounds_max').value,
                                  dtype=float)
+        self.floor_z = float(self.get_parameter('floor_z').value)
         self.joint_jog_scale = float(self.get_parameter('joint_jog_scale').value)
         self.head_jog_scale = float(self.get_parameter('head_jog_scale').value)
         # As configured, which is NORMAL speed. The four attributes above are
@@ -1739,6 +1776,13 @@ class CartesianTeleop(Node):
                 self.get_logger().info(
                     f'PARK: {self.park_param} from {self.park_store}, set with SET '
                     f'REST POSE: {[round(v, 4) for v in stored]}')
+        if self.park_q and len(self.park_q) == self.n:
+            under = self._park_under_floor(self.park_q)
+            if under:
+                self.get_logger().warn(
+                    f'PARK: {self.park_param} is not used, as {under}; PARK '
+                    'does nothing until SET REST POSE saves one')
+                self.park_q = []
         if self.park_q:
             if len(self.park_q) != self.n:
                 raise RuntimeError(
@@ -3434,6 +3478,17 @@ class CartesianTeleop(Node):
         for name, v, (lo, hi) in zip(self.joint_names, q, self.base_limits):
             if not lo <= v <= hi:
                 return f'{name} is at {v:.4f} rad, outside [{lo:.4f}, {hi:.4f}]'
+        return self._park_under_floor(q)
+
+    def _park_under_floor(self, q):
+        """Why `q` lies under the floor, past PARK_BELOW_FLOOR, or None."""
+        # Its own solver: the configured pose is checked in __init__ before
+        # self.fk_solver is made.
+        fk = kdl.ChainFkSolverPos_recursive(self.chain)
+        z, link = self.hull.lowest(fk, self._to_jnt(q))
+        if z < self.floor_z - PARK_BELOW_FLOOR:
+            return (f'it puts {link} {(self.floor_z - z) * 1000:.0f} mm under '
+                    f'the floor (floor_z {self.floor_z:.3f} m)')
         return None
 
     def _park_line_breach(self, q_park, q_home=None):
@@ -3441,15 +3496,15 @@ class CartesianTeleop(Node):
         How far PARK's line from HOME into `q_park` dips too low, in metres.
 
         0.0 when it does not. Too low is below the higher of
-        PARK_TABLE_CLEARANCE and the lowest point of the arm at rest: the
-        line may come down to 10 mm off the table freely, and lower only as
+        PARK_TABLE_CLEARANCE over floor_z and the lowest point of the arm at
+        rest: the line may come down to 10 mm off the floor freely, and lower only as
         low as the operator's own rest pose goes. Any link or tool corner
         counts, gripper jaws across their range, as for the body guard.
         From `q_home` instead of HOME's pose when given, for SET HOME.
         """
         home = self.home_q if q_home is None else q_home
         z_rest, _ = self.hull.lowest(self.fk_solver, self._to_jnt(q_park))
-        floor = min(PARK_TABLE_CLEARANCE, z_rest)
+        floor = min(self.floor_z + PARK_TABLE_CLEARANCE, z_rest)
         worst = 0.0
         for s in np.linspace(0.0, 1.0, PARK_LINE_SAMPLES):
             q = [h + s * (p - h) for h, p in zip(home, q_park)]
@@ -3499,7 +3554,7 @@ class CartesianTeleop(Node):
             log.warn(
                 f"SET REST POSE: refused, PARK's line from HOME would take the "
                 f'arm {breach * 1000:.1f} mm lower than both its rest and '
-                f'{PARK_TABLE_CLEARANCE * 1000:.0f} mm off the table')
+                f'{PARK_TABLE_CLEARANCE * 1000:.0f} mm off the floor')
             return PARK_PATH_TOO_LOW
         try:
             save_park_pose(self.park_store, self.park_param, q)
@@ -3537,7 +3592,7 @@ class CartesianTeleop(Node):
                 return HOME_PATH_TOO_LOW, (
                     f"PARK's line from it would take the arm "
                     f'{breach * 1000:.1f} mm lower than both its rest and '
-                    f'{PARK_TABLE_CLEARANCE * 1000:.0f} mm off the table')
+                    f'{PARK_TABLE_CLEARANCE * 1000:.0f} mm off the floor')
         return None
 
     def _adopt_stored_home(self):

@@ -75,7 +75,7 @@ def make(tool, bounds):
     ]
     params += [Parameter(name, Parameter.Type.DOUBLE_ARRAY,
                          [float(v) for v in value])
-               for name, value in bounds.items()]
+               for name, value in bounds.items() if name != 'floor_z']
     return CartesianTeleop(parameter_overrides=params)
 
 

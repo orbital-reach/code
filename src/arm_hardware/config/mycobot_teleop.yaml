@@ -25,6 +25,15 @@
 # under the floor bound, the tool 7 mm below the base plane - which is why it
 # can only be reached by that one rehearsed line.
 #
+# 2026-11-30: EVERY REST POSE BELOW IS REFUSED in the enclosure. They were
+# set or searched with the arm on a table at z 0 (the base's bottom); the
+# enclosure's floor is 70 mm higher, where joint 1 begins (enclosure.yaml),
+# and by FK each lies 89-104 mm under it. cartesian_teleop refuses a rest
+# pose more than PARK_BELOW_FLOOR under floor_z, so PARK does nothing for a
+# tool until SET REST POSE saves one in rest_poses.yaml - as the operator's
+# magnet pose of 2026-11-20 is, 9 mm over the floor. They are kept for the
+# table, where test_floor_height.py shows they still stand.
+#
 # SET REST POSE in the station (D-035) saves a pose per tool in
 # ~/.config/arm_station/rest_poses.yaml, which wins over the ones below for
 # that tool on that machine. SET HOME (D-044) saves a home per tool in the

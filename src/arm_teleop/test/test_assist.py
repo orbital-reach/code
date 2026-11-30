@@ -228,7 +228,7 @@ def arm(ros, urdf, bounds):
               Parameter('tip_link', Parameter.Type.STRING, 'tcp'),
               Parameter('default_mode', Parameter.Type.STRING, 'HEAD')]
     params += [Parameter(n, Parameter.Type.DOUBLE_ARRAY, [float(v) for v in value])
-               for n, value in bounds.items()]
+               for n, value in bounds.items() if n != 'floor_z']
     node = CartesianTeleop(parameter_overrides=params)
     live = Arm(node)
     live.feedback(START)

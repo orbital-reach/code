@@ -718,7 +718,7 @@ def station(request):
         Parameter('home_positions', Parameter.Type.DOUBLE_ARRAY,
                   [float(v) for v in home]),
         *[Parameter(name, Parameter.Type.DOUBLE_ARRAY, [float(v) for v in value])
-          for name, value in bounds.items()],
+          for name, value in bounds.items() if name != 'floor_z'],
     ])
     live = Arm(node)
     live.feedback(home)
@@ -1153,7 +1153,7 @@ def enclosed(urdf):
     node = CartesianTeleop(parameter_overrides=[
         Parameter('robot_description', Parameter.Type.STRING, urdf),
         *[Parameter(name, Parameter.Type.DOUBLE_ARRAY, [float(v) for v in value])
-          for name, value in bounds.items()],
+          for name, value in bounds.items() if name != 'floor_z'],
     ])
     live = Arm(node)
     live.blocked_sent = []

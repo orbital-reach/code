@@ -66,7 +66,7 @@ def make(urdf, bounds, store=None, end_effector=None, read_only=None, **arrays):
     if end_effector is not None:
         params.append(Parameter('end_effector', Parameter.Type.STRING, end_effector))
     params += [Parameter(name, Parameter.Type.DOUBLE_ARRAY, [float(v) for v in value])
-               for name, value in bounds.items()]
+               for name, value in bounds.items() if name != 'floor_z']
     params += [Parameter(name, Parameter.Type.DOUBLE_ARRAY, [float(v) for v in value])
                for name, value in arrays.items()]
     return CartesianTeleop(parameter_overrides=params)

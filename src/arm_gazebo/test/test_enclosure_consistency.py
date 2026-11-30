@@ -60,6 +60,15 @@ def test_body_bounds_match_interior_minus_body_margin():
             f'but interior_max[{axis}] - body_margin is {want_hi}')
 
 
+def test_floor_z_is_the_interior_floor():
+    """PARK's clearance is measured over floor_z: it must be the box's floor."""
+    cfg = yaml.safe_load(CONFIG.read_text())
+    enc = cfg['enclosure']['ros__parameters']
+    params = cfg['cartesian_teleop']['ros__parameters']
+    assert abs(params['floor_z'] - enc['interior_min'][2]) < 1e-9, (
+        params['floor_z'], enc['interior_min'][2])
+
+
 def test_margin_does_not_invert_the_box():
     """A margin wider than half the box would put min above max."""
     cfg = yaml.safe_load(CONFIG.read_text())

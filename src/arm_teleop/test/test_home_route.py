@@ -36,9 +36,20 @@ SRC = pathlib.Path(__file__).resolve().parents[2]
 REAL_ARM = yaml.safe_load(
     (SRC / 'arm_hardware' / 'config' / 'mycobot_teleop.yaml').read_text()
 )['cartesian_teleop']['ros__parameters']
-BOUNDS = yaml.safe_load(
+# The enclosure as it was until 2026-11-30, with its floor at the base's
+# bottom (z 0), where the starts below and the gripper's rest pose were
+# found. The real floor is 70 mm higher (enclosure.yaml), where every one of
+# them lies under it, and PARK refuses that rest pose (PARK_BELOW_FLOOR).
+# HOME's way home does not depend on the floor's height, so it is tested
+# here as it was measured: on the table, with these bounds.
+SHIPPED = yaml.safe_load(
     (SRC / 'arm_description' / 'config' / 'enclosure.yaml').read_text()
 )['cartesian_teleop']['ros__parameters']
+BOUNDS = {'ee_bounds_min': [-0.361, -0.361, 0.020],
+          'ee_bounds_max': [0.361, 0.361, 0.767],
+          'body_bounds_min': [-0.371, -0.371, 0.010],
+          'body_bounds_max': [0.371, 0.371, 0.777],
+          'floor_z': 0.0}
 HOME = [float(v) for v in REAL_ARM['home_positions']]
 PARK = [float(v) for v in REAL_ARM['park_positions_adaptive_gripper']]
 # The tool 5 cm up behind the arm, 14 deg off straight down. HOME's old
@@ -162,6 +173,12 @@ def dense(qs, step):
 @pytest.fixture(scope='module')
 def arm():
     return RealArm()
+
+
+def test_only_the_floor_and_ceiling_differ_from_the_shipped_enclosure():
+    for key in ('ee_bounds_min', 'ee_bounds_max', 'body_bounds_min', 'body_bounds_max'):
+        assert BOUNDS[key][:2] == pytest.approx(SHIPPED[key][:2]), key
+    assert SHIPPED['floor_z'] > BOUNDS['floor_z']
 
 
 def test_the_starts_are_low_inside_the_walls_and_as_described(arm):
@@ -387,7 +404,9 @@ def node(arm):
               Parameter('end_effector', Parameter.Type.STRING, 'adaptive_gripper'),
               Parameter('home_positions', Parameter.Type.DOUBLE_ARRAY, HOME),
               Parameter('park_positions_adaptive_gripper', Parameter.Type.DOUBLE_ARRAY, PARK)]
-    params += [Parameter(name, Parameter.Type.DOUBLE_ARRAY, [float(v) for v in value])
+    params += [Parameter(name, Parameter.Type.DOUBLE, float(value))
+               if isinstance(value, (int, float)) else
+               Parameter(name, Parameter.Type.DOUBLE_ARRAY, [float(v) for v in value])
                for name, value in BOUNDS.items()]
     n = CartesianTeleop(parameter_overrides=params)
     yield n

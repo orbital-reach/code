@@ -103,7 +103,7 @@ def make(urdf, bounds, **overrides):
     params = [Parameter('robot_description', Parameter.Type.STRING, urdf)]
     params += [Parameter(name, Parameter.Type.DOUBLE_ARRAY,
                          [float(v) for v in value])
-               for name, value in bounds.items()]
+               for name, value in bounds.items() if name != 'floor_z']
     params += [Parameter(name, Parameter.Type.DOUBLE_ARRAY, value)
                for name, value in overrides.items()]
     return CartesianTeleop(parameter_overrides=params)
@@ -291,7 +291,7 @@ def make_fitted(urdf, bounds, end_effector, **arrays):
               Parameter('end_effector', Parameter.Type.STRING, end_effector)]
     params += [Parameter(name, Parameter.Type.DOUBLE_ARRAY,
                          [float(v) for v in value])
-               for name, value in bounds.items()]
+               for name, value in bounds.items() if name != 'floor_z']
     params += [Parameter(name, Parameter.Type.DOUBLE_ARRAY, value)
                for name, value in arrays.items()]
     return CartesianTeleop(parameter_overrides=params)

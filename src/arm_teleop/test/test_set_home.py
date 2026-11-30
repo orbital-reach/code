@@ -42,9 +42,19 @@ def urdf():
 
 @pytest.fixture(scope='module')
 def bounds():
+    """
+    The shipped enclosure with its floor at the table (z 0) it had until 2026-11-30.
+
+    TOO_LOW and the shipped rest pose were found there; the real floor is
+    70 mm higher (enclosure.yaml), and TOO_LOW is 37 mm under it.
+    """
     share = pathlib.Path(get_package_share_directory('arm_description'))
-    return yaml.safe_load((share / 'config' / 'enclosure.yaml').read_text())[
+    found = yaml.safe_load((share / 'config' / 'enclosure.yaml').read_text())[
         'cartesian_teleop']['ros__parameters']
+    table = {name: list(value) for name, value in found.items() if name != 'floor_z'}
+    table['ee_bounds_min'][2] = 0.020
+    table['body_bounds_min'][2] = 0.010
+    return table
 
 
 @pytest.fixture
