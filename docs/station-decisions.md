@@ -4960,3 +4960,84 @@ one in ordinary running (two devices silent together for 10 s); the
 OptiPlex's nodes found to keep talking through a stop (the notice would
 then show at once, and the network wait would be moot); or the router
 moved to the station's side of the stop, which needs no change here.
+
+### D-081 · The icon builds the workspace when `src/` has changed, and a failed start keeps its window
+*2026-11-30. In `main` (`860ce76`, merged as `f25a9c6`) on
+`orbitalreach-latitude`, and run there once as the icon runs it: 50 s, all
+10 packages. Not yet started from the icon itself, and not on the OptiPlex,
+which gets it by `git pull`. The evidence is `station-gui-testing.md` s4,
+"Why a new feature stopped the icon".*
+
+The user: "often, we would add a new feature and build, and then the icon
+would stop working. can you figure out why and then fix?"
+
+Why: `install/` is half live. Every Python package is an egg-link to
+`src/` and every CMake package's launch, config, URDF and mesh file a
+symlink, so an edit to an existing file is in the icon at the merge, and a
+new file, node, package or dependency only once its package is built in
+`~/arm_ws`. A feature usually brings both. "And build" was true too: the
+session that added `enclosure_real_floor.yaml` built `arm_description`,
+into a scratch overlay on its branch (the roadmap's evidence for the real
+enclosure's floor), not into the `install/` an icon runs, and a missing
+params file is only a WARNING to launch. The cases are listed in
+`scripts/install_sync.py`. And the terminal window that should have shown
+why closed with the script: GNOME Terminal's `exit-action` is `close` on
+`orbitalreach-latitude` (the station host's was not read).
+
+- **`run_station.sh` runs `scripts/install_sync.py` after sourcing ROS and
+  before sourcing `install/`.** It fingerprints every file under `src/`
+  (path, executable bit, contents; `__pycache__`, `.pytest_cache` and
+  `.egg-info` skipped), and when that differs from the fingerprint its last
+  build saved, or a package in `src/` has no folder in `install/`, it runs
+  `colcon build --symlink-install` for the whole workspace, under a lock in
+  `build/`. The fingerprint is taken before the build and saved only after
+  one that succeeded, in `build/station_install.stamp`. A failed build is
+  said, and the station starts on what was built before.
+- **`run_station.sh --check` says which**: `install : up to date with src/`
+  or `build due (...)`. It never builds.
+- **A failed start keeps its window** until Enter (`hold_window()`): from
+  `die`, or from `cleanup()` when the GUI never ran or closed with an error
+  inside its first minute. Never under `--check`, never without a terminal,
+  and never for 129, 130 or 143 (the window closed, Ctrl-C, `kill_sim.sh`).
+
+**Rejected:**
+- *A build after each merge, from a git hook*: hooks are not in the repo
+  unless `core.hooksPath` is set, they run in the committing session's
+  environment (VS Code's snap one kills Python here, exit 127,
+  `station-gui-testing.md` s4), and every commit of every session would
+  pay for a build. The icon's start is the one moment `install/` has to be
+  right, and it runs in the icon's own environment.
+- *Building only the packages that changed*: picking packages is how
+  2026-10-24 failed (`arm_station` before the new `arm_interfaces`), and a
+  whole build with nothing to do took 6.7 s.
+- *Building at every start*: those 6.7 s on every click, for nothing; the
+  fingerprint takes 0.06 s.
+- *Looking only for what is missing* (entry points, `share/` files): it
+  misses a new dependency in `package.xml` or `setup.py` and a changed
+  message in `arm_interfaces`. The fingerprint builds more often than it
+  must, which costs seconds, rather than less often, which cost the icon.
+- *Refusing to start after a failed build*: what was built before is what
+  ran before; the error is on the screen and the next start tries again.
+- *Holding the window on any failed exit*: whether the station exits 0 on a
+  normal close was not measured (run headless here, it starts its twin), so
+  only a start is held.
+
+**Known limits:** the first click after an update waits for the build: 51 s
+from nothing and 50 s on `~/arm_ws` when `arm_interfaces` was rebuilt, 6.7
+s with nothing to build. A build by hand saves no fingerprint, so the next
+start builds again. The build is always `--symlink-install`, so a machine
+whose packages were built as copies (the demo laptop's `arm_station` may
+be) becomes symlinked at its first start. It installs whatever is in
+`src/` then, a peer's uncommitted files included; since 2026-11-22
+sessions work in worktrees, and an egg-link makes such edits live anyway.
+A peer's own `colcon build` takes no lock. Only `src/` is fingerprinted;
+`colcon list` found no package outside it (2026-11-30). The Power Switches
+icon, `panel_keeper`, `run_robot.sh` and `run_sim.sh` still need a build by
+hand. The held window was tested on a pty, not in GNOME Terminal.
+
+**What would overturn it:** the wait on the first click after an update
+proving too long for the exhibit (then build at merge time, in a clean
+environment); a failed build leaving `install/` worse than before it, so
+that a station which would have started does not; or the workspace going
+back to copy installs, where every edit needs a build (this would still be
+right, and would build after every change).
