@@ -31,7 +31,8 @@
 #
 # 2026-11-18: the operator: a corner camera may hang anywhere within 7 in
 # (0.18 m) of its corner, so error_m 0.18 for the four corners (was 0.10);
-# the ceiling they hang from is 0.787 m up (enclosure.yaml).
+# the ceiling they hang from is 0.787 m over the floor (enclosure.yaml; the
+# floor is 0.070 m up in base_link since 2026-11-30, so the ceiling 0.857).
 #
 # 2026-11-18, later: tag_objects starts each camera here, and learns a
 # better place from tags the arm camera sees with it (D-074,

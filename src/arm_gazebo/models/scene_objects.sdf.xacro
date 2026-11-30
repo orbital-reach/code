@@ -15,8 +15,14 @@
        MEASURED 2026-09-16 rather than assumed: a nested box spawned 30 mm in
        the air fell and came to rest at exactly its half-height, z = 0.035. -->
   <xacro:arg name="scene_config" default=""/>
+  <!-- arm_description's enclosure.yaml: its interior_min z is the floor the
+       objects stand on, 0.070 over the ground plane since 2026-11-30, where
+       the world's raised floor is (arm_world.sdf.xacro). -->
+  <xacro:arg name="enclosure_config" default=""/>
   <xacro:property name="scene"
     value="${xacro.load_yaml('$(arg scene_config)')['scene_objects']}"/>
+  <xacro:property name="floor_z"
+    value="${xacro.load_yaml('$(arg enclosure_config)')['enclosure']['ros__parameters']['interior_min'][2]}"/>
   <xacro:property name="mass" value="${scene['mass']}"/>
   <xacro:property name="mu" value="${scene['friction']}"/>
 
@@ -51,7 +57,7 @@
         <xacro:property name="sy" value="${o['size'][1]}"/>
         <xacro:property name="sz" value="${o['size'][2]}"/>
         <model name="${o['name']}">
-          <pose>${o['xy'][0]} ${o['xy'][1]} ${sz / 2.0 + lift} 0 0 ${o['yaw']}</pose>
+          <pose>${o['xy'][0]} ${o['xy'][1]} ${floor_z + sz / 2.0 + lift} 0 0 ${o['yaw']}</pose>
           <link name="body">
             <inertial>
               <mass>${mass}</mass>
@@ -78,7 +84,7 @@
         <xacro:property name="r" value="${o['radius']}"/>
         <xacro:property name="h" value="${o['length']}"/>
         <model name="${o['name']}">
-          <pose>${o['xy'][0]} ${o['xy'][1]} ${h / 2.0 + lift} 0 0 ${o['yaw']}</pose>
+          <pose>${o['xy'][0]} ${o['xy'][1]} ${floor_z + h / 2.0 + lift} 0 0 ${o['yaw']}</pose>
           <link name="body">
             <inertial>
               <mass>${mass}</mass>

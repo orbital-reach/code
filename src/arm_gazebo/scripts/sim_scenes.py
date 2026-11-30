@@ -38,8 +38,8 @@ out here each tick and shown by moving the blocks:
   is off the edge of what it would land on, it tips off that and falls past.
 - **The arm passes through everything.** There is nothing to collide with.
 - **A block on the floor goes back where it started** after RESPAWN_S. The
-  arm cannot reach the floor (teleop stops the `tcp` 50 mm above it), and a
-  mission must never be left with a block nobody can get.
+  gripper cannot get down to the floor (teleop holds every link and jaw
+  over it), and a mission must never be left with a block nobody can get.
 - **A goal is a tower or a set of places.** `goal: {platform, count}`
   is met when that many blocks stand stacked on the platform, any of
   them in any order. `goal: {places: [{platform, block}, ...]}`
@@ -57,6 +57,14 @@ lays a coloured sheet over the world's grey floor, and `sky` stands glowing
 walls far out, with stars if asked. The rules above read only the things'
 own shapes, so none of this changes what can be picked up or stacked.
 
+**Everything stands on the enclosure's floor** (2026-11-30): its height in
+base_link is enclosure.yaml's interior_min z (enclosure_floor), 0.070 m,
+where joint 1 begins, and not base_link's 0, the bottom of the arm's base.
+A scene file's heights are from the floor, as they always were: a
+platform's foot is on it, a decor's xyz is over it, and a height block
+code asks for (`add`) is above it. Every other number here is base_link's:
+where a block is, where the `tcp` is, what the snapshot says.
+
 **A thing may carry a printed tag's number** (`tag: 7`, D-062): it then
 stands for the station's object with that tag, as a real thing with the
 tag stuck on it would. The twin's views report it as a tag they see
@@ -71,6 +79,7 @@ Usage, to list the installed scenes:
 """
 
 from dataclasses import dataclass, field, replace
+import functools
 import math
 from pathlib import Path
 import re
@@ -167,6 +176,32 @@ class SceneError(ValueError):
     def __init__(self, problems):
         self.problems = tuple(problems)
         super().__init__('; '.join(self.problems))
+
+
+@functools.lru_cache(maxsize=None)
+def enclosure_floor(share_dir=None) -> float:
+    """
+    Return the enclosure's floor in base_link, m: what everything stands on.
+
+    enclosure.yaml's interior_min z, from arm_description's share (or
+    `share_dir`'s config/). Read once: the floor does not move while the twin
+    runs. 0.070 since 2026-11-30, where joint 1 begins; it was base_link's 0,
+    the bottom of the arm's base, before. Raises SceneError if unreadable:
+    a scene on a floor guessed at would float, or sink, out of reach.
+    """
+    if share_dir is None:
+        from ament_index_python.packages import get_package_share_directory
+        share_dir = get_package_share_directory('arm_description')
+    path = Path(share_dir) / 'config' / 'enclosure.yaml'
+    try:
+        floor = yaml.safe_load(path.read_text(encoding='utf-8'))[
+            'enclosure']['ros__parameters']['interior_min'][2]
+    except (OSError, yaml.YAMLError, KeyError, IndexError, TypeError) as error:
+        raise SceneError([f'the enclosure floor cannot be read from {path}: {error!r}'])
+    if isinstance(floor, bool) or not isinstance(floor, (int, float)) \
+            or not math.isfinite(floor):
+        raise SceneError([f'{path}: interior_min z must be a number, m'])
+    return float(floor)
 
 
 @dataclass(frozen=True)
@@ -268,6 +303,10 @@ class Scene:
     # The last background block code asked for (BACKGROUNDS); '' = the
     # scene's own look.
     background: str = ''
+    # m, base_link: the floor everything stands on (module docstring). Its
+    # platforms' feet and its decor are already on it; the rules land a
+    # dropped block on it, and block code's heights count from it.
+    floor: float = field(default_factory=enclosure_floor)
 
 
 # --- scene files ------------------------------------------------------------
@@ -284,8 +323,13 @@ def scene_names(directory) -> list:
                   if NAME_PATTERN.match(p.stem))
 
 
-def load_scene(directory, name: str) -> Scene:
-    """Return the scene called `name` in `directory`. Raises SceneError."""
+def load_scene(directory, name: str, floor=None) -> Scene:
+    """
+    Return the scene called `name` in `directory`, standing on `floor`.
+
+    `floor` in base_link, m; None is the enclosure's (enclosure_floor).
+    Raises SceneError.
+    """
     if not isinstance(name, str) or not NAME_PATTERN.match(name):
         raise SceneError([f'{name!r} is not a scene name'])
     path = Path(directory) / (name + SCENE_SUFFIX)
@@ -295,7 +339,7 @@ def load_scene(directory, name: str) -> Scene:
         raise SceneError([f'there is no scene called {name!r} in {directory}'])
     except (OSError, yaml.YAMLError) as error:
         raise SceneError([f'{path} cannot be read: {error}'])
-    return parse_scene(name, data)
+    return parse_scene(name, data, floor)
 
 
 def _numbers(value, count) -> bool:
@@ -506,8 +550,21 @@ def _places_goal(name, raw, platforms, blocks, problems) -> Goal | None:
     return Goal(platform=places[0][0], count=len(places), ring=ring, places=tuple(places))
 
 
-def parse_scene(name: str, data) -> Scene:
-    """Build a Scene from a scene file's contents. Raises SceneError."""
+def on_floor(decor: Decor, floor: float) -> Decor:
+    """`decor` as a scene file or a backdrop gives it, over the floor at `floor`."""
+    x, y, z = decor.xyz
+    return replace(decor, xyz=(x, y, z + floor))
+
+
+def parse_scene(name: str, data, floor=None) -> Scene:
+    """
+    Build a Scene from a scene file's contents, standing on `floor`.
+
+    The file's heights are from the floor: its platforms stand on it and its
+    decor is lifted onto it. `floor` as load_scene's. Raises SceneError.
+    """
+    if floor is None:
+        floor = enclosure_floor()
     if not isinstance(data, dict) or not isinstance(data.get('scene'), dict):
         raise SceneError([f'{name}: the file has no "scene:" mapping'])
     data = data['scene']
@@ -571,9 +628,11 @@ def parse_scene(name: str, data) -> Scene:
         problems.append(f'{name}: walls must be true or false')
     if problems:
         raise SceneError(problems)
-    return Scene(name=name, label=label.strip(), platforms=tuple(platforms),
-                 blocks=tuple(blocks), goal=goal, decor=tuple(decor), light=light,
-                 walls=walls is not False)
+    return Scene(name=name, label=label.strip(),
+                 platforms=tuple(replace(p, z=floor) for p in platforms),
+                 blocks=tuple(blocks), goal=goal,
+                 decor=tuple(on_floor(d, floor) for d in decor), light=light,
+                 walls=walls is not False, floor=floor)
 
 
 # --- poses --------------------------------------------------------------------
@@ -915,7 +974,7 @@ class SceneWorld:
             under = [s for s in supports
                      if s.under(x, y, margin=half) and s.bottom < centre_z - HEIGHT_EPS]
             if not under:
-                return 0.0, None
+                return self.scene.floor, None
             highest = max(under, key=lambda s: s.top)
             if highest.under(x, y) or moved >= TIP_MAX:
                 return highest.top, highest.name
@@ -1194,7 +1253,8 @@ class SceneWorld:
     def add(self, kind, rgba, xy, colour_name='', z=0.0) -> Thing:
         """A new thing of a Kind (config/things.yaml) at xy, dropped onto what is
         there; in its own colours where rgba is None. With `z` (m, its
-        bottom) above that, it stays there in the air instead."""
+        bottom, over the floor: block code's height) above that, it stays
+        there in the air instead."""
         self._check_place(xy)
         if not math.isfinite(z) or z < 0.0 or z > EDIT_HEIGHT:
             raise EditError(f'The height can be 0 to {EDIT_HEIGHT / GRID_SQUARE_M:g} '
@@ -1213,7 +1273,7 @@ class SceneWorld:
         # gripper meets a flat side.
         yaw = math.atan2(xy[1], xy[0]) if kind.pickable else 0.0
         thing = replace(kind.thing, name=name, xy=(float(xy[0]), float(xy[1])), yaw=yaw,
-                        z=float(z), floats=kind.pickable and z > HEIGHT_EPS)
+                        z=self.scene.floor + float(z), floats=kind.pickable and z > HEIGHT_EPS)
         if rgba is not None:
             thing = _tinted(thing, rgba)
         self.added.add(name)
@@ -1309,7 +1369,7 @@ class SceneWorld:
         """The sky or the ground (SKY_NAME, GROUND_NAME): (rgba, stars, seed), or
         None for none. Returns the Decor now there, or None."""
         make = {SKY_NAME: sky_decor, GROUND_NAME: ground_decor}[which]
-        decor = make(*settings) if settings is not None else None
+        decor = on_floor(make(*settings), self.scene.floor) if settings is not None else None
         kept = tuple(d for d in self.scene.decor if d.name != which)
         self.scene = replace(self.scene, decor=((decor,) if decor else ()) + kept)
         return decor
@@ -1326,7 +1386,7 @@ class SceneWorld:
             raise EditError(f'The background can be {", ".join(BACKGROUNDS)}.')
         import backdrops
         found = backdrops.backdrop(name)
-        scenery = Decor(SCENERY_NAME, (0.0, 0.0, 0.0), 0.0, found.scenery) \
+        scenery = Decor(SCENERY_NAME, (0.0, 0.0, self.scene.floor), 0.0, found.scenery) \
             if found.scenery else None
         self.scene = replace(self.scene, walls=found.walls, background=name)
         return [(SKY_NAME, self.set_decor(SKY_NAME, found.sky)),
@@ -1339,7 +1399,8 @@ class SceneWorld:
     def set_grid(self, on: bool):
         """The floor grid and axes (backdrops.grid), or none. The Decor or None."""
         import backdrops
-        grid = Decor(GRID_NAME, (0.0, 0.0, 0.0), 0.0, backdrops.grid()) if on else None
+        grid = Decor(GRID_NAME, (0.0, 0.0, self.scene.floor), 0.0,
+                     backdrops.grid()) if on else None
         return self._put_decor(GRID_NAME, grid)
 
     def set_light(self, light='day', colour=None):
@@ -1432,7 +1493,7 @@ def block_code_look(scene):
     drawn. Only their drawing: teleop's invisible walls are another matter
     (block code's "turn the invisible walls" block)."""
     import backdrops
-    grid = Decor(GRID_NAME, (0.0, 0.0, 0.0), 0.0, backdrops.grid())
+    grid = Decor(GRID_NAME, (0.0, 0.0, scene.floor), 0.0, backdrops.grid())
     kept = tuple(d for d in scene.decor if d.name != GRID_NAME)
     return replace(scene, walls=False, decor=(grid,) + kept)
 
@@ -1659,7 +1720,7 @@ def beacon(scene: Scene) -> Thing | None:
     height = pad.height + goal.count * tallest + 0.03
     return Thing(name=BEACON_NAME, shape='cylinder',
                  size=(2.0 * radius, 2.0 * radius, height), xy=pad.xy, yaw=0.0,
-                 rgba=(0.2, 1.0, 0.35, 0.15))
+                 rgba=(0.2, 1.0, 0.35, 0.15), z=pad.z)
 
 
 GOAL_RINGS = ('floor', 'top')
@@ -1697,7 +1758,7 @@ def beacons(scene: Scene) -> list:
         thing = Thing(name=f'{BEACON_NAME}_{i + 1}', shape='cylinder',
                       size=(2.0 * radius, 2.0 * radius,
                             pad.height + blocks[block].height + 0.03),
-                      xy=pad.xy, yaw=0.0, rgba=(0.2, 1.0, 0.35, 0.15))
+                      xy=pad.xy, yaw=0.0, rgba=(0.2, 1.0, 0.35, 0.15), z=pad.z)
         out.append((thing.name, thing, beacon_ring_lift(scene, platform)))
     return out
 

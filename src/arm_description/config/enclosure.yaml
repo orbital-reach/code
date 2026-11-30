@@ -7,6 +7,11 @@
 #   3. arm_teleop/enclosure_markers                 -> RViz MarkerArray
 #   4. arm_station's radar (radar/node.py) and block coding's picture
 #      (blocks/picture.py)                          -> walls drawn
+#   5. arm_gazebo's twin_scene and Station Lite (sim_scenes.enclosure_floor)
+#                                                   -> the floor a mission's
+#                                                      things stand on
+#   6. arm_vision's tag_objects (camera_place.py)   -> the ceiling the fixed
+#                                                      cameras hang from
 #
 # It lives in arm_description, not arm_gazebo, because 2 and 3 are not about
 # simulation: the enclosure is a physical box the real arm stands in, and the
@@ -51,25 +56,42 @@ enclosure:
     # with it) to the ceiling the corner cameras hang from is about 2 ft 7 in,
     # 0.787 m. The 3.5 ft was not the inside height.
     # NOT MEASURED: a groupmate is being asked, and the centring is assumed.
-    # 2026-11-30: THE REAL FLOOR IS NOT z = 0. base_link's 0 is the bottom of
-    # the base block; the operator: "the actual floor of the enclosure is
-    # about at the bottom of joint 1", 0.070 m up. The REAL ARM's launch
-    # (robot.launch.xml, real_arm) loads enclosure_real_floor.yaml after this
-    # file, which raises its floor and ceiling by that much; this file stays
-    # the simulation's until its scenes are raised too (the operator: real
-    # arm first, the simulation later). See that file for the evidence.
-    # Until then it was +-0.30 x 0.45, chosen smaller than the arm's reach
+    # 2026-11-30: THE FLOOR IS NOT z = 0. base_link's z = 0 is the bottom of
+    # the arm's base block. The operator: "the actual floor of the enclosure
+    # is about at the bottom of joint 1" - the base stands sunk in it, and
+    # the floor meets the arm where joint 1's turning part begins. In the
+    # description that is 0.070 m: the base mesh's top is at 0.073, link1's
+    # collision box's bottom at 0.0696 and its mesh's at 0.0674. ESTIMATED
+    # from the operator's words and those meshes, not measured with a rule.
+    # Consistent with it: the operator's magnet rest pose, set on the real
+    # arm 2026-11-20, has its lowest moving part (link4) at 0.079 by FK.
+    # Until this date the floor was 0.000, and teleop let the arm 70 mm
+    # under the real floor. The ceiling's 0.787 was measured from the floor,
+    # so it moves up by the same 0.070. link1 sits at the floor for good and
+    # only turns: cartesian_teleop's LinkHull leaves it out of the floor test
+    # (FLOOR_EXEMPT). For a few hours on 2026-11-30 the real arm alone had
+    # this floor, from a second file (enclosure_real_floor.yaml, gone); the
+    # simulation's scenes were raised onto it the same night.
+    # Until 2026-11-10 it was +-0.30 x 0.45, chosen smaller than the arm's reach
     # (SIZING above) rather than taken from the real box. At this size the
     # bare arm's envelope measured above reaches no wall and not the ceiling
     # (with a tool fitted, not checked). ee_bounds stop the tool point at
     # 0.361 m out with ee_margin 0.02, past the 0.357 m measured.
-    interior_min: [-0.381, -0.381, 0.000]
-    interior_max: [ 0.381,  0.381, 0.787]
+    interior_min: [-0.381, -0.381, 0.070]
+    interior_max: [ 0.381,  0.381, 0.857]
 
     # 0.02 rather than something thinner: at a 1 ms physics step a fast-moving
     # link can tunnel through a very thin static box, and thin boxes also make
   # the contact solver jittery.
     wall_thickness: 0.02
+
+    # m, x and y: the hole the world's raised floor (interior_min z, above)
+    # leaves for the arm's base, which stands sunk in it. The base_link
+    # collision box is 0.090 x 0.097 (mycobot_280_macro.xacro), and link1's,
+    # turning, stays inside that (its corners 43.8 mm from the axis); 1 mm
+    # more each side, so in Gazebo neither touches the floor and joint 1
+    # turns free. test_enclosure_consistency.py measures both on the URDF.
+    floor_hole: [0.092, 0.099]
 
     include_ceiling: true
 
@@ -111,9 +133,9 @@ enclosure:
 # a trap. Do not hand-edit one without the other.
 cartesian_teleop:
   ros__parameters:
-    ee_bounds_min: [-0.361, -0.361, 0.020]
-    ee_bounds_max: [ 0.361,  0.361, 0.767]
-    body_bounds_min: [-0.371, -0.371, 0.010]
-    body_bounds_max: [ 0.371,  0.371, 0.777]
+    ee_bounds_min: [-0.361, -0.361, 0.090]
+    ee_bounds_max: [ 0.361,  0.361, 0.837]
+    body_bounds_min: [-0.371, -0.371, 0.080]
+    body_bounds_max: [ 0.371,  0.371, 0.847]
     # interior_min z: the floor, for PARK's clearance over it.
-    floor_z: 0.000
+    floor_z: 0.070

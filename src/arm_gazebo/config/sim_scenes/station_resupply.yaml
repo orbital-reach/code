@@ -10,8 +10,12 @@
 # gripper stops at. The cargo ship's bay walls rise to 45 mm round the crates,
 # open on top, so the gripper comes down into the bay and never into a wall.
 #
-# PLACES: the crates in a row 0.15 m to the left, on the bay's shelves; the
-# hatch 0.20 m out, 33 deg right, where block_stacking's pad is.
+# PLACES: the crates in a row 0.12 m to the left, 60 mm apart, on the bay's
+# shelves, the bay moved with them; the hatch 0.17 m out, 50 deg right, where
+# block_stacking's pad is, 10 mm tall, and the station's tube aimed at it.
+# Moved on 2026-11-30 for the raised floor (block_stacking.yaml says why):
+# the crates were 0.15 m to the left, 70 mm apart, and the hatch 0.20 m out,
+# 33 deg right, 35 mm tall.
 # ======================================================================
 scene:
   label: Space station resupply
@@ -83,11 +87,11 @@ scene:
         - {shape: box, size: [0.012, 0.004, 0.006], xyz: [-0.21, 0.0145, 0.016], rgba: [1, 0.88, 0.55, 1], glow: true}
         - {shape: box, size: [0.012, 0.004, 0.006], xyz: [-0.24, 0.0145, 0.016], rgba: [1, 0.88, 0.55, 1], glow: true}
         - {shape: box, size: [0.012, 0.004, 0.006], xyz: [-0.27, 0.0145, 0.016], rgba: [1, 0.88, 0.55, 1], glow: true}
-        - {shape: cylinder, radius: 0.015, length: 0.12, xyz: [0.06, -0.06, 0.015], rpy: [0, 1.5708, -0.55], rgba: [0.92, 0.93, 0.94, 1]}
+        - {shape: cylinder, radius: 0.015, length: 0.1, xyz: [0.058, -0.069, 0.015], rpy: [0, 1.5708, -0.873], rgba: [0.92, 0.93, 0.94, 1]}
 
     # The cargo ship, docked, its bay open beside the arm.
     - name: cargo_ship
-      xyz: [-0.02, 0, 0]
+      xyz: [-0.02, -0.03, 0]
       parts:
         - {shape: box, size: [0.22, 0.07, 0.004], xyz: [0.09, 0.15, 0.002], rgba: [0.85, 0.86, 0.88, 1]}
         - {shape: box, size: [0.22, 0.004, 0.045], xyz: [0.09, 0.187, 0.0225], rgba: [0.92, 0.93, 0.94, 1]}
@@ -121,21 +125,21 @@ scene:
   platforms:
     - name: shelf_1
       size: [0.04, 0.05, 0.035]
-      xy: [0, 0.15]
+      xy: [0.01, 0.12]
       rgba: [0.72, 0.73, 0.76, 1]
       parts:
         - {shape: box, size: [0.041, 0.051, 0.002], xyz: [0, 0, 0.0165], rgba: [0.45, 0.46, 0.5, 1]}
 
     - name: shelf_2
       size: [0.04, 0.05, 0.035]
-      xy: [0.07, 0.15]
+      xy: [0.07, 0.12]
       rgba: [0.72, 0.73, 0.76, 1]
       parts:
         - {shape: box, size: [0.041, 0.051, 0.002], xyz: [0, 0, 0.0165], rgba: [0.45, 0.46, 0.5, 1]}
 
     - name: shelf_3
       size: [0.04, 0.05, 0.035]
-      xy: [0.14, 0.15]
+      xy: [0.13, 0.12]
       rgba: [0.72, 0.73, 0.76, 1]
       parts:
         - {shape: box, size: [0.041, 0.051, 0.002], xyz: [0, 0, 0.0165], rgba: [0.45, 0.46, 0.5, 1]}
@@ -144,12 +148,12 @@ scene:
     - name: cargo_hatch
       shape: cylinder
       radius: 0.03
-      height: 0.035
-      xy: [0.17, -0.11]
+      height: 0.010
+      xy: [0.109, -0.130]
       rgba: [0.62, 0.64, 0.68, 1]
       parts:
-        - {shape: cylinder, radius: 0.0305, length: 0.004, xyz: [0, 0, 0.0155], rgba: [0.95, 0.55, 0.1, 1]}
-        - {shape: cylinder, radius: 0.022, length: 0.001, xyz: [0, 0, 0.0178], rgba: [0.14, 0.15, 0.18, 1]}
+        - {shape: cylinder, radius: 0.0305, length: 0.004, xyz: [0, 0, 0.003], rgba: [0.95, 0.55, 0.1, 1]}
+        - {shape: cylinder, radius: 0.022, length: 0.001, xyz: [0, 0, 0.0053], rgba: [0.14, 0.15, 0.18, 1]}
         - {shape: sphere, radius: 0.0025, xyz: [0.0187, 0.0187, 0.018], rgba: [0.2, 1, 0.3, 1], glow: true}
         - {shape: sphere, radius: 0.0025, xyz: [-0.0187, 0.0187, 0.018], rgba: [0.2, 1, 0.3, 1], glow: true}
         - {shape: sphere, radius: 0.0025, xyz: [-0.0187, -0.0187, 0.018], rgba: [0.2, 1, 0.3, 1], glow: true}
@@ -159,7 +163,7 @@ scene:
     # Green, with an apple on it: food.
     - name: food_crate
       size: [0.03, 0.03, 0.03]
-      xy: [0, 0.15]
+      xy: [0.01, 0.12]
       rgba: [0.8, 0.8, 0.82, 1]
       visible: false
       parts:
@@ -172,7 +176,7 @@ scene:
     # Blue, with a drop on it: water.
     - name: water_crate
       size: [0.03, 0.03, 0.03]
-      xy: [0.07, 0.15]
+      xy: [0.07, 0.12]
       rgba: [0.8, 0.8, 0.82, 1]
       visible: false
       parts:
@@ -185,7 +189,7 @@ scene:
     # Orange, with a test tube on it: science experiments.
     - name: science_crate
       size: [0.03, 0.03, 0.03]
-      xy: [0.14, 0.15]
+      xy: [0.13, 0.12]
       rgba: [0.8, 0.8, 0.82, 1]
       visible: false
       parts:

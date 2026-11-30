@@ -13,7 +13,9 @@
 > a Linux package. Nothing has run on Windows,
 > and no school laptop has been seen. Section 7 says what is built; when a
 > step has been run, say so there and in this banner, with the date and
-> what was seen.
+> what was seen. **NOT DONE: the raised floor (2026-11-30).** The station
+> and its twin stand on the enclosure's floor, 70 mm up, and Lite was left
+> as it was, at the user's word: section 7, "Not done".
 
 ## 1. What was asked
 
@@ -646,6 +648,31 @@ average under 1 unless said):
   most (VmHWM, one run).
 
 ## 7. Steps, and what is built
+
+**Not done: the raised floor (2026-11-30).** The enclosure's floor moved
+from base_link's 0 (the bottom of the arm's base) to 0.070 m, where joint 1
+begins, for the station, the twin and the missions (`station-roadmap.md`,
+"The floor raised for everything"). The user: "dont do lite yet. make a
+note that lite has not been done". Nothing in `lite/` was changed, but Lite
+reads three things the change touched, so it is now half on the new floor.
+Read from the code, NOT RUN, and `lite/tests` not run since:
+
+- **Raised, from the shared files:** its teleop's bounds (from
+  `enclosure.yaml`, through `params.py`), so the screen arm stops 70 mm
+  higher; its walls (`scene_view.enclosure_items`), from 0.070 up; and its
+  scenes' things (`sim_scenes`, whose floor is read from `enclosure.yaml`
+  through Lite's ament stand-in), standing at 0.070, with the five tower
+  missions in their new places.
+- **Not raised, Lite's own:** the floor it draws (`scene_view.floor_items`,
+  at z 0), so the things float 70 mm over it and the walls stand 70 mm
+  off it; and its block code (`block_engine.py`), which counts a program's
+  z from base_link's 0 where the station's now counts from the floor
+  (`runner.parse`'s and `World`'s `floor`, left at 0.0 there).
+- **To do it:** the floor drawn at `sim_scenes.enclosure_floor()`, hiding
+  the base under it as the twin's floor does (the floor is a back layer in
+  `view3d`, so it hides nothing as it is); `block_engine` given the floor
+  for `br.parse`, `br.World` and its tool and thing reporters, as
+  `blocks/node.py`; then `lite/tests`, the tower run among them.
 
 Steps 1 to 3 need no Windows machine.
 

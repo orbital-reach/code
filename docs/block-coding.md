@@ -1421,3 +1421,25 @@ icon (the Options line, the message strip, the menu in a real TurboWarp
 window); the real `block_bridge` under ROS with the GUI's switch (its gate
 is tested without ROS, the topic wiring by reading the code); the voice
 saying a phrase through it.
+
+### 9.8 z counts up from the floor (2026-11-30)
+
+The enclosure's floor is 0.070 m up in base_link since 2026-11-30, where
+joint 1 begins (`enclosure.yaml`), and no longer base_link's 0, the bottom
+of the arm's base. A program's z stays the height over the floor, as it
+was while the floor was base_link's 0, so its numbers keep their meaning:
+
+- `runner.parse(request, floor)` adds the floor to a "move to" point's z;
+  `World.floor` takes it off again for "Stopped N squares up".
+- The picture always carries the floor (`floor`), with the walls hidden
+  too, and the stage draws its floor there; the extension's `floorZ()`
+  takes it off the stage's Tool line and the tool and thing reporters'
+  z. x and y are from the base, as before.
+- "add ... at height" was counted from the floor by the twin
+  (`sim_scenes`), so height 0 is on the floor.
+- `block_bridge` reads the floor from the enclosure file it already reads
+  (`blocks/node.py`, `self.floor`).
+
+Tested in `test_blocks.py` (four tests, the extension's part by its text);
+not run in TurboWarp or on the station. Station Lite's block code is NOT
+changed (`station-lite.md` s7, "Not done").

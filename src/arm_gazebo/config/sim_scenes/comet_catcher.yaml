@@ -10,10 +10,14 @@
 # are not drawn, as the astronaut does (astronaut_rescue.yaml): dropped over
 # open space, one falls to the floor and drifts back after 2 s.
 #
-# PLACES: the chunks 0.19 m out, one to the front left and one nearly
-# straight ahead; the freezer on the probe's deck, nearer the arm on the
-# right, 65 mm tall like the Mars sample box, so two chunks stack inside its
-# rim.
+# PLACES: the chunks 0.17 and 0.155 m out, both to the front left; the
+# freezer on the probe's deck, nearer the arm on the right, 45 mm tall, so
+# two chunks stack inside its rim. Until 2026-11-30 the chunks were 0.19 m
+# out, one nearly straight ahead, and the freezer 65 mm tall: over the raised
+# floor, carrying the second chunk over the first needed the grasp point at
+# 0.185 m, which pointing down the arm reaches only within 0.14 m of its base
+# (block_stacking.yaml), and the one ahead stood 48 mm from where HOME
+# puts the grasp point, and at its height.
 # ======================================================================
 scene:
   label: Comet catcher
@@ -123,7 +127,7 @@ scene:
       shape: cylinder
       radius: 0.02
       height: 0.035
-      xy: [0.15, 0.12]
+      xy: [0.133, 0.106]
       rgba: [0.5, 0.5, 0.5, 1]
       visible: false
 
@@ -131,29 +135,29 @@ scene:
       shape: cylinder
       radius: 0.02
       height: 0.035
-      xy: [0.19, -0.02]
+      xy: [0.150, 0.040]
       rgba: [0.5, 0.5, 0.5, 1]
       visible: false
 
     # The goal: the probe's freezer, on its deck, with a frosty lid.
     - name: freezer
-      size: [0.05, 0.05, 0.065]
+      size: [0.05, 0.05, 0.045]
       xy: [0.04, -0.12]
       rgba: [0.9, 0.92, 0.95, 1]
       parts:
-        - {shape: box, size: [0.046, 0.046, 0.001], xyz: [0, 0, 0.0328], rgba: [0.55, 0.8, 1, 1]}
-        - {shape: box, size: [0.036, 0.036, 0.0006], xyz: [0, 0, 0.0334], rgba: [0.08, 0.12, 0.2, 1]}
-        - {shape: box, size: [0.0006, 0.03, 0.012], xyz: [0.0253, 0, 0.012], rgba: [0.55, 0.8, 1, 1], glow: true}
-        - {shape: sphere, radius: 0.0025, xyz: [0.024, 0.019, 0.026], rgba: [0.3, 0.7, 1, 1], glow: true}
-        - {shape: box, size: [0.0006, 0.004, 0.004], xyz: [0.0253, -0.008, -0.01], rpy: [0.785, 0, 0], rgba: [0.92, 0.93, 0.94, 1]}
-        - {shape: box, size: [0.0006, 0.004, 0.004], xyz: [0.0253, 0, -0.01], rpy: [0.785, 0, 0], rgba: [0.92, 0.93, 0.94, 1]}
-        - {shape: box, size: [0.0006, 0.004, 0.004], xyz: [0.0253, 0.008, -0.01], rpy: [0.785, 0, 0], rgba: [0.92, 0.93, 0.94, 1]}
+        - {shape: box, size: [0.046, 0.046, 0.001], xyz: [0, 0, 0.0228], rgba: [0.55, 0.8, 1, 1]}
+        - {shape: box, size: [0.036, 0.036, 0.0006], xyz: [0, 0, 0.0234], rgba: [0.08, 0.12, 0.2, 1]}
+        - {shape: box, size: [0.0006, 0.03, 0.012], xyz: [0.0253, 0, 0.002], rgba: [0.55, 0.8, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0025, xyz: [0.024, 0.019, 0.016], rgba: [0.3, 0.7, 1, 1], glow: true}
+        - {shape: box, size: [0.0006, 0.004, 0.004], xyz: [0.0253, -0.008, -0.02], rpy: [0.785, 0, 0], rgba: [0.92, 0.93, 0.94, 1]}
+        - {shape: box, size: [0.0006, 0.004, 0.004], xyz: [0.0253, 0, -0.02], rpy: [0.785, 0, 0], rgba: [0.92, 0.93, 0.94, 1]}
+        - {shape: box, size: [0.0006, 0.004, 0.004], xyz: [0.0253, 0.008, -0.02], rpy: [0.785, 0, 0], rgba: [0.92, 0.93, 0.94, 1]}
 
   blocks:
     # Comet ice, glowing blue, with a bit of dark dust in it.
     - name: ice_chunk_1
       size: [0.03, 0.03, 0.03]
-      xy: [0.15, 0.12]
+      xy: [0.133, 0.106]
       yaw: 0.4
       rgba: [0.82, 0.92, 1, 1]
       visible: false
@@ -168,7 +172,7 @@ scene:
 
     - name: ice_chunk_2
       size: [0.03, 0.03, 0.03]
-      xy: [0.19, -0.02]
+      xy: [0.150, 0.040]
       yaw: -0.7
       rgba: [0.82, 0.92, 1, 1]
       visible: false

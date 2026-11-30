@@ -3940,6 +3940,12 @@ rest pose, set on the real arm on 2026-11-20, has its lowest moving part
   15 cm (base_link), so Block Tower Training, Moon Base, Build the Rocket,
   Station Resupply and Comet Catcher, and assisted mode's 60 mm hover over
   pedestal blocks, do not fit over the raised floor as they stand.
+  **Overtaken the same night:** neither the branch `floor-height` nor any
+  commit `0c1b3b2` exists in this repository (`git cat-file -t`: not a
+  valid object; not among `git fsck --unreachable`'s commits either). The
+  reach numbers held (0.155 at 0.20 m, measured again). The simulation's
+  floor was done from the start in the next entry, and this file folded
+  into `enclosure.yaml`.
 - `cartesian_teleop`: link1 is left out of the floor test (FLOOR_EXEMPT):
   it stands at the floor for good and only turns, and counted it would read
   10.4 mm under the body bounds in every pose. `floor_z`: PARK keeps its
@@ -3964,6 +3970,105 @@ and a copy without the rest-pose check failed 5, the unbroken copy first.
 The launch file's `let`s, evaluated with the launch API and no launch:
 the real arm's plugin gives `enclosure_real_floor.yaml`, mock gives
 `enclosure.yaml`. Not run on the arm, and the 0.070 is not measured.
+
+**Not installed, found the same evening.** The new file was built into a
+scratch overlay only, and `~/arm_ws/install` (last built 2026-11-18) did
+not have it, while the symlinked `robot.launch.xml` named it. launch_ros
+leaves a missing params file out with a warning (`Parameter file path is
+not a file`, `launch_ros/actions/node.py`), so a real-arm start would have
+run teleop on the old floor. `arm_description` was built
+(`--symlink-install`, the mode the last build used) at 18:08, with nothing
+running; launch_ros's own expansion of the installed launch file then
+gave the real arm's teleop `enclosure.yaml`, `enclosure_real_floor.yaml`,
+`mycobot_teleop.yaml` (which sets no bounds), each a file. The arm was not
+run.
+
+## The floor raised for everything: the screen arm, the twin, the missions, block code · `BUILT 2026-11-30`, Station Lite NOT done
+
+The operator, after the real arm's floor (the entry above): "raise the floor
+height for the other stuff (sim, missions, etc)". Branch `sim-floor`.
+
+- **One floor for every arm.** `enclosure.yaml` holds it: interior z 0.070
+  to 0.857, the bounds derived as before. `enclosure_real_floor.yaml` and
+  `robot.launch.xml`'s `real_floor_config` are gone. So the screen arm's
+  teleop, the drawn walls, the radar (x and y only), block code's picture
+  and `tag_objects`' fixed cameras (their ceiling, 0.857 in base_link)
+  have it, as the real arm's teleop had.
+- **Gazebo** (the WSL physics sim and the station's twin, one xacro): a
+  `floor` model, a slab from the ground plane up to 0.070 with a hole the
+  base stands in (`floor_hole`, 92 x 99 mm: the base's collision box and
+  1 mm each side; link1's box, turning, stays inside it). A model of its
+  own, so the twin's outdoor backgrounds, which take the `enclosure` model
+  away, keep it. The physics sim's `scene_objects` stand on it. Needs
+  `arm_gazebo` built: the worlds are made at build time.
+- **The scenes** (`sim_scenes.py`): `enclosure_floor()` reads interior_min
+  z; a Scene stands on it (platforms' feet, decor, ground, sky, the grid,
+  a background's scenery, the goal lights), a block let go over nothing
+  lands on it, and block code's "add ... at height" counts from it. A scene
+  file's heights were always from the floor and are unchanged.
+- **The five tower missions did not fit.** Pointing straight down the arm
+  reaches 0.155 m at 0.20 m out and 0.175 at 0.17 m (flexible gripper, to
+  the 5 mm; 0.170 with the real arm camera's plate), and the last block of
+  a three-high tower on the old 35 mm pad, raised 70 mm, needs 0.185. Block
+  Tower Training, Moon Base Builder, Build the Rocket and Space Station
+  Resupply: stands 0.17 m out (10, 40 and 70 deg left), the goal pad 10 mm
+  tall, 0.17 m out at 50 deg right, clear of HOME (the real arm's HOME,
+  which the screen arm shares, points the gripper down 46 mm over the
+  floor at (0.20, -0.07)); the last block now needs 0.160. Comet Catcher:
+  the freezer 45 mm tall (65 before), the ice 0.155-0.17 m out. Moon Base's
+  lander turned 10 deg, so its feet miss the pallets; the rocket's gantry
+  moved to the pad's right (on its far side from the arm it hid the
+  rocket from the front right camera); the station's crates and cargo bay
+  30 mm nearer, and its tube aimed at the new hatch. Each file's header
+  says why.
+- **Block code**: z counts up from the floor (`block-coding.md` s9.8), as
+  base_link's z did over the old floor, so a program's numbers keep their
+  meaning. The picture always carries the floor, and the stage draws its
+  floor there with the walls hidden too.
+- **Assisted mode** is unchanged: it searches the heights it can reach, and
+  a MOVE TO goes tilted where straight down is out of reach. Block Tower
+  Training's own six MOVE TOs fly on the new layout, with the student
+  grabbing and letting go by hand (`test_assist.py`, the last test); in a
+  probe of that layout all six arrived tilted. Found while probing: the
+  first PUT DOWN, onto the 10 mm pad, was refused at every pad place tried
+  (0.13 to 0.17 m out): "the arm cannot get low enough to put it down on
+  pad", "cannot come straight down over pad", or, 0.17 m out, "cannot point
+  straight down above pad". Inferred, not measured: the flexible gripper's
+  jaws reach below the block they hold, and the guard keeps them 10 mm off
+  the floor. The mission's plan has no PUT DOWN; a plan of PICK UP and PUT
+  DOWN for that tower would not work.
+- **Station Lite: NOT DONE**, at the user's word ("dont do lite yet"). It
+  reads the raised teleop bounds, walls and scenes from the shared files,
+  but draws its floor at 0 and counts block code's z from base_link's 0:
+  `station-lite.md` s7, "Not done".
+
+**Evidence, on the station host 2026-11-30**, branch `sim-floor`,
+`arm_description` and `arm_gazebo` built into a scratch overlay, private
+domains, snap env stripped, from each package's `src/`:
+
+```
+arm_teleop    1101 passed, 1 skipped, 4 xfailed
+arm_station   3461 passed, 1 skipped, 19 failed: test_station_launcher.py,
+              each "install is missing", the worktree having no install/
+arm_gazebo    319 passed, 2 skipped
+arm_vision    161 passed, 1 skipped
+arm_lidar     143 passed, 1 skipped
+arm_bringup   89 passed
+arm_hardware  407 passed, 6 skipped
+```
+
+The last three ran before the final test edits, which none of them read.
+Negative controls on a scratch copy of `arm_gazebo` and `arm_description`,
+26 of the floor and hole tests, the unbroken copy first (26 passed): a
+block let go landing at base_link's 0 failed 18; platforms left at 0, 4;
+decor left at 0, 1; no floor model in the world, 2; a hole 88 mm wide, 1.
+The towers' reach test failed the five tower scenes before they moved, and
+passes since. Offscreen pictures of the twin's cameras (Lite's software
+renderer called from a scratch script, nothing in `lite/` changed) of the
+five, at the start and built by the rules, with the arm at HOME: things
+on the floor, HOME's gripper clear of each tower, the decor where the
+headers say. **Not run:** a Gazebo twin or the physics sim with the new
+worlds, the station's GUI, TurboWarp, and the real arm.
 
 ## Open questions, not blocking P0/P1
 

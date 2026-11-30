@@ -1665,7 +1665,8 @@ def test_the_picture_reads_the_enclosure_teleop_uses():
     # will again once the real one is measured.
     params = yaml.safe_load(path.read_text())['enclosure']['ros__parameters']
     assert box == (params['interior_min'], params['interior_max'])
-    assert box[0][:2] == [-v for v in box[1][:2]] and box[0][2] == 0.0
+    # The floor, where joint 1 begins, since 2026-11-30 (base_link's 0 before).
+    assert box[0][:2] == [-v for v in box[1][:2]] and box[0][2] == pytest.approx(0.070)
     assert picture.read_enclosure('/nonexistent/enclosure.yaml') is None
 
 
@@ -1690,3 +1691,65 @@ def test_the_extension_ships_and_uses_the_bridges_port():
         ['forward', 'back', 'left', 'right', 'up', 'down'])
     for direction in br.DIRECTIONS:
         assert f"'{direction}'" in text, direction
+
+
+# --- the floor a program counts up from (2026-11-30) -----------------------------
+#
+# The enclosure's floor is 0.070 m up in base_link, where joint 1 begins, not
+# base_link's 0. A program's z is height over the floor, as base_link's z was
+# over the old one: "move to ... z 2" is 2 squares over the floor, and
+# "Stopped 1 square up" is one square over it.
+
+FLOOR = yaml.safe_load((WS / 'src' / 'arm_description' / 'config' / 'enclosure.yaml')
+                       .read_text())['enclosure']['ros__parameters']['interior_min'][2]
+
+
+def test_a_programs_z_is_up_from_the_floor():
+    assert FLOOR == pytest.approx(0.070)
+    kind, point = br.parse({'do': 'to', 'x': 4, 'y': -1, 'z': 2}, FLOOR)
+    assert kind == 'to' and point == pytest.approx((0.20, -0.05, FLOOR + 0.10))
+    # x and y are from the base, as they were.
+    assert br.parse({'do': 'to', 'x': 4, 'y': -1, 'z': 2})[1] == pytest.approx((0.20, -0.05, 0.10))
+
+
+def test_stopped_says_how_far_up_from_the_floor():
+    runner, arm = br.BlockRunner(), Arm()
+    arm.world.floor = FLOOR
+    arm.world.tool = (0.2, 0.0, FLOOR + 0.2)
+    assert runner.start('down_until', None, arm.world) is None
+    move = arm.advance
+
+    def advance(feed):
+        # The teleop floor: the tool goes no lower than 5 cm over the floor.
+        move(feed)
+        x, y, z = arm.world.tool
+        arm.world.tool = (x, y, max(z, FLOOR + 0.05))
+    arm.advance = advance
+    result, _ = run(runner, arm)
+    assert result.ok and result.said == 'Stopped 1 square up.', result
+
+
+def test_the_picture_says_where_the_floor_is_walls_or_not():
+    from arm_station.blocks import picture
+    box = picture.read_enclosure(WS / 'src' / 'arm_description' / 'config' / 'enclosure.yaml')
+    for shown in (box, None):
+        body = picture.message([[0, 0, 0], [0.1, 0, 0.2]], [], [0.1, 0, 0.2], shown,
+                               floor=box[0][2])['picture']
+        assert body['floor'] == pytest.approx(FLOOR)
+    # The bridge sends its enclosure's floor, and the runner's world has it.
+    text = (WS / 'src' / 'arm_station' / 'arm_station' / 'blocks' / 'node.py').read_text()
+    assert 'self.floor = self.box[0][2] if self.box is not None else 0.0' in text
+    for call in ('br.parse(request, self.floor)', 'floor=self.floor)',
+                 'links, axis, self.floor)'):
+        assert call in text, call
+
+
+def test_the_stage_counts_z_up_from_the_floor():
+    """The extension's tool and thing reporters, its corner words and its floor."""
+    from arm_station.blocks import launcher
+    text = launcher.EXTENSION.read_text()
+    assert "typeof arm.floor === 'number' ? arm.floor : 0" in text
+    assert 'z ${sq(tool[2] - floorZ())} squares' in text
+    assert 'inSquares(arm.tool[i] - (i === 2 ? floorZ() : 0))' in text
+    assert 'inSquares(thing.centre[i] - (i === 2 ? floorZ() : 0))' in text
+    assert '[FLOOR[0][0], FLOOR[0][1], floorZ()]' in text

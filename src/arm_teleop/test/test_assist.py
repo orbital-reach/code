@@ -39,7 +39,9 @@ START = [yaml.safe_load((SHARE / 'config' / 'mycobot_280' / 'initial_positions.y
                         .read_text())['initial_positions'][f'joint{i}'] for i in range(1, 7)]
 TICKS = 3000
 
-# Block Tower Training as the twin reported it on 2026-10-29 (docs/assisted-mode.md s1).
+# Block Tower Training as the twin reported it on 2026-10-29 (docs/assisted-mode.md s1),
+# on the table at base_link's 0 (`bounds`, below). Since 2026-11-30 the floor
+# is 70 mm up and the scene moved (block_stacking.yaml): RAISED_SCENE, at the end.
 SCENE = [
     ('red_block', 'object', 'box', (0.190, 0.060, 0.050), (0.03, 0.03, 0.03)),
     ('green_block', 'object', 'box', (0.150, 0.130, 0.050), (0.03, 0.03, 0.03)),
@@ -138,9 +140,23 @@ def urdf():
 
 
 @pytest.fixture(scope='module')
-def bounds():
+def shipped_bounds():
     return yaml.safe_load((SHARE / 'config' / 'enclosure.yaml').read_text())[
         'cartesian_teleop']['ros__parameters']
+
+
+@pytest.fixture(scope='module')
+def bounds(shipped_bounds):
+    """
+    Return the enclosure lowered by its floor_z onto the table, at base_link's 0.
+
+    Where this file's scenes and numbers were worked out. The floor is 70 mm
+    up since 2026-11-30 (enclosure.yaml); the raised floor's own test is at
+    the end of the file.
+    """
+    floor = shipped_bounds['floor_z']
+    return {name: [v - floor if axis == 2 else v for axis, v in enumerate(value)]
+            for name, value in shipped_bounds.items() if name != 'floor_z'}
 
 
 @pytest.fixture
@@ -1025,3 +1041,74 @@ def test_look_around_does_nothing_unless_it_was_asked(arm):
     go(arm, ('lost_block', 'move_to'))
     arm.press(BUTTON_ASSIST_LOOK)
     assert arm.node.assist_look.ring == 0 and arm.state.phase == assist.PHASE_LOOKING
+
+
+# --- the raised floor (2026-11-30) ------------------------------------------------
+#
+# The enclosure's floor is 70 mm up, where joint 1 begins, and Block Tower
+# Training moved for it (arm_gazebo's block_stacking.yaml): pedestals 0.17 m
+# out at 10, 40 and 70 deg, the pad 0.17 m out at -50 deg and 10 mm tall.
+# Centres as the twin reports them, over the floor read from enclosure.yaml.
+
+def raised_scene(floor):
+    cube = (0.03, 0.03, 0.03)
+    stand = (0.044, 0.044, 0.035)
+    places = {'red': (0.167, 0.030), 'green': (0.130, 0.109), 'blue': (0.058, 0.160)}
+    out = [('pad', 'place', 'cylinder', (0.109, -0.130, floor + 0.005), (0.07, 0.07, 0.010))]
+    for colour, (x, y) in places.items():
+        out.append((f'pedestal_{colour}', 'place', 'cylinder', (x, y, floor + 0.0175), stand))
+        out.append((f'{colour}_block', 'object', 'box', (x, y, floor + 0.050), cube))
+    return out
+
+
+@pytest.fixture
+def raised_arm(ros, urdf, shipped_bounds):
+    params = [Parameter('robot_description', Parameter.Type.STRING, urdf),
+              Parameter('tip_link', Parameter.Type.STRING, 'tcp'),
+              Parameter('default_mode', Parameter.Type.STRING, 'HEAD')]
+    params += [Parameter(n, Parameter.Type.DOUBLE_ARRAY, [float(v) for v in value])
+               for n, value in shipped_bounds.items() if n != 'floor_z']
+    node = CartesianTeleop(parameter_overrides=params)
+    live = Arm(node)
+    live.feedback(START)
+    node._on_objects(scene(raised_scene(shipped_bounds['floor_z'])))
+    yield live
+    node.destroy_node()
+
+
+def test_block_tower_training_on_the_raised_floor_is_flown_whole(raised_arm, shipped_bounds):
+    """
+    The mission's own six MOVE TOs, the student grabbing and letting go by hand.
+
+    Its plan (block_tower/mission.json): over each block, then over where it
+    goes. Each step is reached, pointing down or tilted (a MOVE TO goes to
+    tilted where straight down is out of reach, assist.py), with the blocks
+    where the twin would report them: in the jaws once grabbed, on the tower
+    once let go. PICK UP and PUT DOWN are not the mission's: a PUT DOWN onto
+    the 10 mm pad was refused wherever the pad was probed (2026-11-30), the
+    flexible gripper's jaws reaching below the block it holds (inferred).
+    """
+    arm, floor = raised_arm, shipped_bounds['floor_z']
+    cube = (0.03, 0.03, 0.03)
+    things = {t[0]: t for t in raised_scene(floor)}
+    steps = [('red_block', 'grab'), ('pad', 'drop'), ('green_block', 'grab'),
+             ('red_block', 'drop'), ('blue_block', 'grab'), ('green_block', 'drop')]
+    go(arm, *[(name, 'move_to') for name, _ in steps])
+    top, pad_xy, held = floor + 0.010, things['pad'][3][:2], None
+    for i, (name, what) in enumerate(steps):
+        assert arm.state.phase == assist.PHASE_TRAVELLING, (i, name, arm.state.message)
+        travel(arm)
+        tcp = arm.tcp()
+        assert tcp.p[2] > top, (i, name, tcp.p[2])
+        if what == 'grab':
+            held = name
+            things[name] = (name, 'object', 'box', (tcp.p[0], tcp.p[1], tcp.p[2] - 0.01), cube)
+        else:
+            things[held] = (held, 'object', 'box', (pad_xy[0], pad_xy[1], top + 0.015), cube)
+            top, held = top + 0.03, None
+        arm.node._on_objects(scene(list(things.values())))
+        arm.press(BUTTON_ASSIST_CONFIRM)
+        if i < len(steps) - 1:
+            arm.until(lambda: arm.node.assist_planning is None)
+    assert arm.state.phase == assist.PHASE_DONE
+    assert list(arm.state.status) == [assist.STATUS_REACHED] * len(steps)

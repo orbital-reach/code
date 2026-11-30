@@ -11,8 +11,11 @@
 # feet 0.14 m out and 4 mm high.
 #
 # PLACES: the pallets where block_stacking's pedestals are; the building site
-# where its gold pad is (0.20 m out, 33 deg right). The rules count any three
-# on the site; the steps ask for base, middle, dome, so the dome ends on top.
+# where its gold pad is (0.17 m out, 50 deg right), 10 mm tall: that file says
+# why (2026-11-30, the raised floor; it was 0.20 m out, 33 deg right, and 35
+# mm tall). The lander is turned 10 deg so that its feet, 0.14 m out, miss
+# the pallets and the site. The rules count any three on the site; the steps
+# ask for base, middle, dome, so the dome ends on top.
 # ======================================================================
 scene:
   label: Moon base builder
@@ -22,6 +25,8 @@ scene:
 
   decor:
     - name: lander
+      # Turned so its feet miss the pallets and the building site.
+      yaw: 0.1745
       parts:
         - {shape: cylinder, radius: 0.075, length: 0.026, xyz: [0, 0, 0.017], rgba: [0.83, 0.62, 0.22, 1]}
         - {shape: cylinder, radius: 0.08, length: 0.006, xyz: [0, 0, 0.033], rgba: [0.8, 0.8, 0.78, 1]}
@@ -176,7 +181,7 @@ scene:
   platforms:
     - name: pallet_1
       size: [0.04, 0.04, 0.035]
-      xy: [0.19, 0.06]
+      xy: [0.167, 0.030]
       rgba: [0.7, 0.7, 0.72, 1]
       parts:
         - {shape: box, size: [0.041, 0.041, 0.004], xyz: [0, 0, 0.0155], rgba: [0.83, 0.62, 0.22, 1]}
@@ -185,7 +190,7 @@ scene:
 
     - name: pallet_2
       size: [0.04, 0.04, 0.035]
-      xy: [0.15, 0.13]
+      xy: [0.130, 0.109]
       rgba: [0.7, 0.7, 0.72, 1]
       parts:
         - {shape: box, size: [0.041, 0.041, 0.004], xyz: [0, 0, 0.0155], rgba: [0.83, 0.62, 0.22, 1]}
@@ -194,7 +199,7 @@ scene:
 
     - name: pallet_3
       size: [0.04, 0.04, 0.035]
-      xy: [0.08, 0.18]
+      xy: [0.058, 0.160]
       rgba: [0.7, 0.7, 0.72, 1]
       parts:
         - {shape: box, size: [0.041, 0.041, 0.004], xyz: [0, 0, 0.0155], rgba: [0.83, 0.62, 0.22, 1]}
@@ -205,25 +210,25 @@ scene:
     - name: building_site
       shape: cylinder
       radius: 0.03
-      height: 0.035
-      xy: [0.17, -0.11]
+      height: 0.010
+      xy: [0.109, -0.130]
       rgba: [0.62, 0.62, 0.63, 1]
       parts:
-        - {shape: cylinder, radius: 0.0305, length: 0.002, xyz: [0, 0, 0.0165], rgba: [0.82, 0.82, 0.8, 1]}
-        - {shape: sphere, radius: 0.0025, xyz: [0.026, 0, 0.0175], rgba: [1, 0.55, 0.1, 1], glow: true}
-        - {shape: sphere, radius: 0.0025, xyz: [0.0184, 0.0184, 0.0175], rgba: [1, 0.55, 0.1, 1], glow: true}
-        - {shape: sphere, radius: 0.0025, xyz: [0, 0.026, 0.0175], rgba: [1, 0.55, 0.1, 1], glow: true}
-        - {shape: sphere, radius: 0.0025, xyz: [-0.0184, 0.0184, 0.0175], rgba: [1, 0.55, 0.1, 1], glow: true}
-        - {shape: sphere, radius: 0.0025, xyz: [-0.026, 0, 0.0175], rgba: [1, 0.55, 0.1, 1], glow: true}
-        - {shape: sphere, radius: 0.0025, xyz: [-0.0184, -0.0184, 0.0175], rgba: [1, 0.55, 0.1, 1], glow: true}
-        - {shape: sphere, radius: 0.0025, xyz: [0, -0.026, 0.0175], rgba: [1, 0.55, 0.1, 1], glow: true}
-        - {shape: sphere, radius: 0.0025, xyz: [0.0184, -0.0184, 0.0175], rgba: [1, 0.55, 0.1, 1], glow: true}
+        - {shape: cylinder, radius: 0.0305, length: 0.002, xyz: [0, 0, 0.004], rgba: [0.82, 0.82, 0.8, 1]}
+        - {shape: sphere, radius: 0.0025, xyz: [0.026, 0, 0.006], rgba: [1, 0.55, 0.1, 1], glow: true}
+        - {shape: sphere, radius: 0.0025, xyz: [0.0184, 0.0184, 0.006], rgba: [1, 0.55, 0.1, 1], glow: true}
+        - {shape: sphere, radius: 0.0025, xyz: [0, 0.026, 0.006], rgba: [1, 0.55, 0.1, 1], glow: true}
+        - {shape: sphere, radius: 0.0025, xyz: [-0.0184, 0.0184, 0.006], rgba: [1, 0.55, 0.1, 1], glow: true}
+        - {shape: sphere, radius: 0.0025, xyz: [-0.026, 0, 0.006], rgba: [1, 0.55, 0.1, 1], glow: true}
+        - {shape: sphere, radius: 0.0025, xyz: [-0.0184, -0.0184, 0.006], rgba: [1, 0.55, 0.1, 1], glow: true}
+        - {shape: sphere, radius: 0.0025, xyz: [0, -0.026, 0.006], rgba: [1, 0.55, 0.1, 1], glow: true}
+        - {shape: sphere, radius: 0.0025, xyz: [0.0184, -0.0184, 0.006], rgba: [1, 0.55, 0.1, 1], glow: true}
 
   blocks:
     # The bottom room, with its door.
     - name: base_room
       size: [0.03, 0.03, 0.03]
-      xy: [0.19, 0.06]
+      xy: [0.167, 0.030]
       rgba: [0.92, 0.93, 0.94, 1]
       visible: false
       parts:
@@ -235,7 +240,7 @@ scene:
     # The middle room, with its band of windows.
     - name: middle_room
       size: [0.03, 0.03, 0.03]
-      xy: [0.15, 0.13]
+      xy: [0.130, 0.109]
       rgba: [0.92, 0.93, 0.94, 1]
       visible: false
       parts:
@@ -247,7 +252,7 @@ scene:
     # The glass dome, a plant growing under it.
     - name: glass_dome
       size: [0.03, 0.03, 0.03]
-      xy: [0.08, 0.18]
+      xy: [0.058, 0.160]
       rgba: [0.92, 0.93, 0.94, 1]
       visible: false
       parts:

@@ -12,6 +12,7 @@ stops somewhere other than where the wall is.
 """
 import pathlib
 
+import pytest
 import yaml
 
 # enclosure.yaml lives in arm_description: it describes the physical box the
@@ -69,39 +70,110 @@ def test_floor_z_is_the_interior_floor():
         params['floor_z'], enc['interior_min'][2])
 
 
-REAL_FLOOR = SRC / 'arm_description' / 'config' / 'enclosure_real_floor.yaml'
-
-
-def test_the_real_floor_file_is_the_same_box_raised():
+def test_the_real_arm_loads_the_same_enclosure_as_everything_else():
     """
-    enclosure_real_floor.yaml (2026-11-30, the real arm only) moves z alone.
+    One floor for every arm (2026-11-30).
 
-    The same walls, the same 0.787 m from floor to ceiling, and its teleop
-    bounds derived with enclosure.yaml's own margins.
+    For a few hours that night the real arm alone loaded a second file over
+    this one, with the floor 70 mm up; the simulation's scenes then moved
+    onto that floor, and it came here.
     """
-    cfg = yaml.safe_load(CONFIG.read_text())
-    enc = cfg['enclosure']['ros__parameters']
-    real = yaml.safe_load(REAL_FLOOR.read_text())
-    lo, hi = (real['enclosure']['ros__parameters'][k] for k in ('interior_min', 'interior_max'))
-    assert lo[:2] == enc['interior_min'][:2] and hi[:2] == enc['interior_max'][:2]
-    assert abs((hi[2] - lo[2]) - (enc['interior_max'][2] - enc['interior_min'][2])) < 1e-9
-    assert lo[2] > enc['interior_min'][2]
-    params = real['cartesian_teleop']['ros__parameters']
-    for prefix, margin in (('ee', enc['ee_margin']), ('body', enc['body_margin'])):
-        for axis in range(3):
-            assert abs(params[f'{prefix}_bounds_min'][axis] - (lo[axis] + margin)) < 1e-9
-            assert abs(params[f'{prefix}_bounds_max'][axis] - (hi[axis] - margin)) < 1e-9
-    assert abs(params['floor_z'] - lo[2]) < 1e-9
-
-
-def test_the_real_arm_launch_loads_the_real_floor_after_the_enclosure():
     launch = (SRC / 'arm_bringup' / 'launch' / 'robot.launch.xml').read_text()
-    assert 'config/enclosure_real_floor.yaml' in launch
     for node in ('name="cartesian_teleop"', 'name="enclosure"'):
         body = launch[launch.index(node):]
         body = body[:body.index('</node>')]
-        assert (body.index('<param from="$(var enclosure_config)"/>')
-                < body.index('<param from="$(var real_floor_config)"/>')), node
+        assert body.count('<param from="$(var enclosure_config)"/>') == 1, node
+        assert 'enclosure_real_floor' not in body, node
+    assert not (CONFIG.parent / 'enclosure_real_floor.yaml').exists()
+
+
+def _box(link):
+    """Return (centre xyz, size xyz) of a URDF link's one collision box."""
+    (collision,) = link.collisions
+    origin = collision.origin.xyz if collision.origin is not None else [0.0, 0.0, 0.0]
+    return [float(v) for v in origin], [float(v) for v in collision.geometry.size]
+
+
+def test_the_floor_hole_holds_the_base_and_link1_turning():
+    """
+    The Gazebo floor's hole (floor_hole) clears the arm where it stands in it.
+
+    base_link's collision box, still, and link1's, turned by joint 1 about
+    the vertical: neither may reach the floor's edge, or under physics the
+    arm would bear on the floor and joint 1 would drag.
+    """
+    import contextlib
+    import io
+    from ament_index_python.packages import get_package_share_directory
+    from urdf_parser_py.urdf import URDF
+    import xacro
+    share = get_package_share_directory('arm_description')
+    urdf = xacro.process_file(f'{share}/urdf/arm.urdf.xacro',
+                              mappings={'robot_model': 'mycobot_280'}).toxml()
+    with contextlib.redirect_stderr(io.StringIO()):
+        robot = URDF.from_xml_string(urdf)
+    hole = yaml.safe_load(CONFIG.read_text())['enclosure']['ros__parameters']['floor_hole']
+    half = [hole[0] / 2.0, hole[1] / 2.0]
+    centre, size = _box(robot.link_map['base_link'])
+    for axis in (0, 1):
+        reach = abs(centre[axis]) + size[axis] / 2.0
+        assert reach < half[axis], (axis, reach, half[axis])
+        assert half[axis] - reach <= 0.0015, (axis, half[axis] - reach)
+    joint1 = next(j for j in robot.joints if j.child == 'link1')
+    assert list(joint1.origin.xyz[:2]) == [0.0, 0.0], joint1.origin.xyz
+    assert list(joint1.axis) == [0.0, 0.0, 1.0], joint1.axis
+    centre, size = _box(robot.link_map['link1'])
+    corners = [(centre[0] + sx * size[0] / 2.0, centre[1] + sy * size[1] / 2.0)
+               for sx in (-1, 1) for sy in (-1, 1)]
+    radius = max((x * x + y * y) ** 0.5 for x, y in corners)
+    assert radius < min(half), (radius, half)
+
+
+def _floor_boxes(sdf):
+    """Return [(min xyz, max xyz)] of the world's floor model's collision boxes."""
+    import re
+    model = re.search(r'<model name="floor">(.*?)</model>', sdf, re.S)
+    assert model, 'the world has no floor model'
+    boxes = []
+    for c in re.finditer(r'<collision name="\w+">(.*?)</collision>', model.group(1), re.S):
+        pose = [float(v) for v in re.search(r'<pose>([^<]*)</pose>', c.group(1)).group(1).split()]
+        size = [float(v) for v in re.search(r'<size>([^<]*)</size>', c.group(1)).group(1).split()]
+        boxes.append(([p - s / 2.0 for p, s in zip(pose, size)],
+                      [p + s / 2.0 for p, s in zip(pose, size)]))
+    return boxes
+
+
+@pytest.mark.parametrize('walls', ('true', 'false'))
+def test_the_worlds_floor_is_the_interiors_with_a_hole_for_the_base(walls):
+    """
+    The world's floor stands where teleop's does, with or without walls.
+
+    Its top at interior_min z, down to the ground plane, and outside the hole
+    nothing uncovered: every point on rings round the base is on a box.
+    """
+    import math
+    import xacro
+    enc = yaml.safe_load(CONFIG.read_text())['enclosure']['ros__parameters']
+    world_xacro = pathlib.Path(__file__).parent.parent / 'worlds' / 'arm_world.sdf.xacro'
+    sdf = xacro.process_file(str(world_xacro), mappings={
+        'enclosure_config': str(CONFIG), 'walls': walls}).toxml()
+    boxes = _floor_boxes(sdf)
+    assert len(boxes) == 4, boxes
+    for lo, hi in boxes:
+        assert abs(hi[2] - enc['interior_min'][2]) < 1e-9 and abs(lo[2]) < 1e-9, (lo, hi)
+    hx, hy = enc['floor_hole'][0] / 2.0, enc['floor_hole'][1] / 2.0
+
+    def covered(x, y):
+        return any(lo[0] - 1e-9 <= x <= hi[0] + 1e-9 and lo[1] - 1e-9 <= y <= hi[1] + 1e-9
+                   for lo, hi in boxes)
+    for k in range(72):
+        a = 2.0 * math.pi * k / 72
+        for r in (0.07, 0.2, 0.381, 1.0, 4.0):
+            assert covered(r * math.cos(a), r * math.sin(a)), (r, a)
+    # And the hole is open: the base's own footprint is on no box.
+    for x in (-hx + 1e-4, 0.0, hx - 1e-4):
+        for y in (-hy + 1e-4, 0.0, hy - 1e-4):
+            assert not covered(x, y), (x, y)
 
 
 def test_margin_does_not_invert_the_box():

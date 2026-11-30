@@ -15,7 +15,9 @@ Two messages, metres in base_link (x forward, y left, z up):
                  "jaws": [[[x, y, z], [x, y, z]], ...],   pivot, tip
                  "tool": [x, y, z],
                  "box": [[x, y, z], [x, y, z]] or null,   interior min, max
-                 "links": {link: [x, y, z, qx, qy, qz, qw]}}}
+                 "links": {link: [x, y, z, qx, qy, qz, qw]},
+                 "tool_axis": [x, y, z] or null,
+                 "floor": z}}                     the floor, walls or not
 """
 
 from pathlib import Path
@@ -88,11 +90,13 @@ def jaw_line(pivot, z_axis, length: float):
     return [pivot, [p + length * a for p, a in zip(pivot, z_axis)]]
 
 
-def message(chain_points, jaw_lines, tool, box, links=None, tool_axis=None):
+def message(chain_points, jaw_lines, tool, box, links=None, tool_axis=None, floor=0.0):
     """The picture message, rounded so a still arm sends the same text.
 
     `links` is {link: link_pose(...)} for the links with something to draw;
-    `tool_axis` the tool's +z in base_link, which way the flashlight shines.
+    `tool_axis` the tool's +z in base_link, which way the flashlight shines;
+    `floor` the floor's height in base_link, sent with the walls hidden too:
+    the stage draws the floor there, and counts z up from it (2026-11-30).
     """
     return {'picture': {
         'chain': [_round(p) for p in thin(chain_points)],
@@ -101,6 +105,7 @@ def message(chain_points, jaw_lines, tool, box, links=None, tool_axis=None):
         'box': [_round(box[0]), _round(box[1])] if box is not None else None,
         'links': links or {},
         'tool_axis': _round(tool_axis) if tool_axis is not None else None,
+        'floor': round(float(floor), 4),
     }}
 
 

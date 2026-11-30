@@ -9,10 +9,14 @@
 # test/test_sim_scenes.py checks the arm can reach and finish it.
 #
 # Every place is block_stacking's, which that file explains: carts where
-# its pedestals are, and the pad where its gold pad is. The launch tower
-# stands on the pad's far side from the arm, 75 mm off, 0.17 m tall: from
-# each corner camera it stands beside the rocket or behind it, never in
-# front. Its swing arm is at the tank's height.
+# its pedestals are, and the pad where its gold pad is, 10 mm tall (both
+# moved on 2026-11-30, for the raised floor). The launch tower stands on the
+# pad's right, 75 mm off, 0.17 m tall, turned to face it: from each corner
+# camera it stands beside the rocket or behind it, never in front (seen in
+# offscreen pictures of the twin's cameras, 2026-11-30; on the pad's far
+# side from the arm, where it stood before the move, it hid the rocket from
+# the front right camera). Its swing arm is at
+# the tank's height, 55 mm up (80 mm with the old 35 mm pad).
 # ======================================================================
 scene:
   label: Build the rocket
@@ -28,8 +32,8 @@ scene:
         - {shape: box, size: [0.003, 0.4, 0.0004], xyz: [0, 0, 0.0018], rgba: [0.96, 0.78, 0.12, 1]}
 
     - name: launch_tower
-      xyz: [0.245, -0.11, 0]
-      yaw: 3.1416
+      xyz: [0.109, -0.205, 0]
+      yaw: 1.5708
       parts:
         - {shape: box, size: [0.005, 0.005, 0.17], xyz: [-0.014, -0.014, 0.085], rgba: [0.76, 0.22, 0.12, 1]}
         - {shape: box, size: [0.005, 0.005, 0.17], xyz: [-0.014, 0.014, 0.085], rgba: [0.76, 0.22, 0.12, 1]}
@@ -58,7 +62,7 @@ scene:
         - {shape: box, size: [0.036, 0.036, 0.006], xyz: [0, 0, 0.173], rgba: [0.62, 0.62, 0.6, 1]}
         - {shape: box, size: [0.004, 0.004, 0.03], xyz: [0, 0, 0.19], rgba: [0.76, 0.22, 0.12, 1]}
         - {shape: sphere, radius: 0.004, xyz: [0, 0, 0.207], rgba: [1, 0.2, 0.15, 1], glow: true}
-        - {shape: box, size: [0.0435, 0.008, 0.006], xyz: [0.0357, 0, 0.08], rgba: [0.62, 0.62, 0.6, 1]}
+        - {shape: box, size: [0.0435, 0.008, 0.006], xyz: [0.0357, 0, 0.055], rgba: [0.62, 0.62, 0.6, 1]}
 
     # The rocket factory, far off, for the wrist camera's view.
     - name: rocket_factory
@@ -72,7 +76,7 @@ scene:
   platforms:
     - name: engine_cart
       size: [0.05, 0.05, 0.035]
-      xy: [0.19, 0.06]
+      xy: [0.167, 0.030]
       visible: false
       parts:
         - {shape: box, size: [0.05, 0.05, 0.008], xyz: [0, 0, 0.0135], rgba: [0.16, 0.3, 0.62, 1]}
@@ -84,7 +88,7 @@ scene:
 
     - name: tank_cart
       size: [0.05, 0.05, 0.035]
-      xy: [0.15, 0.13]
+      xy: [0.130, 0.109]
       yaw: 0.5
       visible: false
       parts:
@@ -97,7 +101,7 @@ scene:
 
     - name: capsule_cart
       size: [0.05, 0.05, 0.035]
-      xy: [0.08, 0.18]
+      xy: [0.058, 0.160]
       yaw: 1.0
       visible: false
       parts:
@@ -112,19 +116,19 @@ scene:
     - name: launch_pad
       shape: cylinder
       radius: 0.035
-      height: 0.035
-      xy: [0.17, -0.11]
+      height: 0.010
+      xy: [0.109, -0.130]
       rgba: [0.55, 0.55, 0.53, 1.0]
       parts:
-        - {shape: cylinder, radius: 0.0356, length: 0.006, xyz: [0, 0, 0.008], rgba: [0.96, 0.78, 0.12, 1]}
-        - {shape: cylinder, radius: 0.0357, length: 0.004, xyz: [0, 0, 0.002], rgba: [0.08, 0.08, 0.08, 1]}
+        - {shape: cylinder, radius: 0.0356, length: 0.004, xyz: [0, 0, 0.002], rgba: [0.96, 0.78, 0.12, 1]}
+        - {shape: cylinder, radius: 0.0357, length: 0.003, xyz: [0, 0, -0.0025], rgba: [0.08, 0.08, 0.08, 1]}
 
   # Each a 30 mm block like block_stacking's, drawn as its stage.
   blocks:
     - name: engine
       size: [0.03, 0.03, 0.03]
-      xy: [0.19, 0.06]
-      yaw: 0.306
+      xy: [0.167, 0.030]
+      yaw: 0.175
       rgba: [0.3, 0.3, 0.32, 1]
       visible: false
       parts:
@@ -137,8 +141,8 @@ scene:
 
     - name: fuel_tank
       size: [0.03, 0.03, 0.03]
-      xy: [0.15, 0.13]
-      yaw: 0.714
+      xy: [0.130, 0.109]
+      yaw: 0.698
       rgba: [0.94, 0.94, 0.92, 1]
       visible: false
       parts:
@@ -149,8 +153,8 @@ scene:
 
     - name: capsule
       size: [0.03, 0.03, 0.03]
-      xy: [0.08, 0.18]
-      yaw: 1.152
+      xy: [0.058, 0.160]
+      yaw: 1.222
       rgba: [0.86, 0.87, 0.89, 1.0]
       visible: false
       parts:

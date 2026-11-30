@@ -196,7 +196,7 @@
   const LINK_M = 0.034;         // how thick a link is drawn, metres
   const JAW_M = 0.012;
   const BASE_M = 0.065;         // the base's radius on the floor
-  const FLOOR = [[-0.3, -0.3, 0], [0.3, 0.3, 0]];   // without walls
+  const FLOOR = [[-0.3, -0.3], [0.3, 0.3]];   // x and y, without walls
   // The same colours as RViz's axes, which the ARM VIEW shows.
   // Labelled x, y and z, as base_link's (the operator's choice, 2026-10-29):
   // x forward, y left, z up.
@@ -242,11 +242,18 @@
     }
   }
 
+  // The floor's height in base_link, m: the picture's, which the node sends
+  // walls or not. 0.070 since 2026-11-30, where joint 1 begins; a program's
+  // z counts up from it, as base_link's z counted up from the old floor.
+  function floorZ() {
+    return arm && typeof arm.floor === 'number' ? arm.floor : 0;
+  }
+
   // Where the tool is, in x, y and z, as the corner's axes name them, in
-  // the floor grid's squares (5 cm each).
+  // the floor grid's squares (5 cm each): z up from the floor.
   function words(tool) {
     const sq = (value) => Math.round(value / 0.05 * 10) / 10;
-    return `Tool: x ${sq(tool[0])} · y ${sq(tool[1])} · z ${sq(tool[2])} squares`;
+    return `Tool: x ${sq(tool[0])} · y ${sq(tool[1])} · z ${sq(tool[2] - floorZ())} squares`;
   }
 
   // --- the arm in 3D ----------------------------------------------------------
@@ -795,7 +802,8 @@
     const cam = new Camera(width, height);
     const box = arm && arm.box;
     const floor = box ? [[box[0][0], box[0][1], box[0][2]],
-                         [box[1][0], box[1][1], box[0][2]]] : FLOOR;
+                         [box[1][0], box[1][1], box[0][2]]]
+      : [[FLOOR[0][0], FLOOR[0][1], floorZ()], [FLOOR[1][0], FLOOR[1][1], floorZ()]];
     const fz = floor[0][2];
 
     // Space, as the ARM VIEW has it; or the simulation's own sky, when a
@@ -1565,12 +1573,13 @@
       return scene && scene.tower ? scene.tower.length : 0;
     }
 
-    // Where a thing in the simulation is from the arm's base, in squares.
+    // Where a thing in the simulation is from the arm's base, in squares:
+    // its middle, and z up from the floor.
     thingAt(args) {
       const thing = findThing(args.THING);
       const i = AXIS_NAMES.indexOf(String(args.AXIS));
       if (!thing || i < 0) return '';
-      return inSquares(thing.centre[i]);
+      return inSquares(thing.centre[i] - (i === 2 ? floorZ() : 0));
     }
 
     // The simulation's world: twin_scene's SimEdit, through the bridge.
@@ -1676,11 +1685,12 @@
       return message;
     }
 
-    // Where the tool point is from the base, in squares: x, y or z.
+    // Where the tool point is from the base, in squares: x, y or z, z up
+    // from the floor.
     tool(args) {
       const i = AXIS_NAMES.indexOf(String(args.AXIS));
       if (i < 0 || !arm || !arm.tool) return '';
-      return inSquares(arm.tool[i]);
+      return inSquares(arm.tool[i] - (i === 2 ? floorZ() : 0));
     }
 
     showPicture(args) {

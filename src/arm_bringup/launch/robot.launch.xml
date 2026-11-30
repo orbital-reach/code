@@ -225,13 +225,6 @@
        (2026-10-20), and the real camera's picture is upside down. So with
        wrist_camera fitted teleop is told none, and steers as it did. The
        sim bracket's camera (camera_mount) still steers, as before. -->
-  <!-- The real enclosure's floor, 70 mm over base_link's 0 where joint 1
-       begins (2026-11-30): loaded after enclosure_config, for the real arm
-       only, until the simulation's scenes stand on it too. Anything else
-       loads enclosure_config again, which changes nothing. -->
-  <let name="real_floor_config"
-       value="$(if $(var real_arm) $(find-pkg-share arm_description)/config/enclosure_real_floor.yaml $(var enclosure_config))"/>
-
   <let name="teleop_camera_frame"
        value="$(eval '\'\' if \'$(var wrist_camera)\' != \'none\' else \'wrist_optical_frame\'')"/>
   <node pkg="arm_teleop" exec="cartesian_teleop" name="cartesian_teleop"
@@ -241,7 +234,6 @@
          fell back to their +-10 m defaults and the guard was silently inert -
          fine against mock, not fine with a real arm on the end of it. -->
     <param from="$(var enclosure_config)"/>
-    <param from="$(var real_floor_config)"/>
     <param from="$(var teleop_hardware_config)"/>
     <param name="robot_description" type="str" value="$(var robot_description)"/>
     <param name="closed_loop" value="$(var closed_loop)"/>
@@ -275,7 +267,6 @@
          node falls back to its declare_parameter defaults - a stale,
          test_arm-sized box - with no error. -->
     <param from="$(var enclosure_config)"/>
-    <param from="$(var real_floor_config)"/>
   </node>
 
   <!-- The RViz half of JOINT_EDIT: click a joint's name to select it, drag

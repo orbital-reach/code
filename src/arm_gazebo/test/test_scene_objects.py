@@ -33,6 +33,8 @@ INTERIOR_MIN = ENCLOSURE['enclosure']['ros__parameters']['interior_min']
 INTERIOR_MAX = ENCLOSURE['enclosure']['ros__parameters']['interior_max']
 EE_MIN = ENCLOSURE['cartesian_teleop']['ros__parameters']['ee_bounds_min']
 EE_MAX = ENCLOSURE['cartesian_teleop']['ros__parameters']['ee_bounds_max']
+# The floor the objects stand on, base_link (0.070 since 2026-11-30).
+FLOOR = INTERIOR_MIN[2]
 
 # PUBLISHED clamp range of the Elephant Robotics adaptive gripper, 20-45 mm.
 JAW_RANGE = (0.020, 0.045)
@@ -58,7 +60,9 @@ _spec.loader.exec_module(markers)
 def _generated_sdf():
     doc = xacro.process_file(
         str(PKG / 'models' / 'scene_objects.sdf.xacro'),
-        mappings={'scene_config': str(PKG / 'config' / 'scene_objects.yaml')})
+        mappings={'scene_config': str(PKG / 'config' / 'scene_objects.yaml'),
+                  'enclosure_config': str(SRC / 'arm_description' / 'config'
+                                          / 'enclosure.yaml')})
     return ET.fromstring(doc.toxml()).find('model')
 
 
@@ -94,7 +98,7 @@ def test_the_object_fits_between_the_jaws(o):
 
 @pytest.mark.parametrize('o', OBJECTS, ids=IDS)
 def test_the_object_is_tall_enough_to_grip_above_the_tcp_floor(o):
-    need = EE_MIN[2] + PAD_HALF_SPAN
+    need = EE_MIN[2] - FLOOR + PAD_HALF_SPAN
     values = (o['name'], _height(o) * 1000, EE_MIN[2] * 1000, need * 1000)
     assert _height(o) >= need, (
         '%s is %.0f mm tall; the tcp stops %.0f mm off the floor, so it needs '
@@ -149,7 +153,7 @@ def test_the_generated_model_has_every_object_resting_on_the_floor(tmp_path):
     for o in OBJECTS:
         pose = [float(v) for v in nested[o['name']].find('pose').text.split()]
         assert pose[0:2] == pytest.approx(o['xy'])
-        assert pose[2] == pytest.approx(_height(o) / 2.0, abs=0.001)
+        assert pose[2] == pytest.approx(FLOOR + _height(o) / 2.0, abs=0.001)
         assert nested[o['name']].find('link/inertial/mass') is not None
 
 

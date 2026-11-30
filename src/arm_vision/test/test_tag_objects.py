@@ -14,9 +14,13 @@ from conftest import CAMERA_K, load, picture, PKG
 import cv2
 import numpy as np
 import pytest
+import yaml
 
 CAMERAS_YAML = PKG.parents[0] / 'arm_description' / 'config' / 'cameras' / 'cameras.yaml'
 ENCLOSURE_YAML = PKG.parents[0] / 'arm_description' / 'config' / 'enclosure.yaml'
+# The floor, base_link: 0.070 since 2026-11-30, where joint 1 begins.
+FLOOR = yaml.safe_load(ENCLOSURE_YAML.read_text())['enclosure']['ros__parameters'][
+    'interior_min'][2]
 PLACES_YAML = PKG / 'config' / 'camera_places.yaml'
 
 
@@ -443,7 +447,9 @@ def last(pub):
 
 def test_the_shipped_fixed_cameras_load_and_a_broken_file_only_costs_them(to, tmp_path):
     box, places, problem = to.fixed_places(PLACES_YAML, ENCLOSURE_YAML)
-    assert problem == '' and len(places) == 5 and box[1][2] == pytest.approx(0.787)
+    assert problem == '' and len(places) == 5 and box[0][2] == pytest.approx(FLOOR)
+    # The ceiling the cameras hang from, 0.787 m over the floor.
+    assert box[1][2] - box[0][2] == pytest.approx(0.787)
     broken = tmp_path / 'camera_places.yaml'
     broken.write_text('cameras: {overhead: {corner: [0, 7]}}')
     box, places, problem = to.fixed_places(broken, ENCLOSURE_YAML)
@@ -452,14 +458,14 @@ def test_the_shipped_fixed_cameras_load_and_a_broken_file_only_costs_them(to, tm
 
 def test_a_fixed_cameras_tag_is_placed_roughly_and_kept_off_objects(to, tags):
     node = fixed_node(to, tags)
-    node.on_tags('front_left', seen_from(node, 'front_left', (0.10, -0.05, 0.03),
+    node.on_tags('front_left', seen_from(node, 'front_left', (0.10, -0.05, FLOOR + 0.03),
                                          side_px=40.0))
     node.publish()
     assert node.pub.sent[-1].objects == []            # nothing the arm may act on
     o = last(node.vicinity_pub)['tag_501']
     # The tag's centre where it was seen; the cube's, half a cube under it.
     assert (o.pose.position.x, o.pose.position.y, o.pose.position.z) == pytest.approx(
-        (0.10, -0.05, 0.015), abs=1e-6)
+        (0.10, -0.05, FLOOR + 0.015), abs=1e-6)
     assert o.source == 'front_left'
     # From the front-left ceiling corner the tag is 0.92 m off: the place's
     # 0.18 m and 20 degrees alone leave it half a metre out.
@@ -607,7 +613,7 @@ def test_a_fixed_camera_learns_its_place_from_tags_the_arm_camera_sees_with_it(t
                for t in lines), lines
     # Past keep_s the arm camera's sighting is gone: what front_left alone says now.
     node.get_clock().t += 400.0
-    b = np.array([0.2, 0.0, 0.03])
+    b = np.array([0.2, 0.0, FLOOR + 0.03])
     node.on_tags('front_left', detections(frame='front_left_optical_frame', side_px=40.0,
                                           at=tuple(true[0].T @ (b - true[1]))))
     node.publish()
@@ -615,7 +621,7 @@ def test_a_fixed_camera_learns_its_place_from_tags_the_arm_camera_sees_with_it(t
     o = last(node.vicinity_pub)['tag_501']
     assert o.source == 'front_left'
     assert (o.pose.position.x, o.pose.position.y, o.pose.position.z) == pytest.approx(
-        (0.2, 0.0, 0.015), abs=0.01)
+        (0.2, 0.0, FLOOR + 0.015), abs=0.01)
     nominal_error = to.cp.reach_error(nominal, float(np.linalg.norm(true[1] - b)))
     assert o.error_m < nominal_error / 4
     node.report()

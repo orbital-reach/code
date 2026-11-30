@@ -381,6 +381,10 @@ class BlockBridge:
             node.declare_parameter('jaw_lengths', list(JAWS.values())).value))
         self.box = picture.read_enclosure(node.declare_parameter(
             'enclosure_file', default_enclosure_file()).value)
+        # m, base_link: the floor a program's z counts up from (runner.SQUARE_M),
+        # and the picture's floor with its walls hidden. The enclosure's
+        # interior_min z: 0.070 since 2026-11-30, where joint 1 begins.
+        self.floor = self.box[0][2] if self.box is not None else 0.0
         self.kinds_file = node.declare_parameter('things_file', default_things_file()).value
         self.words = words.load(node.declare_parameter(
             'words_file', str(words.DEFAULT_FILE)).value)
@@ -474,7 +478,8 @@ class BlockBridge:
                             heading_lock=self.state.heading_lock,
                             speed=self.state.speed, walls=self.state.walls,
                             end_effector=self.state.end_effector,
-                            magnet=self.state.magnet, held=self._held())
+                            magnet=self.state.magnet, held=self._held(),
+                            floor=self.floor)
 
     def _held(self):
         """What the simulation says is held, while it is sending. Under the lock."""
@@ -532,7 +537,7 @@ class BlockBridge:
         except tf2_ros.TransformException:
             axis = None
         return picture.message(points, lines, tool, self.box if walls else None,
-                               links, axis)
+                               links, axis, self.floor)
 
     def _model(self):
         """The visuals, parsed again whenever the description changed."""
@@ -719,7 +724,7 @@ class BlockBridge:
             await self._send(client, {'id': request_id, 'ok': False, 'said': said})
             return
         try:
-            kind, args = br.parse(request)
+            kind, args = br.parse(request, self.floor)
             if kind == 'above':
                 with self.state.lock:
                     view = self.state.scene

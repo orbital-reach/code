@@ -90,8 +90,9 @@ set(SCENE_YAML ${CMAKE_CURRENT_SOURCE_DIR}/config/scene_objects.yaml)
 set(SCENE_SDF ${CMAKE_CURRENT_BINARY_DIR}/scene_objects.sdf)
 add_custom_command(
   OUTPUT ${SCENE_SDF}
-  COMMAND xacro ${SCENE_XACRO} scene_config:=${SCENE_YAML} -o ${SCENE_SDF}
-  DEPENDS ${SCENE_XACRO} ${SCENE_YAML}
+  COMMAND xacro ${SCENE_XACRO} scene_config:=${SCENE_YAML}
+          enclosure_config:=${ENCLOSURE_YAML} -o ${SCENE_SDF}
+  DEPENDS ${SCENE_XACRO} ${SCENE_YAML} ${ENCLOSURE_YAML}
   COMMENT "Expanding scene_objects.sdf.xacro -> scene_objects.sdf"
   VERBATIM)
 add_custom_target(scene_objects ALL DEPENDS ${SCENE_SDF})

@@ -66,9 +66,13 @@ def gripper(request):
 
 BLOCK = 0.03
 PAD_TOP = 0.035
+# The rules' own tests stand their small scenes on a table at base_link's 0,
+# where their numbers were worked out; the floor's own tests, at the end,
+# hold the same rules on the enclosure's raised floor.
+TABLE = 0.0
 
 
-def small_scene(goal_count=2):
+def small_scene(goal_count=2, floor=TABLE):
     data = {'scene': {
         'label': 'Test',
         'platforms': [
@@ -82,7 +86,7 @@ def small_scene(goal_count=2):
         ],
         'goal': {'platform': 'pad', 'count': goal_count},
     }}
-    return ss.parse_scene('test', data)
+    return ss.parse_scene('test', data, floor)
 
 
 def tcp_at(x, y, z, yaw=0.0):
@@ -208,7 +212,7 @@ def test_a_platform_added_at_a_height_holds_what_lands_on_it():
     shelf = w.add(KINDS['pad'], None, (0.22, 0.05), '', z=0.08)
     block = w.add(KINDS['block'], None, (0.22, 0.05), '')
     assert w.blocks[block.name].support == shelf.name
-    assert w.blocks[block.name].bottom == pytest.approx(0.08 + shelf.height)
+    assert w.blocks[block.name].bottom == pytest.approx(w.scene.floor + 0.08 + shelf.height)
     # Something under a height that reaches higher: it sits on that instead.
     low = w.add(KINDS['block'], None, (0.22, 0.05), 'red', z=0.02)
     assert w.blocks[low.name].support != ss.IN_THE_AIR
@@ -776,14 +780,14 @@ def test_the_goals_tower_can_be_built_with_the_gripper_pointing_down(name, reach
         blocks = {b.name: b for b in scene.blocks}
         for platform, block in scene.goal.places:
             pad, thing = pads[platform], blocks[block]
-            carry = pad.height + thing.height / 2.0 + 0.005
+            carry = pad.z + pad.height + thing.height / 2.0 + 0.005
             assert reach(pad.xy[0], pad.xy[1], carry), f'over {platform}'
             assert reach(thing.xy[0], thing.xy[1], carry), f'lifting {block}'
         return
     pad = next(p for p in scene.platforms if p.name == scene.goal.platform)
     # The last block carried in, held by its middle, just clear of the one
     # below: over the pad, and lifted that high off where every block starts.
-    carry = pad.height + (scene.goal.count - 1) * tallest + tallest / 2.0 + 0.005
+    carry = pad.z + pad.height + (scene.goal.count - 1) * tallest + tallest / 2.0 + 0.005
     assert carry < EE_MAX[2]
     assert reach(pad.xy[0], pad.xy[1], carry), 'over the pad'
     for thing in scene.blocks:
@@ -929,7 +933,7 @@ def test_the_snapshot_says_where_everything_is_and_what_is_held():
     start = next(t for t in shot['things'] if t['name'] == first.name)
     # A block's centre: on its pedestal, half its height up.
     assert start['centre'][:2] == pytest.approx(first.xy)
-    assert start['centre'][2] == pytest.approx(PAD_TOP + first.height / 2)
+    assert start['centre'][2] == pytest.approx(scene.floor + PAD_TOP + first.height / 2)
     assert shot['held'] == '' and shot['has_goal'] and not shot['goal_met']
     assert shot['goal_platform'] == scene.goal.platform
     assert shot['goal_count'] == scene.goal.count and shot['tower'] == []
@@ -1028,7 +1032,9 @@ def test_every_pickable_thing_can_be_picked_up_off_a_stand(kind):
 
 
 # m. Where teleop's guard stopped the grasp point, pointing down, over the
-# floor: 61 mm on the mock stack (2026-10-29), and 65 for a little room.
+# floor: 61 mm on the mock stack (2026-10-29), with body_margin 20 mm, and 65
+# for a little room. body_margin is 10 mm since 2026-11-10, which lets it
+# lower (not measured), and 65 is the harder case.
 LOWEST_OVER_FLOOR = 0.065
 
 
@@ -1039,7 +1045,7 @@ def test_every_pickable_thing_can_be_picked_up_off_the_floor(kind):
     thing = p.world.add(KINDS[kind], None, (0.22, 0.0), '')
     assert p.world.blocks[thing.name].state == ss.ON_FLOOR
     p.move(0.22, 0.0, 0.3)
-    p.move(0.22, 0.0, LOWEST_OVER_FLOOR)
+    p.move(0.22, 0.0, p.world.scene.floor + LOWEST_OVER_FLOOR)
     p.grip()
     assert p.world.held is not None and p.world.held.thing.name == thing.name
 
@@ -1063,7 +1069,7 @@ def test_a_block_added_on_the_floor_is_lifted_by_a_stand_added_under_it():
         w.step(0.05 * (i + 1))
     lifted = w.blocks['purple_block']
     assert lifted.state == ss.RESTING and lifted.support == 'grey_stand'
-    assert lifted.bottom == pytest.approx(PAD_TOP)
+    assert lifted.bottom == pytest.approx(w.scene.floor + PAD_TOP)
     # In the scene, so a reset builds it again.
     names = {t.name for t in w.scene.platforms + w.scene.blocks}
     assert {'purple_block', 'grey_stand'} <= names
@@ -1374,7 +1380,7 @@ def test_every_model_is_well_formed_sdf():
 
 # --- decoration (2026-10-15, the space missions) -----------------------------------------
 
-def decorated_scene(**extra):
+def decorated_scene(floor=TABLE, **extra):
     data = {'scene': {
         'label': 'Decorated',
         'platforms': [{'name': 'stand', 'shape': 'cylinder', 'radius': 0.02, 'height': PAD_TOP,
@@ -1391,7 +1397,7 @@ def decorated_scene(**extra):
         'sky': {'rgba': [0, 0, 0.01, 1], 'stars': 10},
         'goal': {'platform': 'pad', 'count': 1, 'ring': 'top'},
         **extra}}
-    return ss.parse_scene('decorated', data)
+    return ss.parse_scene('decorated', data, floor)
 
 
 def test_decoration_is_parsed_and_the_sky_and_ground_become_decor():
@@ -1524,3 +1530,89 @@ def test_a_block_code_thing_and_a_recoloured_one_keep_their_tags():
     added = world.add(KINDS['block'], None, (0.1, -0.15), '')
     shot = {t['name']: t['tag'] for t in world.snapshot()['things']}
     assert shot['a'] == 7 and shot[added.name] == ss.NO_TAG
+
+
+# --- the floor (2026-11-30) -----------------------------------------------------
+#
+# The rules above are tested on a table at z 0 (TABLE). The scenes stand on
+# the enclosure's floor, where joint 1 begins: these hold that, and that the
+# rules play the same up there.
+
+FLOOR = ENCLOSURE['enclosure']['ros__parameters']['interior_min'][2]
+
+
+def test_the_floor_is_the_enclosures_and_scenes_stand_on_it():
+    assert ss.enclosure_floor() == pytest.approx(FLOOR)
+    assert FLOOR == pytest.approx(0.070)
+    for name in SCENE_NAMES:
+        scene = ss.load_scene(SCENES, name)
+        assert scene.floor == pytest.approx(FLOOR), name
+        assert all(p.z == pytest.approx(FLOOR) for p in scene.platforms), name
+    # Block code's own scene, made with no file, too.
+    assert ss.Scene(name='own', label='Own').floor == pytest.approx(FLOOR)
+
+
+def test_a_scene_plays_the_same_on_the_raised_floor():
+    """Every block, every tick, where it is on the table, FLOOR higher."""
+    low, high = Player(small_scene(floor=TABLE)), Player(small_scene(floor=FLOOR))
+    moves = [(0.2, 0.1, 0.3), (0.2, 0.1, 0.05), 'grip', (0.2, -0.1, 0.2), 'release',
+             ('wait', 0.6), (0.2, -0.1, 0.09), 'grip', (0.35, 0.2, 0.2), 'release',
+             ('wait', 0.6), ('wait', ss.RESPAWN_S + 0.2)]
+    for move in moves:
+        for player, lift in ((low, TABLE), (high, FLOOR)):
+            if move == 'grip':
+                player.grip()
+            elif move == 'release':
+                player.release()
+            elif move[0] == 'wait':
+                player.wait(move[1])
+            else:
+                player.move(move[0], move[1], move[2] + lift)
+        for name in ('a', 'b'):
+            a, b = low.block(name), high.block(name)
+            assert (a.state, a.support) == (b.state, b.support), (move, name)
+            assert centre(b) == pytest.approx(centre(a) + [0.0, 0.0, FLOOR]), (move, name)
+    # And it did something worth comparing: b was carried off the edge of
+    # everything, fell to the floor, and went back to its start.
+    assert high.block('b').support == 'pad'
+
+
+def test_a_block_let_go_over_nothing_lands_on_the_floor():
+    p = Player(small_scene(floor=FLOOR))
+    p.move(0.2, 0.1, FLOOR + 0.05)
+    p.grip()
+    p.move(0.32, 0.25, FLOOR + 0.15)
+    p.release()
+    p.wait(0.5)
+    block = p.block('a')
+    assert block.state == ss.ON_FLOOR
+    assert block.bottom == pytest.approx(FLOOR)
+
+
+def test_block_codes_heights_are_from_the_floor():
+    w = _world()
+    # Behind the arm, where Block Tower Training has nothing.
+    on = w.add(KINDS['block'], None, (-0.2, -0.15), '')
+    up = w.add(KINDS['block'], None, (-0.2, 0.0), 'red', z=0.10)
+    stand = w.add(KINDS['stand'], None, (-0.2, 0.15), '', z=0.0)
+    assert w.blocks[on.name].bottom == pytest.approx(FLOOR)
+    assert w.blocks[on.name].state == ss.ON_FLOOR
+    assert w.blocks[up.name].bottom == pytest.approx(FLOOR + 0.10)
+    assert stand.z == pytest.approx(FLOOR)
+
+
+def test_decor_ground_grid_and_lights_stand_on_the_floor():
+    scene = decorated_scene(floor=FLOOR)
+    decor = {d.name: d for d in scene.decor}
+    assert decor['tower'].xyz == pytest.approx((0.3, 0.0, FLOOR))
+    assert decor[ss.GROUND_NAME].xyz == pytest.approx((0.0, 0.0, FLOOR))
+    assert decor[ss.SKY_NAME].xyz == pytest.approx((0.0, 0.0, FLOOR))
+    looked = {d.name: d for d in ss.block_code_look(scene).decor}
+    assert looked[ss.GRID_NAME].xyz == pytest.approx((0.0, 0.0, FLOOR))
+    (_, light, _), = ss.beacons(scene)
+    assert light.z == pytest.approx(FLOOR)
+    w = ss.SceneWorld(scene)
+    assert w.set_grid(True).xyz == pytest.approx((0.0, 0.0, FLOOR))
+    changed = dict(w.set_background('moon'))
+    assert all(d.xyz[2] == pytest.approx(FLOOR) for d in changed.values() if d), changed
+    assert w.set_decor(ss.GROUND_NAME, ((0.5, 0.5, 0.5, 1.0), 0, 1)).xyz[2] == pytest.approx(FLOOR)

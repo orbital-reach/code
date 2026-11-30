@@ -101,6 +101,52 @@
       </link>
     </model>
 
+    <!-- THE FLOOR, where joint 1 begins (2026-11-30): enclosure.yaml's
+         interior_min z, 0.070 over the ground plane, which is the bottom of
+         the arm's base. The real base stands sunk in the enclosure's floor,
+         so this one is a slab from the ground plane up, as wide as the
+         ground plane, with a hole the base stands in (floor_hole): four
+         boxes round it. The hole is the base's collision box and 1 mm more
+         each side, so the base and link1 never touch it and joint 1 turns
+         free under physics. A model of its own, not part of the enclosure:
+         the twin takes the walls away for an outdoor background
+         (twin_description.enclosure_sdf), and its floor stays. Every world
+         has it, with walls or without: the walls are what stops the arm's
+         reach, not the floor it stands in. -->
+    <xacro:property name="floor_z" value="${lo[2]}"/>
+    <xacro:if value="${floor_z > 0.0}">
+    <xacro:property name="fs" value="10.0"/>
+    <xacro:property name="hx" value="${enc['floor_hole'][0] / 2.0}"/>
+    <xacro:property name="hy" value="${enc['floor_hole'][1] / 2.0}"/>
+    <xacro:macro name="floor_box" params="name sx sy px py">
+      <collision name="${name}_collision">
+        <pose>${px} ${py} ${floor_z / 2.0} 0 0 0</pose>
+        <geometry><box><size>${sx} ${sy} ${floor_z}</size></box></geometry>
+      </collision>
+      <visual name="${name}_visual">
+        <pose>${px} ${py} ${floor_z / 2.0} 0 0 0</pose>
+        <geometry><box><size>${sx} ${sy} ${floor_z}</size></box></geometry>
+        <material>
+          <ambient>0.8 0.8 0.8 1</ambient>
+          <diffuse>0.8 0.8 0.8 1</diffuse>
+        </material>
+      </visual>
+    </xacro:macro>
+    <model name="floor">
+      <static>true</static>
+      <link name="link">
+        <xacro:floor_box name="floor_xp" sx="${fs / 2.0 - hx}" sy="${fs}"
+                         px="${(fs / 2.0 + hx) / 2.0}" py="0"/>
+        <xacro:floor_box name="floor_xn" sx="${fs / 2.0 - hx}" sy="${fs}"
+                         px="${-(fs / 2.0 + hx) / 2.0}" py="0"/>
+        <xacro:floor_box name="floor_yp" sx="${2.0 * hx}" sy="${fs / 2.0 - hy}"
+                         px="0" py="${(fs / 2.0 + hy) / 2.0}"/>
+        <xacro:floor_box name="floor_yn" sx="${2.0 * hx}" sy="${fs / 2.0 - hy}"
+                         px="0" py="${-(fs / 2.0 + hy) / 2.0}"/>
+      </link>
+    </model>
+    </xacro:if>
+
     <!-- One translucent wall slab, with a contact sensor so a strike can be
          detected explicitly rather than inferred from joint effort. -->
     <xacro:macro name="wall" params="name sx sy sz px py pz">
@@ -156,9 +202,10 @@
                     px="${cx}" py="${cy}" pz="${hi[2]+t/2}"/>
       </xacro:if>
 
-      <!-- No floor slab: the ground_plane already serves, and a floor here
-           would sit exactly where base_link's cylinder is. They are different
-           models, so nothing would suppress that overlap. -->
+      <!-- No floor slab here: the floor is a model of its own, above, with a
+           hole for the base, where a slab here would sit exactly where
+           base_link is. They are different models, so nothing would
+           suppress that overlap. -->
     </model>
     </xacro:if>
 

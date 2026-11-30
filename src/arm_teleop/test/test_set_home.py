@@ -46,15 +46,15 @@ def bounds():
     Return the sim's enclosure, the floor at the table (z 0) these were found on.
 
     TOO_LOW and the shipped rest pose were found there; the real floor is
-    70 mm higher (enclosure_real_floor.yaml), and TOO_LOW is 37 mm under it.
+    70 mm higher (enclosure.yaml), and TOO_LOW is 37 mm under it. The same
+    box, lowered by its floor_z onto the table.
     """
     share = pathlib.Path(get_package_share_directory('arm_description'))
     found = yaml.safe_load((share / 'config' / 'enclosure.yaml').read_text())[
         'cartesian_teleop']['ros__parameters']
-    table = {name: list(value) for name, value in found.items() if name != 'floor_z'}
-    table['ee_bounds_min'][2] = 0.020
-    table['body_bounds_min'][2] = 0.010
-    return table
+    floor = found['floor_z']
+    return {name: [v - floor if axis == 2 else v for axis, v in enumerate(value)]
+            for name, value in found.items() if name != 'floor_z'}
 
 
 @pytest.fixture

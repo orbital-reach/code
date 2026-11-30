@@ -63,6 +63,10 @@ AXIS_LETTERS = {'forward': 'x', 'left': 'y', 'up': 'z'}
 # m. One square of the floor grid, which the blocks count in: "move up 2
 # squares", "move to x 4 y 0 z 3" (the operator, 2026-10-29). arm_gazebo's
 # sim_scenes.GRID_SQUARE_M is the same (test_blocks.py checks the two).
+# x and y are from the arm's base; z is up from the FLOOR, which is not
+# base_link's 0 since 2026-11-30 but the enclosure's, 70 mm up where joint 1
+# begins (World.floor). Until then base_link's z was the height off the
+# floor, so a program's numbers mean what they always did.
 SQUARE_M = 0.05
 
 # The longest single move a block may ask for, in squares. The enclosure
@@ -70,8 +74,9 @@ SQUARE_M = 0.05
 # not attempted.
 MAX_MOVE_SQUARES = 6
 # "Move to": how far from the base a point may be asked for, each way, in
-# squares. The enclosure is 7.6 squares (38.1 cm) each side and 21 high
-# (arm_description's enclosure.yaml, since 2026-11-10).
+# squares. The enclosure is 7.6 squares (38.1 cm) each side and 15.7 high
+# (arm_description's enclosure.yaml: since 2026-11-10, and 78.7 cm high
+# since 2026-11-18).
 MAX_POINT_SQUARES = 12
 
 
@@ -201,6 +206,9 @@ class World:
     end_effector: str | None = None
     magnet: bool | None = None
     held: str | None = None
+    # m, base_link: the enclosure's floor, which a program's z counts up
+    # from (SQUARE_M). 0.070 since 2026-11-30; 0.0 is base_link's own.
+    floor: float = 0.0
 
 
 @dataclass
@@ -224,11 +232,12 @@ class CommandError(ValueError):
     """A request the runner will not start, with the student's sentence."""
 
 
-def parse(request: dict):
+def parse(request: dict, floor: float = 0.0):
     """A request from the extension, checked. Raises CommandError.
 
     Returns (kind, args): ('move', (direction, metres)), ('gripper', open?),
-    ('home', None), ('to', (x, y, z) metres), ('above', thing name),
+    ('home', None), ('to', (x, y, z) metres in base_link, the program's z
+    counted up from `floor`, base_link's m), ('above', thing name),
     ('down_until', None), ('speed', name) or ('point', 'level' | 'down' |
     'free'). 'above' is the node's to turn into 'to', from the scene.
     """
@@ -273,7 +282,7 @@ def parse(request: dict):
             if abs(n) > MAX_POINT_SQUARES:
                 raise CommandError(f'{letter} {n:g} is outside where the arm can go. '
                                    f'Use {MAX_POINT_SQUARES:g} squares or less.')
-            point.append(n * SQUARE_M)
+            point.append(n * SQUARE_M + (floor if axis == 'up' else 0.0))
         return 'to', tuple(point)
     if kind == 'above':
         thing = request.get('thing')
@@ -477,7 +486,7 @@ class _Move(_Job):
         elif world.now - self.started > START_GRACE_S \
                 and world.now - self.best_at > STALL_S:
             if self.until_stopped:
-                return feed, Result(True, f'Stopped {squares(world.tool[2])} up.',
+                return feed, Result(True, f'Stopped {squares(world.tool[2] - world.floor)} up.',
                                     moved * 100)
             said = SAID_WALLS if world.blocked else SAID_CANT_GO
             return feed, Result(False, f'{said} (moved {squares(moved)})', moved * 100)
