@@ -9,6 +9,16 @@ jaws with, held against KDL in the station's own test_sim_scenes.py.
 A mesh is drawn from its reduced copy in lite/data/meshes
 (lite/tools/reduce_meshes.py). Its colour is the visual's material, or the
 mesh's own (a Collada texture, averaged), or a light grey.
+
+**Every face is drawn from both sides** (`two_sided`). The reduction's
+vertex clustering leaves faces wound the wrong way round and edges shared
+by three faces or more: measured 2026-11-28, link5's and the adaptive
+gripper's cranks, rockers and fingers are closed and wound alike as made,
+and none is once reduced (link4, 151 edges where two faces wind alike).
+Culled as facing away, such a face left a hole the user saw ("the arm
+seems to have holes in it in places"): 8,053 background pixels inside
+the adaptive gripper's arm over 72 views at 640 x 480, and none drawn from
+both sides, for 9.5 ms a picture against 6.4.
 """
 
 import math
@@ -102,7 +112,7 @@ class RobotModel:
     def items(self, positions: dict, poses=None) -> list:
         """The arm's visuals at `positions`, as view3d Items."""
         poses = poses if poses is not None else self.link_poses(positions)
-        return [view3d.Item(mesh, poses[link] @ origin, rgba)
+        return [view3d.Item(mesh, poses[link] @ origin, rgba, two_sided=True)
                 for link, origin, mesh, rgba in self.visuals]
 
 
