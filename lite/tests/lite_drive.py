@@ -233,8 +233,18 @@ def probe(qt_app):
                 'named_showing': sorted({w.objectName() for w in named if w.isVisible()}),
                 'flashlight_showing': shell.ops_view.control_panel.flashlight.isVisible(),
                 'controls_showing': shell.ops_view.control_panel.isVisible(),
-                'grid': list(shell.lite_grid) if shell.lite_grid else None,
                 'tiles': sorted(shell.cameras_view.panel._tiles),
+                'cameras_panel_showing': shell.cameras_view.panel.isVisible(),
+                'cameras_side_width': shell.cameras_view.width(),
+                'path_tab_showing': shell.cameras_view.path_tab.isVisible(),
+                'mission_tabs': [
+                    tabs.tabText(i) for tabs in [shell.ops_view.mission_panel.select_view.tab_bar]
+                    for i in range(tabs.count())],
+                'mission_tabs_showing':
+                    shell.ops_view.mission_panel.select_view.tab_bar.isVisible(),
+                'options': [a.text() for a in
+                            shell.ops_view.mission_panel.select_view.options_menu.actions()
+                            if a.text()],
                 'modes': [box.itemText(i) for i in range(box.count())],
                 'maximized': all(w.isMaximized() for w in shell.windows)}
             report['twin'] = {
@@ -243,6 +253,36 @@ def probe(qt_app):
                 'watched': stack.sim_cameras.watched(),
                 'pictures': stack.sim_cameras.drawn,
                 'drawing_s': round(stack.sim_cameras.draw_s, 3)}
+            # What the ARM VIEW draws, drawer out as CHOOSE A MISSION puts it.
+            shell.ops_view.arm_panel.set_retracted(False)
+            qt_app.processEvents()
+            body = shell.ops_view.arm_panel.body
+            items, _points, _texts = body.scene()
+            report['arm_view'] = {
+                'items': len(items),
+                'scene_items': len(body._scene_items),
+                'object_bodies': sum(1 for (topic, ns, _i), _m in body._source.snapshot()[3]
+                                     if (topic, ns) == ('/station/objects/markers', 'objects')),
+                'enclosure_markers': sum(1 for (topic, _ns, _i), _m in body._source.snapshot()[3]
+                                         if topic == '/enclosure_markers')}
+            if SIZE:            # the panel measured at the size asked for (after 'maximized')
+                for window in shell.windows:
+                    window.showNormal()
+                    window.resize(*(int(v) for v in SIZE.split('x')))
+                qt_app.processEvents()
+                qt_app.processEvents()
+            panel = shell.ops_view.control_panel
+            report['caps'] = {
+                'mode': panel.mode, 'collapsed': panel.collapsed,
+                'shown': sorted(label.text() for caps in panel.lite_caps
+                                for _where, label in caps.labels if label.isVisible()),
+                'panel_height': panel.height(),
+                'arm_view_height': shell.ops_view.split.height(),
+                'content_needs': [panel.scroll.widget().minimumSizeHint().width(),
+                                  panel.scroll.widget().minimumSizeHint().height()],
+                'viewport': [panel.scroll.viewport().width(), panel.scroll.viewport().height()],
+                'scroll_bars': [panel.scroll.horizontalScrollBar().isVisible(),
+                                panel.scroll.verticalScrollBar().isVisible()]}
             if GRAB:
                 for i, window in enumerate(kept['shell'].windows):
                     if SIZE:

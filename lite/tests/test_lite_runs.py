@@ -93,16 +93,43 @@ def test_it_fits_a_laptop_and_shows_nothing_that_needs_the_trailer(flown):
     assert fit['named'] == ['blockCode', 'cameraGroup', 'cameraRestart', 'shutdownButton']
     # ...and none of them, nor the flashlight, is showing as the run ends.
     assert fit['named_showing'] == [] and not fit['flashlight_showing']
-    # Flown from the keyboard: the CONTROLS panel takes no room (the user, 2026-11-22).
-    assert not fit['controls_showing']
-    assert fit['tiles'] == ['sim_back_left', 'sim_back_right', 'sim_front_left',
-                            'sim_front_right', 'sim_overhead', 'sim_wrist']
+    # The station's CONTROLS panel, open, wearing its keys (the user, 2026-11-28).
+    assert fit['controls_showing']
     assert 'Startup switches' not in fit['modes'] and fit['modes']
-    # Offscreen, the screen is 800 px wide and no choice fits: the narrowest.
-    slots, widths = fit['grid']
-    widths = {int(s): w for s, w in widths.items()}
-    assert sorted(widths) == [2, 4, 6] and min(widths.values()) > 800
-    assert slots == min(widths, key=widths.get)
+    # No camera views: the ARM VIEW is the one view of the arm (the user,
+    # 2026-11-28). PATH's tab stays, as narrow as itself; no Custom tab.
+    assert fit['tiles'] == [] and not fit['cameras_panel_showing']
+    from arm_station.ui.views import PATH_TAB_WIDTH
+    assert fit['path_tab_showing'] and fit['cameras_side_width'] == PATH_TAB_WIDTH, fit
+    # One list, no tab row, nothing in Options that makes or changes a mission.
+    assert fit['mission_tabs'] == ['All missions'] and not fit['mission_tabs_showing']
+    assert not any('new mission' in o or 'Change this mission' in o for o in fit['options'])
+    caps = report['caps']
+    assert caps['mode'] == 'HEAD' and not caps['collapsed'], caps
+    # No walls drawn (the user, 2026-11-28; stack.py, NO_WALLS).
+    assert report['arm_view']['enclosure_markers'] == 0
+    assert {'W', 'S', 'A', 'D', 'Q', 'E', 'SPACE', 'R', 'V'} <= set(caps['shown']), caps
+
+
+def test_the_controls_get_the_height_they_need_on_a_laptop(tmp_path):
+    """At 1366 x 728 the station's split left the controls 8 px short: a scroll bar (2026-11-28)."""
+    lite_home = tmp_path / 'lite'
+    lite_home.mkdir()
+    env = {'HOME': str(tmp_path), 'PATH': '/usr/bin:/bin', 'QT_QPA_PLATFORM': 'offscreen',
+           'STATION_LITE_HOME': str(lite_home), 'SDL_AUDIODRIVER': 'dummy',
+           'LITE_KEY': 'q', 'LITE_SIZE': '1366x728'}
+    done = subprocess.run([sys.executable, str(DRIVE), '1'], capture_output=True,
+                          stdin=subprocess.DEVNULL, text=True, timeout=180, env=env)
+    lines = [ln for ln in done.stdout.splitlines() if ln.startswith('LITE_DRIVE ')]
+    assert done.returncode == 0 and lines, done.stderr[-3000:]
+    caps = json.loads(lines[-1][len('LITE_DRIVE '):])['caps']
+    assert caps['scroll_bars'] == [False, False], caps
+    assert caps['arm_view_height'] >= 200, caps
+
+
+def test_the_twin_draws_no_camera_picture(flown):
+    report, _log, _files = flown
+    assert report['twin']['watched'] == [] and report['twin']['pictures'] == 0, report['twin']
 
 
 def test_listen_reads_a_mission_page_spoken_ahead(tmp_path):

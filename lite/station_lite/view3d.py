@@ -17,7 +17,11 @@ What a depth sort without a depth buffer gets wrong, and how it is kept small:
   go in the BACK layer, drawn before everything else, and the walls' faces
   are cut into tiles (`box(..., tiles=n)`) so that each sorts on its own.
 - **A triangle with a corner behind the camera is dropped**, not clipped.
-  With the walls in tiles, what goes is a tile at the picture's edge.
+  With the walls in tiles, what goes is a tile at the picture's edge. An
+  item marked `clip` is cut at the near plane instead (`_clip_near`): a
+  scene's ground and sky (scene_view.py), a few huge triangles that are
+  nearly always partly behind the ARM VIEW's camera, and were never drawn
+  there until clipped (2026-11-28: none of six, from its default view).
 
 A translucent thing (alpha under 1) is drawn from both sides, blended over
 what is behind it. Nothing here knows about ROS.
@@ -30,8 +34,9 @@ import numpy as np
 from PyQt5.QtCore import QPointF, QRectF, Qt
 from PyQt5.QtGui import QColor, QPainter, QPolygonF
 
-# Layers, drawn in this order: each is sorted by depth on its own.
-FLOOR, BACK, FRONT = -1, 0, 1
+# Layers, drawn in this order: each is sorted by depth on its own. SKY
+# is a scene's sky, behind even its ground.
+SKY, FLOOR, BACK, FRONT = -2, -1, 0, 1
 # With no lights given: one white light from the eye, as RViz's, and this much
 # light everywhere besides.
 AMBIENT = 0.38
@@ -58,6 +63,7 @@ class Item:
     layer: int = FRONT
     glow: bool = False          # lit by itself: no shading
     two_sided: bool = False
+    clip: bool = False          # cut at the near plane, not dropped (above)
 
 
 def _grid(n):
@@ -261,8 +267,10 @@ def draw(painter: QPainter, items, camera: Camera, width: int, height: int,
             keep = towards < 0
             tri, normal = tri[keep], normal[keep]
         cam = (tri - eye) @ rotation                            # x forward, y left, z up
+        if item.clip:
+            cam, normal = _clip_near(cam, normal, camera.near)
         depth = cam[:, :, 0]
-        keep = (depth > camera.near).all(axis=1) & (depth < camera.far).any(axis=1)
+        keep = (depth > camera.near * 0.999).all(axis=1) & (depth < camera.far).any(axis=1)
         cam, normal, depth = cam[keep], normal[keep], depth[keep]
         if not len(cam):
             continue
@@ -275,6 +283,12 @@ def draw(painter: QPainter, items, camera: Camera, width: int, height: int,
         xy = np.empty(cam.shape[:2] + (2,))
         xy[:, :, 0] = width / 2.0 - focal * cam[:, :, 1] / depth
         xy[:, :, 1] = height / 2.0 - focal * cam[:, :, 2] / depth
+        # Wholly off one edge of the picture: not drawn (a scene's scenery
+        # lies all round the view; 2026-11-28, Moon Base Builder in the ARM VIEW).
+        off = ((xy[:, :, 0] < 0).all(axis=1) | (xy[:, :, 0] > width).all(axis=1)
+               | (xy[:, :, 1] < 0).all(axis=1) | (xy[:, :, 1] > height).all(axis=1))
+        if off.any():
+            xy, depth, shade = xy[~off], depth[~off], shade[~off]
         batches.append((item.layer, depth.mean(axis=1), xy, shade, item.rgba))
     layers = sorted({b[0] for b in batches} | ({BACK} if points else set()))
     for layer in layers:
@@ -307,6 +321,29 @@ def draw(painter: QPainter, items, camera: Camera, width: int, height: int,
         picture.drawn += len(order)
     _draw_texts(painter, camera, width, height, texts)
     return picture
+
+
+def _clip_near(cam, normal, near):
+    """Triangles (m x 3 x 3, in the camera's frame) cut where they cross the near plane.
+
+    A triangle wholly in front is kept, one wholly behind dropped, and one
+    across the plane cut to the part in front, a triangle or a four-sided
+    piece split in two. Each keeps its own normal.
+    """
+    front = (cam[:, :, 0] > near).all(axis=1)
+    across = ~front & (cam[:, :, 0] > near).any(axis=1)
+    out, normals = [cam[front]], [normal[front]]
+    for tri, n in zip(cam[across], normal[across]):
+        piece = []
+        for a, b in zip(tri, np.roll(tri, -1, axis=0)):
+            if a[0] > near:
+                piece.append(a)
+            if (a[0] > near) != (b[0] > near):
+                piece.append(a + (near - a[0]) / (b[0] - a[0]) * (b - a))
+        for k in range(1, len(piece) - 1):
+            out.append(np.array([[piece[0], piece[k], piece[k + 1]]]))
+            normals.append(n[None])
+    return np.concatenate(out), np.concatenate(normals)
 
 
 def _draw_points(painter, camera, width, height, points):

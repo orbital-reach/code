@@ -1,13 +1,14 @@
 """
-Pin the REAL arm camera's description: wrist_camera:=arducam_flange.
+Pin the REAL arm's end: wrist_camera:=arducam_flange, its plate and camera.
 
-The operator's measurements (config/camera_mounts/arducam_flange.yaml,
+The operator's CAD and measurements (config/camera_mounts/arducam_flange.yaml,
 docs/fiducial-tags.md s9), and the things that must stay true whatever a
 hand-eye check later corrects them to:
 
-  - it is a branch: the same robot with it or without, but for its two links;
-  - the lens is where the operator measured it, in the direction the twin's
-    camera sits with the flexible gripper on;
+  - it adds the printed plate, and moves a gripper out onto its pins and
+    nothing else (until 2026-11-28 it was the camera alone, a branch);
+  - the lens is where the operator's CAD puts it, in the direction the
+    twin's camera sits with the flexible gripper on;
   - it looks straight out along the tool axis;
   - its picture is upside down against the sim camera's: the claw is in the
     TOP half, the operator's own check;
@@ -60,27 +61,69 @@ def _rel(robot, base, tip):
             np.array([[out.M[i, j] for j in range(3)] for i in range(3)]))
 
 
+def _in_link6(robot, link):
+    """(position, rotation) of `link` in link6, walking the fixed joints."""
+    joints = {j.child: j for j in robot.joints}
+    f = kdl.Frame()
+    while link != 'link6':
+        j = joints[link]
+        f = kdl.Frame(kdl.Rotation.RPY(*j.origin.rpy), kdl.Vector(*j.origin.xyz)) * f
+        link = j.parent
+    return (np.array([f.p[i] for i in range(3)]),
+            np.array([[f.M[i, j] for j in range(3)] for i in range(3)]))
+
+
+def _below_link6(robot):
+    """Every link that hangs off link6."""
+    joints = {j.child: j for j in robot.joints}
+    out = set()
+    for link in joints:
+        up = link
+        while up in joints and joints[up].parent != 'link6':
+            up = joints[up].parent
+        if up in joints:
+            out.add(link)
+    return out
+
+
 @pytest.mark.parametrize('tool', [
     {'end_effector': 'flexible_gripper'},
+    {'end_effector': 'adaptive_gripper'},
     {'end_effector': 'none'},
     {'end_effector': 'none', 'lidar_mount': 'rplidar_c1'},
     {'end_effector': 'none', 'magnet_mount': 'adafruit_3872'},
 ])
-def test_it_adds_two_links_and_moves_nothing_else(tool):
+def test_it_adds_the_plate_and_moves_only_a_gripper_onto_its_pins(tool, cfg):
+    """
+    The plate adds its links, and moves a gripper out by tool_seat, nothing else.
+
+    A gripper goes on the LEGO pins' collar (tool_flange); the lidar's and
+    the magnet's YAMLs measure their stacks through the plate already, so
+    they stay where they were. Until 2026-11-28 the camera moved nothing.
+    """
     without = _robot(camera_mount='none', **tool)
-    with_cam = _robot(camera_mount='none', wrist_camera='arducam_flange', **tool)
-    added = {link.name for link in with_cam.links} - {link.name for link in without.links}
-    assert added == CAMERA_LINKS
-    before = {j.name: (j.parent, j.child, j.origin.xyz, j.origin.rpy) for j in without.joints}
-    after = {j.name: (j.parent, j.child, j.origin.xyz, j.origin.rpy) for j in with_cam.joints
-             if j.child not in CAMERA_LINKS}
-    assert after == before
+    with_plate = _robot(camera_mount='none', wrist_camera='arducam_flange', **tool)
+    added = {link.name for link in with_plate.links} - {link.name for link in without.links}
+    assert added == CAMERA_LINKS | {'wrist_camera_mount_base', 'tool_flange'}
+    gripper = tool['end_effector'] != 'none'
+    for link in _below_link6(without):
+        p0, R0 = _in_link6(without, link)
+        p1, R1 = _in_link6(with_plate, link)
+        out = cfg['tool_seat'] if gripper and link != 'ee_mount' else 0.0
+        assert p1 - p0 == pytest.approx([0.0, 0.0, out], abs=1e-9), link
+        assert np.allclose(R1, R0, atol=1e-9), link
 
 
-def test_the_lens_is_where_the_operator_measured_it(real, cfg):
+def test_the_lens_is_where_the_cad_puts_it(real, cfg):
+    """
+    Where the operator's CAD puts it (2026-11-28), and cfg's angle.
+
+    Until then where the operator measured it with a ruler, 38.89 mm from
+    the axis and 15.6 mm out from the flange face.
+    """
     p, _ = _rel(real, 'link6', 'wrist_camera_link')
-    assert np.hypot(p[0], p[1]) == pytest.approx(0.03889, abs=1e-6)
-    assert p[2] == pytest.approx(0.0017 + 0.0156, abs=1e-6)
+    assert np.hypot(p[0], p[1]) == pytest.approx(0.03908, abs=1e-6)
+    assert p[2] == pytest.approx(0.0017 + 0.02754, abs=1e-6)
     assert np.arctan2(-p[0], p[1]) % (2 * np.pi) == pytest.approx(cfg['angle'], abs=1e-6)
 
 
@@ -89,14 +132,15 @@ def test_it_sits_the_way_round_the_twins_camera_does():
     Sit at the angle the twin's camera does, with the flexible gripper on.
 
     The operator: "camera sits as shown in the sim mount". A change to either
-    is seen here.
+    is seen here. To 0.3 deg: the CAD's lens axis sits 0.18 deg round from
+    its board's centre (2026-11-28).
     """
     real_p, _ = _rel(_robot(end_effector='flexible_gripper', camera_mount='none',
                             wrist_camera='arducam_flange'), 'link6', 'wrist_camera_link')
     sim_p, _ = _rel(_robot(end_effector='flexible_gripper', camera_mount='arducam_wrist'),
                     'link6', 'wrist_camera_link')
     angle = lambda p: np.arctan2(-p[0], p[1])                  # noqa: E731
-    assert angle(real_p) == pytest.approx(angle(sim_p), abs=1e-4)
+    assert angle(real_p) == pytest.approx(angle(sim_p), abs=0.005)
 
 
 def test_it_looks_straight_out_along_the_tool_axis(real):

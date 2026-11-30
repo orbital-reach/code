@@ -1,13 +1,19 @@
 """
-The arm flown from the keyboard, in Station Lite: no controls on the screen. D-069.
+The arm flown from the keyboard, in Station Lite. D-069.
 
 The user, 2026-11-22: "controls for lite should be keyboard based, not
 mouse/gui, so it shouldnt take up room on the view". So Lite hides the
 station's CONTROLS panel (laptop.py) and drives it from the keys instead,
 through the panel's own public calls, as the station's gamepad does
 (arm_station's ui/gamepad_input.py): `drive_axes` for a held key,
-`press` for a button. The panel, hidden, goes on assembling and sending the
-one /joy frame, so there is still one sender and teleop cannot tell.
+`press` for a button. The panel goes on assembling and sending the one
+/joy frame, so there is still one sender and teleop cannot tell.
+
+**Superseded 2026-11-28: the panel is shown again**, open, each control
+wearing its keys (key_caps.py; the user: "a control layout similar to
+manual mode in normal gui but labeled with keyboard buttons so we know
+what does what"). The keys still drive it here, and its sticks move as
+they do.
 
 **The keys are the station's**: arm_teleop's keyboard_teleop.py, whose key
 chars map to the /joy contract's axes and buttons (KEY_AXES, KEY_BUTTONS
@@ -80,7 +86,7 @@ HELP = [
     ('1 2 0', 'stay upright, point down, aim freely'),
     ('G', 'keep moves level'),
     ('7 8 9 -', 'slow, normal, fast, fastest'),
-    ('B', 'invisible walls on or off'),
+    ('B', 'stop at the floor, on or off'),
     ('F1', 'show or hide these keys'),
 ]
 

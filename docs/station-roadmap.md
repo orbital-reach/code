@@ -3846,6 +3846,59 @@ network may go deaf until the router is back.
 - [ ] The teachers' manual's "What the MISSION LOG says" rows for THE POWER
   WAS CUT and THE POWER IS BACK
 
+## The real arm's printed end, from the operator's CAD · `BUILT 2026-11-28`, nothing looked at on the arm
+
+The operator's SolidWorks assembly of what is printed on the flange (a
+plate carrying the Arducam, the flashlight and a cable strain relief; LEGO
+pins every tool goes on by; the lidar's and the magnet's printed stacks),
+read without SolidWorks by `scripts/arm_end_from_solidworks.py` and drawn,
+boxed and placed in the description: `wrist_camera:=arducam_flange` is the
+whole plate now, a gripper sits 4.78 mm out on the pins' collar, the camera
+moved to the CAD's place, and the magnet's face is 111.4 mm out on its
+post. `docs/arm-end.md` has every number and how the files were read.
+
+**Evidence, on the WSL2 dev machine 2026-11-28**, branch `arm-end-cad`,
+each package built into the worktree's own `install/` (this machine's
+`~/arm_ws/install` dates from 2026-10-28), private domain, snap env
+stripped, from each package's `src/`:
+
+```
+arm_teleop    1055 passed, 1 skipped, 4 xfailed
+arm_gazebo    307 passed, 2 skipped
+arm_lidar     143 passed, 1 skipped
+arm_hardware  407 passed, 6 skipped
+arm_bringup   89 passed
+arm_station   3394 passed, 30 failed, 24 errors   (the same files on main: the same 30 and 24,
+                                                     no `websockets` module and no Gst typelib here)
+lite          143 passed, 6 skipped, 2 failed     (both test_supervisor.py, failing on main too: D-080's power_cut)
+```
+
+The 4 xfails are strict: the plate's PARK clearance, below. Negative
+controls on `test_arm_end_meshes.py` (in memory, the unbroken run first):
+the lidar's standoff +2 mm, the pin seat +1 mm, the post 80 mm long and the
+strain relief's box dropped each failed their test.
+
+**And the twin, the same day**, branch `twin-plate`: the twin wears the
+plate and `sim_wrist` rides its camera (`docs/arm-end.md` s6), the C1's
+connector boxed. `arm_teleop` 1055 passed, 1 skipped, 4 xfailed;
+`arm_gazebo` 309 passed, 2 skipped; `arm_lidar`, `arm_hardware` and
+`arm_bringup` as above; `arm_station` 3399 passed, its failures and errors
+only in the files above; Lite as above. A private twin rendered on the dev
+machine: the plate in the corner view, the gripper in `sim_wrist`'s top
+half at HOME. Negative controls on `test_twin.py` (in memory): hiding the
+plate, not hiding the bracket, and the old bracket twin each failed.
+
+- [x] Meshes, frames, collision boxes and masses from the CAD, in `arm_description`
+- [x] Station Lite's URDFs and reduced meshes re-made
+- [x] PARK with the plate on: by the boxes every pose puts the strain
+      relief 59-62 mm under z 0, not known to touch; taken as it is, the
+      operator 2026-11-28 ("i can reset manually easily if need be";
+      `docs/arm-end.md` s4)
+- [x] The camera's lens top: the CAD's 27.54 mm, the operator's choice 2026-11-28
+- [ ] The claws' mounting, when their CAD exists: the 4.78 mm seat is ESTIMATED
+- [x] The twin wears the plate, and sim_wrist rides its camera (2026-11-28, `docs/arm-end.md` s6)
+- [x] The C1's cable connector boxed
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

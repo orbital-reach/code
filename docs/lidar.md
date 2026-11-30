@@ -1677,3 +1677,14 @@ shell's DDS profile.
   in the ARM VIEW, and a TOOL change away from the lidar leaving it
   empty.
 - Whether 10, 50 and 200 are useful counts on the arm.
+
+## 21. Drawn from the operator's CAD (2026-11-28)
+
+The C1 and its printed mount are drawn from the operator's SolidWorks
+assembly, and the stack under the C1 (intermediate mount, four spacers, the
+lidar's plate, from the LEGO pins' collar 4.78 mm out to its base) is boxed
+for the guard. The C1's height is unchanged, the measured 20.66 mm, which
+the CAD's mount top (20.67) agrees with. With the stack boxed, the lidar
+PARK's lowest corner is the stack's, 24.6 mm up at rest by FK (was 35.0).
+`docs/arm-end.md` has the rest, and an open question about the printed
+plate itself in every PARK pose (its s4).

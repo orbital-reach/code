@@ -83,7 +83,9 @@ def test_cartesian_teleop_gets_the_same_parameters(launched):
         out['nodes']['cartesian_teleop'], typed(stack.teleop_parameters(tool, config_home)))
     assert sorted(ours) == sorted(theirs)
     different = {k: (ours[k], theirs[k]) for k in theirs if ours[k] != theirs[k]}
-    assert not different
+    # Lite has no walls (stack.py): its bounds are the launch file's, opened.
+    assert sorted(different) == sorted(stack.NO_WALLS), different
+    assert all(ours[k] == stack.open_walls(theirs)[k] for k in stack.NO_WALLS), different
     assert BANNER.sub('', their_urdf, count=1) == our_urdf
 
 

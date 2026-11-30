@@ -47,12 +47,12 @@ def _shape(shape, size, tiles=1):
     return view3d.cylinder(size[0] / 2.0, size[2], sides=20)
 
 
-def parts_items(parts, pose, layer=view3d.FRONT):
+def parts_items(parts, pose, layer=view3d.FRONT, clip=False):
     out = []
     for part in parts:
         where = pose @ sim_scenes.frame(sim_scenes._rpy(*part.rpy), part.xyz)
         out.append(view3d.Item(_shape(part.shape, part.size), where, tuple(part.rgba),
-                               layer=layer, glow=part.glow))
+                               layer=layer, glow=part.glow, clip=clip))
     return out
 
 
@@ -70,11 +70,17 @@ def platform_pose(thing):
 
 
 def decor_items(decor):
-    """Scenery; the ground sheet and the sky are drawn behind everything."""
-    behind = decor.name in (sim_scenes.GROUND_NAME, sim_scenes.SKY_NAME)
+    """Scenery; the sky behind everything, then the ground sheet, each cut at the near plane."""
+    layer = {sim_scenes.SKY_NAME: view3d.SKY,
+             sim_scenes.GROUND_NAME: view3d.BACK}.get(decor.name, view3d.FRONT)
     x, y, z = decor.xyz
     return parts_items(decor.parts, sim_scenes.upright(x, y, z, decor.yaw),
-                       layer=view3d.BACK if behind else view3d.FRONT)
+                       layer=layer, clip=layer != view3d.FRONT)
+
+
+def has_sky(world) -> bool:
+    """Whether the scene `world` plays has a sky of its own."""
+    return world is not None and any(d.name == sim_scenes.SKY_NAME for d in world.scene.decor)
 
 
 def beacon_items(scene):
@@ -128,14 +134,82 @@ def world_items(world, walls):
     """Everything a scene adds, as it stands now: `world` a SceneWorld, or None."""
     if world is None:
         return list(walls)
+    return still_items(world, walls) + moving_items(world)
+
+
+def still_items(world, walls):
+    """What of a scene never moves while it is open: its walls, scenery and platforms."""
     scene = world.scene
     out = list(walls) if scene.walls else []
     for decor in scene.decor:
         out += decor_items(decor)
     for platform in scene.platforms:
         out += thing_items(platform, platform_pose(platform))
-    for block in world.blocks.values():
+    return out
+
+
+def moving_items(world):
+    """What of a scene moves, or comes and goes: its blocks, and the goal's done light."""
+    out = []
+    for block in list(world.blocks.values()):
         out += thing_items(block.thing, block.pose)
     if world.goal_met:
-        out += beacon_items(scene)
+        out += beacon_items(world.scene)
     return out
+
+
+def merged(items):
+    """Items that look alike made one each, their triangles placed in the world.
+
+    Drawing sorts triangle by triangle (view3d.draw), so this changes the
+    picture in nothing; it saves the work done once an item, which a scene's
+    many small parts (each star, each rock) make the most of a picture's time.
+    """
+    groups = {}
+    for item in items:
+        key = (tuple(item.rgba), item.layer, item.glow, item.two_sided, item.clip)
+        placed = item.mesh.vertices @ item.pose[:3, :3].T + item.pose[:3, 3]
+        groups.setdefault(key, []).append((placed, np.asarray(item.mesh.faces)))
+    out = []
+    for (rgba, layer, glow, two_sided, clip), meshes in groups.items():
+        starts = np.cumsum([0] + [len(v) for v, _f in meshes[:-1]])
+        mesh = view3d.Mesh(np.concatenate([v for v, _f in meshes]),
+                           np.concatenate([f + s for (_v, f), s in zip(meshes, starts)]))
+        out.append(view3d.Item(mesh, np.eye(4), rgba, layer=layer, glow=glow,
+                               two_sided=two_sided, clip=clip))
+    return out
+
+
+class SceneItems:
+    """world_items for a view drawn many times a second: what never moves made once a scene."""
+
+    def __init__(self, walls=()):
+        self.walls = list(walls)
+        self._world, self._still = None, []
+
+    def items(self, world):
+        if world is None:
+            return list(self.walls)
+        # A world a scene (the scene player makes one), and made again after
+        # each of block code's changes to it (scene_player.edit, lite_edits).
+        key = (world, getattr(world, 'lite_edits', 0))
+        if key != self._world:
+            self._world, self._still = key, merged(still_items(world, self.walls))
+        return self._still + moving_items(world)
+
+
+def arm_view_light(world):
+    """(light rgb, ambient rgb) for the ARM VIEW's one light from the eye, at the scene's level.
+
+    The ARM VIEW is lit as RViz lights it (view3d's AMBIENT, the rest from
+    the eye) in daylight; a scene's light (block code's "set the light")
+    scales both, channel by channel, as its sun and fill compare with the
+    day's. None with no scene: view3d's own.
+    """
+    if world is None:
+        return None
+    sun, fill = sim_scenes.light_levels(world.scene)
+    day_sun, day_fill = sim_scenes.LIGHTS['day']
+    scale = [min(1.0, (s + f) / (ds + df)) for s, f, ds, df in zip(sun, fill, day_sun, day_fill)]
+    return (tuple(c * (1.0 - view3d.AMBIENT) for c in scale),
+            tuple(c * view3d.AMBIENT for c in scale))

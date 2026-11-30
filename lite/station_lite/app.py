@@ -68,30 +68,80 @@ def stand_in_for_gazebo_and_rviz(station_app, stack) -> None:
     from arm_station.ui import views
     from station_lite import arm_view
     from station_lite import twin as lite_twin
-    views.EmbeddedRvizView = lambda: arm_view.DrawnArmView(stack.view_source)
+    views.EmbeddedRvizView = lambda: arm_view.DrawnArmView(stack.view_source, stack.scene)
     station_app.SimTwin = lambda: lite_twin.LiteTwin(stack.sim_cameras)
     station_app.twin_available = lite_twin.available
 
 
 def fit_for_a_laptop(station_app, stack, config_home) -> None:
-    """One window, the cameras Lite draws, and no control that needs the trailer (laptop.py).
+    """One window, no camera views, and no control that needs the trailer (laptop.py).
 
-    The camera list the GUI is built from is cut to the twin's views, and
+    The GUI is built with no cameras (the ARM VIEW is Lite's one view), and
     the window is fitted as it is shown: the shell's class is wrapped where
     station_app looks it up, as a subclass of whatever is there now.
     """
     from station_lite import laptop
     laptop.write_station_config(config_home)
     cameras = station_app.open_cameras
-    station_app.open_cameras = lambda: laptop.lite_cameras(cameras(), stack.sim_cameras.cameras)
+    station_app.open_cameras = lambda: laptop.lite_cameras(cameras())
     base = station_app.ShellController
 
     class LiteShell(base):
         def show_all(self, *args, **kwargs):
             super().show_all(*args, **kwargs)
             self.lite_hidden = laptop.fit(self)
+            from station_lite import block_pane
+            self.lite_blocks = block_pane.add_to(
+                self, stack.blocks, lite_home.lite_home(),
+                lambda: BLOCK_CODE_SWITCH[-1] if BLOCK_CODE_SWITCH else None)
             selftest(self, stack)
     station_app.ShellController = LiteShell
+
+
+# The station's BLOCK CODE switch, as station_app makes it (stand_in_for_turbowarp).
+BLOCK_CODE_SWITCH = []
+
+
+class NoTurboWarp:
+    """TurboWarpLauncher's calls, starting nothing: Lite's blocks are its own (block_pane.py)."""
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    @property
+    def running(self) -> bool:
+        return False
+
+    def start(self) -> bool:
+        return True
+
+
+def stand_in_for_turbowarp() -> None:
+    """Block code in Lite's own pane, through the station's BLOCK CODE switch, with no TurboWarp.
+
+    station_app builds its BLOCK CODE switch (ui/block_code.py) with a
+    TurboWarp launcher, and lets the program's feed reach the CONTROLS only
+    while it is on and the controls fly the arm on the screen. In Lite there
+    is no TurboWarp and no real arm: the launcher starts nothing, this
+    machine is one that cannot have the real arm (ARM_STATION_REAL_ARM, the
+    variable run_station.sh sets, read by station_app for the switch alone),
+    and the switch made is kept for block_pane.py to turn.
+    """
+    from arm_station.blocks import launcher
+    from arm_station.ui import block_code
+    os.environ['ARM_STATION_REAL_ARM'] = 'false'
+    launcher.TurboWarpLauncher = NoTurboWarp
+    base = block_code.BlockCode
+
+    class KeptBlockCode(base):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            BLOCK_CODE_SWITCH.append(self)
+            # Let go of it as the app quits: kept here, it would outlive Qt
+            # (docs/station-lite.md s9, "A crash at exit").
+            from PyQt5.QtWidgets import QApplication
+            QApplication.instance().aboutToQuit.connect(BLOCK_CODE_SWITCH.clear)
+    block_code.BlockCode = KeptBlockCode
 
 
 SELFTEST = 'STATION_LITE_SELFTEST'
@@ -225,6 +275,7 @@ def main(argv=None) -> int:
     rclpy.init()
     stack = lite_stack.Stack(choose_tool(config_home), config_home)
     stand_in_for_gazebo_and_rviz(station_app, stack)
+    stand_in_for_turbowarp()
     fit_for_a_laptop(station_app, stack, config_home)
     stack.start()
     try:

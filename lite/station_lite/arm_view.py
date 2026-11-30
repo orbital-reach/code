@@ -12,12 +12,37 @@ On the station the ARM VIEW is the real rviz2, adopted into the panel
 - **every enabled MarkerArray display**, on its topic with its own QoS:
   the enclosure's walls, teleop's control frame, the starfield, the
   objects tags stand for, and the rest, in each marker's frame, a link of
-  the arm or a frame on `/tf` (teleop broadcasts its control frame there).
+  the arm or a frame on `/tf` (teleop broadcasts its control frame there);
+- **the open mission's scene**, which the station shows only in its
+  cameras' SIMULATION views: Lite has no camera views (the user,
+  2026-11-28: "the only view i want of the arm is the 3d view (this is
+  also where all the mission objects should be seen too"), so the scene
+  player's world is drawn here, as scene_view.py gives it to the twin's
+  cameras: its sky and ground, scenery, platforms and blocks, and the
+  goal's done light, but not its walls (the enclosure's markers are drawn
+  already). A scene with a sky of its own (the Moon's black, Mars's
+  dust, the launch pad's blue) takes the starfield's place (STARFIELD),
+  as the user asked on 2026-11-28: "the moon base builder one does not
+  generate moon scenery -- still shows in space". Where a scene is
+  drawn, the bridge's plain box for each of its things (OBJECT_BODIES) is
+  not: it would stand in the same place as the thing itself. Their names
+  and PATH's discs are still drawn.
 
 The drawing is view3d's. Marker types drawn: CUBE, SPHERE, CYLINDER, ARROW
 (by points or by pose), POINTS, TEXT_VIEW_FACING, CUBE_LIST, SPHERE_LIST.
 Not drawn, said once in the log: LINE_STRIP, LINE_LIST, TRIANGLE_LIST and
 MESH_RESOURCE.
+
+**It paces itself.** A scene's scenery can cost a picture several times
+the arm's (2026-11-28, the dev laptop, 560 x 420: the arm alone 12 ms,
+Moon Base Builder 38-42 ms in two runs, after its still parts were made
+once and merged, scene_view.SceneItems, and triangles off the picture
+left out, view3d; 97 ms before). At 0.4, about ten pictures a second
+there while the arm moves. So after each picture the next
+waits until drawing has taken at most BUSY_SHARE of the GUI thread's time,
+and never comes sooner than REDRAW_HZ: a slow laptop gets fewer pictures,
+and a window that still answers (docs/station-lite.md s1: Lite works out
+for itself what a slow laptop needs).
 
 Two halves, because ROS runs on Lite's robot-side thread and drawing on
 the GUI's: `ViewSource`, a node that keeps what it last heard behind a
@@ -27,6 +52,7 @@ left drag turns the view and the wheel brings it nearer, as RViz's Orbit.
 
 import math
 import threading
+import time
 
 import numpy as np
 from PyQt5.QtCore import pyqtSignal, QTimer
@@ -40,14 +66,19 @@ from tf2_msgs.msg import TFMessage
 from visualization_msgs.msg import Marker, MarkerArray
 import yaml
 
-from station_lite import robot_view, view3d
+from station_lite import robot_view, scene_view, view3d
 
 CONFIG = ('rviz', 'station_arm.rviz')
 FIXED_FRAME = 'base_link'
 REDRAW_HZ = 30
+BUSY_SHARE = 0.4           # the most of the GUI thread's time the view's drawing may take
 VFOV = math.pi / 4.0             # RViz's camera: 45 degrees top to bottom
 STAR_PIXELS = 2.0
 MOST_IN_A_LIST = 400
+# arm_station's ros/object_markers.py: the topic and namespace of each thing's own box.
+OBJECT_BODIES = ('/station/objects/markers', 'objects')
+# arm_station's ros/starfield.py: the ARM VIEW's own stars, behind a scene with no sky.
+STARFIELD = '/station/starfield'
 
 
 class ViewConfig:
@@ -138,10 +169,10 @@ class ViewSource(Node):
             self._changed()
 
     def snapshot(self):
-        """(description, joint positions, tf, markers): copies, safe on any thread."""
+        """(description, joint positions, tf, [((topic, ns, id), marker)]): copies, any thread."""
         with self._lock:
             return (self._description, dict(self._positions), dict(self._tf),
-                    list(self._markers.values()))
+                    list(self._markers.items()))
 
 
 def _transform(t):
@@ -260,12 +291,16 @@ class DrawnArmView(QWidget):
 
     state_changed = pyqtSignal(str)
 
-    def __init__(self, source: ViewSource, parent=None):
+    def __init__(self, source: ViewSource, scene=None, parent=None):
         super().__init__(parent)
         self.setObjectName('drawnArmView')
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setMinimumSize(120, 90)
         self._source = source
+        self._scene = scene        # scene_player.ScenePlayer, or None
+        self._scene_made = scene_view.SceneItems()
+        self._world = None
+        self._scene_items = []
         config = source.config
         self.yaw, self.pitch, self.distance = config.yaw, config.pitch, config.distance
         self._model, self._model_for = None, None
@@ -273,6 +308,8 @@ class DrawnArmView(QWidget):
         self._unknown, self._said = set(), set()
         self._drag = None
         self.last_picture = None
+        self.draw_s = 0.0          # the last picture's cost
+        self._next_s = 0.0         # no picture sooner than this (paintEvent)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._maybe_redraw)
         self._timer.start(int(1000 / REDRAW_HZ))
@@ -292,7 +329,8 @@ class DrawnArmView(QWidget):
         self._timer.stop()
 
     def _maybe_redraw(self):
-        if self._source.generation != self._seen and self.isVisible():
+        if (self._source.generation != self._seen and self.isVisible()
+                and time.monotonic() >= self._next_s):
             self.update()
 
     def camera(self):
@@ -312,8 +350,21 @@ class DrawnArmView(QWidget):
                 self._model, self._model_for = robot_view.RobotModel(description), description
             links = self._model.link_poses(positions)
             items += self._model.items(positions, links)
+        world = self._scene.snapshot()[0] if self._scene is not None else None
+        self._world = world
+        if world is not None:
+            try:
+                self._scene_items = self._scene_made.items(world)
+            except RuntimeError:        # a scene going up on the robot side: the last one
+                pass
+            items += self._scene_items
         frames = Frames(links, tf)
-        for marker in markers:
+        sky = scene_view.has_sky(world)
+        for (topic, ns, _id), marker in markers:
+            if world is not None and (topic, ns) == OBJECT_BODIES:
+                continue
+            if sky and topic == STARFIELD:
+                continue
             i, p, t = marker_drawing(marker, frames, self._unknown)
             items += i
             points += p
@@ -324,12 +375,19 @@ class DrawnArmView(QWidget):
         return items, points, texts
 
     def paintEvent(self, _event):
+        began = time.monotonic()
         items, points, texts = self.scene()
         painter = QPainter(self)
-        self.last_picture = view3d.draw(painter, items, self.camera(), self.width(),
-                                        self.height(), background=self._source.config.background,
-                                        points=points, texts=texts)
+        camera = self.camera()
+        light = scene_view.arm_view_light(self._world)
+        self.last_picture = view3d.draw(
+            painter, items, camera, self.width(), self.height(),
+            background=self._source.config.background, points=points, texts=texts,
+            lights=None if light is None else [(camera.pose[:3, 0], light[0])],
+            ambient=None if light is None else light[1])
         painter.end()
+        self.draw_s = time.monotonic() - began
+        self._next_s = began + max(1.0 / REDRAW_HZ, self.draw_s / BUSY_SHARE)
 
     def mousePressEvent(self, event):
         self._drag = (event.pos(), self.yaw, self.pitch)

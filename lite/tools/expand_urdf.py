@@ -17,11 +17,12 @@ this machine's path, is left out, so the files are the same wherever made.
 And the TWIN's description for each tool Lite flies, `twin_<tool>.urdf`:
 what arm_gazebo's `twin_description.py urdf` gives the station's twin, the
 arm its SIMULATION views show and its scene rules place a block in. It is
-not the screen arm's: it keeps the wrist camera's bracket (which moves the
-gripper 8 mm, sim_scenes.Kinematics says), carries the six simulated
-cameras, and has no collisions. Made by that script itself, with the
-station twin's arguments (arm_station's cameras/twin.py TWIN_TOOL_ARGS,
-which lite/tests/test_scene.py holds this file's copy against).
+not the screen arm's: it carries the six simulated cameras and has no
+collisions. (Until 2026-11-28 it also kept the wrist camera's bracket, which
+moved the gripper; it wears the real plate, as the screen arm does, now.)
+Made by that script itself, with the station twin's arguments
+(arm_station's cameras/twin.py TWIN_TOOL_ARGS, which lite/tests/test_scene.py
+holds this file's copy against).
 """
 
 import argparse
@@ -48,7 +49,8 @@ TOOL_ARGS = {
 HARDWARE = 'mock_components/GenericSystem'
 
 # arm_station's cameras/twin.py TWIN_TOOL_ARGS, for the tools Lite flies:
-# the twin launch file's defaults otherwise (camera_mount arducam_wrist).
+# the twin launch file's defaults otherwise (the real plate, wrist_camera
+# arducam_flange, since 2026-11-28; the sim bracket before).
 TWIN_SCRIPT = WORKSPACE / 'src' / 'arm_gazebo' / 'scripts' / 'twin_description.py'
 TWIN_TOOL_ARGS = {
     'flexible_gripper': ('--end-effector', 'flexible_gripper'),

@@ -646,9 +646,10 @@ class Kinematics:
     """Where a link of the twin's arm is, from joint positions.
 
     From the TWIN's URDF rather than from /tf: the twin's arm can differ from
-    the one publishing /tf (it keeps the wrist camera bracket for the
-    sim_wrist view, which moves the gripper; measured 8 mm on the flexible
-    gripper), and a block has to sit in the jaws the cameras SEE.
+    the one publishing /tf (until 2026-11-28 it kept the wrist camera bracket
+    for the sim_wrist view, which moved the gripper 8 mm on the flexible
+    gripper; it wears the real plate now), and a block has to sit in the
+    jaws the cameras SEE.
 
     URDF's meaning, written out: a joint's <origin> places it in its parent's
     frame, and it then turns (or slides) about its <axis> in its own.

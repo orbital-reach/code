@@ -64,3 +64,6 @@ firmware/**/.pio/
 
 # Claude Code personal settings (permission rules)
 .claude/settings.local.json
+
+# SolidWorks lock files, present only while a file is open (additional cad/)
+~$*
