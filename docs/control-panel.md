@@ -4,7 +4,10 @@
 > layout and overtakes sections 1 and 3 where they differ**: built and
 > tested on the demo laptop, nothing on the panel. **Section 12 (2026-11-21)
 > is EMPIRICAL: the panel as rewired, measured from the demo laptop. Its
-> map overtakes section 9's, and `panel.yaml` does not match it yet.**
+> map overtakes section 9's.** **Section 14 (2026-12-01) is EMPIRICAL: the
+> panel on a Pi 3 B+, measured again from the OptiPlex; its map overtakes
+> section 12's and is in `panel.yaml`. A fault that blanks most inputs
+> when the board flexes was not fixed that day.**
 > **Section 13 (D-079, built 2026-11-22) is BUILT, tested offscreen, and
 > in `main`, so live at the station's next start: switch 6 is SCREEN MODE,
 > overtaking section 11's switch 6. Never run with the panel, and never
@@ -1438,7 +1441,7 @@ And the adapter takes over what `eno1` did on the Archer (done
 - **A USB 3 gigabit adapter**: the cameras' streams cross it.
 
 **Done 2026-11-30: the adapter's half** (`panel-direct` on `eno1` waits for
-the Pi's cable). The user moved the Archer's cable to a Realtek RTL8153
+the Pi's cable). **`panel-direct` done 2026-12-01** (s14). The user moved the Archer's cable to a Realtek RTL8153
 (`0bda:8153`, driver `r8152`), `enx00e06c0a2cbd`, on a USB 3 port, linked
 at 1000 Mb/s. NetworkManager first gave it a new DHCP profile, `Wired
 connection 2`, which got `192.168.0.117`: not `.220`, which the DDS
@@ -1605,7 +1608,8 @@ light. Times are the laptop's clock; the Pi's is wrong (section 9).
 **The station's own map, `panel.yaml`'s `wiring:`, is still October's.**
 Until it is changed to the table below (and `test_panel.py`'s `MEASURED_*`
 tables with it, section 9), most controls would do something else in the
-GUI.
+GUI. **Overtaken 2026-12-01:** the panel moved again, and `panel.yaml`
+holds section 14's map.
 
 ### How it is powered (the diagram, and what was measured)
 
@@ -1979,3 +1983,169 @@ Each starts with what was seen, for a later search by symptom.
   began before midnight, and every run in it was on 2026-11-22, by the
   transcript's and the commits' clocks. Date a finding by the clock that
   took it.
+
+## 14. The panel on a Pi 3 B+, measured again (EMPIRICAL, 2026-12-01)
+
+On 2026-12-01 the user brought the panel to the OptiPlex on its direct
+cable (`eno1`), and a session read it over SSH while the user, at the
+panel, worked each control. Read only: a scratch copy of
+`scripts/panel_input_check.py` (the ADC on bus 3, the load line held
+0.2 ms) and short probes, all piped in. Nothing was installed or changed
+on the Pi, but for one `sudo halt` (the wake test, below). Times are the
+OptiPlex's clock.
+
+### The board and the cable
+
+- **A Raspberry Pi 3 Model B+ Rev 1.4** (`/proc/device-tree/model`), MAC
+  `b8:27:eb:a1:af:ae`, running the same SD card: the same SSH host key and
+  hostname, `raspberrypi`. The Pi 1 B+ of sections 9 and 12 is no longer
+  in the panel.
+- It took its fallback address, `192.168.0.73`, on the direct cable.
+  The OptiPlex's key login was refused; `pi`/`raspberry` works, through
+  `demo-laptop.md` s7's askpass helper, and `pi` has passwordless sudo.
+- The checker read the chain about 2,010 times a second (the Pi 1, 1,261).
+- **`panel-direct` is up on the OptiPlex** (the user's approval, pasted),
+  the command in "The panel's cable", s11. Before it, NetworkManager's own
+  DHCP profile for `eno1` timed out every 45 s, and when it stopped
+  trying it took the link-local address down too, so `demo-laptop.md`
+  s5's `ff02::1` way in worked only while it was still trying. At 13:57
+  the USB adapter that carries the Archer had no link.
+
+### The map
+
+In `panel.yaml` since this section, and held by `test_panel.py`. Found by
+the order of one press test (thirteen groups, about 2 s between steps), and
+the Tilt and turn stick again one direction at a time. Every control was
+seen once; the gripper's two buttons came 72 s after the step before them.
+
+| Control | `panel.yaml` name | Input |
+|---|---|---|
+| Help / Freeze | `big` | IR3.E |
+| Forward / Backward | `forward` / `backward` | IR1.H / IR1.E |
+| Open / Close gripper | `a4` / `a2` | IR1.F / IR1.G |
+| Swing left / right | `a3` / `a1` | IR4.G / IR4.F |
+| Go home / Go to rest / Switch joint | `square_3` / `square_2` / `square_1` | IR3.G / IR3.F / IR3.H |
+| SCREENS, CAMERA FEED, LIGHTS, REAL ARM, SCREEN MODE | `switch_2` to `switch_6` | IR5.H, IR5.E, IR5.G, IR5.F, IR4.H |
+| Head knob left / right | `head` | IR5.B / IR5.C; the middle reads neither |
+| Mode knob left / right | `mode` | IR5.A / IR5.D |
+| Gripper-spin knob | `knob` | IR1.B and IR1.C (below) |
+| Move stick up / right / down / left | `j3` | IR4.D / A / C / B |
+| Aim stick up / right / down / left | `j2` | IR2.C / B / D / A |
+| Tilt and turn up / right / down / left | `j1` | IR3.D / A / C / B |
+| Sliders: Volume / Arm speed / Flashlight | `pot_1` / `pot_2` / `pot_3` | A2 / A0 / A1 |
+
+Free: IR1.A, IR1.D, IR2.E-H, and IR4.E (s12 says to leave it unused). The
+switches read LOW when on, like the buttons (the user, with all five on
+and all five LOW). Every free input read high at rest; section 9's spare
+chip read LOW.
+
+**Tilt and turn's down did not show in the press test** and did when tried
+alone, after its plug had been worked on (the fault, below).
+
+### The sliders
+
+- **Wired top to bottom.** Each read 2.75-2.79 V at its bottom and -0.26
+  to -0.29 V at its top while being moved; with all three resting at the
+  top, -0.13 to -0.21 V. `panel.yaml` gives each slider its ends (2700
+  and -100 mV, a little inside those) and `panel/wiring.py` scales between
+  them, so the slider's top is 1 whichever way round it is wired.
+- **Offset from the ADC's ground by about 0.28 V**, not traced: an input
+  reading below 0 V is below the ADS1115's own ground. The check to make,
+  Pi on, DC volts: black on the Pi's GND (pin 6), red on the ADC board's
+  GND pin. Section 11's "ground check" is the same question.
+- **Not connected at first.** Until 14:23 all three read 2.77 V together,
+  flat whatever was moved, after rising together from 2.4-2.6 V in the
+  first second of each run; the unused A3 read about 0.62 V. The user
+  worked on their wiring, and from 14:23:30 each read its own.
+- **The first ADC read failed in four of the day's six recordings**,
+  `[Errno 6] No such device or address`, and the next read worked; the
+  other two recordings and three short probes had no failure. The day's
+  first probe made one read, which failed, and stopped there. Why is not
+  known. The sender keeps a slider's last value over a failed read.
+
+### The knob
+
+Each click flips both of its inputs (at rest both high or both low), so
+two steps a click. Turned clockwise, IR1.B changed before IR1.C at all 5
+clicks; counter-clockwise, IR1.C first, 6 changes for the 5 clicks asked.
+`panel.yaml` puts `a` on IR1.C and `b` on IR1.B with `clockwise: up`,
+which `panel_sender.py`'s step table counts up: `test_panel.py` feeds the
+sender's own counter the order seen.
+
+### Switch 1 on the wake pin
+
+- Wired by the user from pin 5 (GPIO 3, SCL) to GND. `raspi-gpio get 3`
+  read 1 open and 0 closed, each way once.
+- **Halt and wake work on this Pi.** `sudo -n halt` at 16:07:49; no answer
+  to ping from 16:07:55; the user closed the switch once the green light
+  had stopped. The kernel had been up 30.8 s at 16:08:52, so it started at
+  about 16:08:21, and the Pi answered ping at 16:08:48. `dtparam=i2c_arm=on`
+  is still in `config.txt` (GPIO 3 reads `func=SCL1`), and the wake works
+  anyway.
+- Not done: `panel_sender.py` reading it (`--wake-pin 3`) and the rest of
+  switch 1's off (s11); its service is still not installed (D-048).
+
+### The fault: the board flexing (NOT FIXED at the end of the day)
+
+- **What it looks like:** every input from the ninth bit on reads pressed,
+  all at once: IR5's own eight read right and nothing after them, which
+  is IR5's serial input (pin 10) reading 0. 36 inputs LOW with the
+  switches on.
+- **When:** it held from 14:33:17 to about 15:16, but for a few seconds
+  around 15:05:39 and 15:11:21-37 while the user worked on it; then it
+  came and went: out at 15:17:20 when the Tilt and turn stick's plug was
+  put back, in at 15:18:38 with it still in.
+- **What sets it off**, with a recorder running: moving the Tilt and turn
+  stick's connections (single reads out, 15:40:37-43), the Aim stick's
+  (out over and over, 15:43:43-49), and flexing the board (out 15:46:30
+  to 15:46:36). Moving the sticks themselves read only their own
+  directions. **Wiggling the sticks' shared ground alone changed nothing.**
+  A reboot of the Pi did not clear it.
+- **Meter, Pi off:** 3.3 V to GND silent; IR5's pin 10 to GND, and many
+  inputs to GND, a chirp (the meter charging the board through the
+  pull-ups); IR1's pin 10 to GND a beep (the diagram grounds the chain's
+  far end); IR1's pin 9 to GND a chirp. A beep from IR1's pin 9 to pin
+  10, measured earlier, is not explained: with pin 10 on ground it would
+  hold IR1's output low, and IR1's inputs read right.
+- **Suspects, in order:** a chip lifting in its socket (IR4, IR5); the
+  wire from IR4's pin 9 to IR5's pin 10 and its joints; IR4's pins 1
+  (load), 2 (clock), 8 (GND), 15 (clock inhibit) and 16 (3.3 V).
+- **Also seen: single garbled reads**, an input flipping for one read
+  and back: 69 in the first recording's 30 minutes, 65 of them in its
+  first 11 while the panel was being worked, 4 in the 18 after. Each is a
+  one-read blip the station would take as a tap. Told to the user first
+  as "about 12 in 650,000", from a 90 s stretch of the list counted by
+  eye; counted from the whole log for this section.
+
+### Not done
+
+- The board-flex fault, above, and the sliders' offset.
+- **The station's start of the sender reads the ADC on bus 1** (s12, still
+  so): `panel/node.py` starts it with `--port` alone. Run by hand or by
+  its service (`--i2c-bus 3`), the sliders read.
+- Nothing of this has been run through the station, from the icon or
+  otherwise: the map is tested offscreen only.
+
+### Lessons (2026-12-01)
+
+- **A name printed from an old map is a claim.** The checker names each
+  input from the teammate's October script and this session's helpers from
+  s12's map, so the panel upside down was first reported as "the big red
+  button pressed"; it was the Tilt and turn stick, pushed by the table.
+  The press test named it. Map first, then name.
+- **A position read off a reading, not off the user.** Volume read 2.78
+  V, the value it had reached at the end of its move, and was reported to
+  the user as stuck at its top with its wire very likely loose. It was at
+  its bottom, which on these sliders reads high; the user said so, and the
+  next move showed all three reversed. Ask where the control is before
+  naming a fault from where it reads.
+- **A watcher that waits for a state to hold 1 s says nothing of shorter
+  ones.** The live BROKEN/READING watcher stayed silent through the Tilt
+  stick's wiggle; the log held single-read dropouts. Read the log as well.
+- **Continuity mode on a powered board answers nothing.** With the Pi on,
+  the meter beeped from 3.3 V to GND; off, silence. DC volts read 3.30 V.
+- **An SSH session with no keepalive outlives the Pi it ran on.** The
+  recorder's session sat for minutes after the Pi rebooted, and the next
+  run, set to start once it ended, waited with it; stopped by its PID
+  (`ps -C ssh`). `-o ServerAliveInterval=5` ended the later ones within
+  15 s of the Pi going.

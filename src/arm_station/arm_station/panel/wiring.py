@@ -80,7 +80,13 @@ KNOB_POSITIONS = ('left', 'middle', 'right')
 
 # The sliders are fed from the panel's 3.3 V bus. Measured 2026-10-23, the
 # bottom reads 0.38-0.46 V and the top 3.27-3.30 V (control-panel.md s9).
+# A slider read otherwise gives its own ends in `wiring.pots`: on 2026-12-01
+# every one read about 2.75 V at the bottom and -0.28 V at the top (s14).
 FULL_SCALE_MV = 3300.0
+
+# A slider's two ends must be at least this far apart: closer, and a
+# reading's noise would be a large part of its travel.
+MIN_POT_SPAN_MV = 1000.0
 
 # How far past a band's edge a slider must go to change band, as a fraction
 # of its travel, so one resting on an edge does not flick between two.
@@ -136,6 +142,7 @@ class Wiring:
     knobs: dict = field(default_factory=dict)      # name -> (left bit, right bit)
     sticks: dict = field(default_factory=dict)     # name -> {up/down/left/right: bit}
     pots: dict = field(default_factory=dict)       # name -> ADC channel
+    pot_ends: dict = field(default_factory=dict)   # name -> (bottom, top) mV, if not 0-3.3 V
     bands: dict = field(default_factory=dict)      # name -> (pot name, count)
     encoders: dict = field(default_factory=dict)   # name -> Knob
     outputs: int = 0                               # how many light outputs
@@ -263,12 +270,27 @@ def from_dict(data) -> tuple:
         sticks[str(name)] = {p: bit(pins[p], f'wiring.sticks.{name}.{p}')
                              for p in STICK_PINS}
 
-    pots = {}
-    for name, channel in (raw.get('pots') or {}).items():
+    pots, pot_ends = {}, {}
+    for name, spec in (raw.get('pots') or {}).items():
+        # A channel alone, its ends 0 and 3.3 V; or the channel and the
+        # millivolts read at each end, whichever way round they are.
+        channel, ends = spec, None
+        if isinstance(spec, dict):
+            channel = spec.get('channel')
+            bottom, top = spec.get('bottom_mv'), spec.get('top_mv')
+            if (not all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                        for v in (bottom, top))
+                    or abs(top - bottom) < MIN_POT_SPAN_MV):
+                problems.append(f'wiring.pots.{name}: bottom_mv and top_mv, what its ends '
+                                f'read in millivolts, at least {MIN_POT_SPAN_MV:.0f} apart')
+                continue
+            ends = (float(bottom), float(top))
         if not isinstance(channel, int) or isinstance(channel, bool) or not 0 <= channel <= 3:
             problems.append(f'wiring.pots.{name}: an ADC channel, 0-3')
             continue
         pots[str(name)] = channel
+        if ends is not None:
+            pot_ends[str(name)] = ends
 
     bands = {}
     for name, spec in (raw.get('bands') or {}).items():
@@ -333,8 +355,8 @@ def from_dict(data) -> tuple:
             lights[str(name)] = spot
 
     wiring = Wiring(inputs=8 * len(chain), pressed=pressed, buttons=buttons,
-                    knobs=knobs, sticks=sticks, pots=pots, bands=bands,
-                    encoders=encoders, outputs=outputs, lights=lights)
+                    knobs=knobs, sticks=sticks, pots=pots, pot_ends=pot_ends,
+                    bands=bands, encoders=encoders, outputs=outputs, lights=lights)
 
     axes_index = data.get('axes') if isinstance(data.get('axes'), dict) else {}
     buttons_index = data.get('buttons') if isinstance(data.get('buttons'), dict) else {}
@@ -422,7 +444,8 @@ class PanelReader:
         for name, channel in w.pots.items():
             mv = reading.adc_mv[channel] if channel < len(reading.adc_mv) else None
             if mv is not None:
-                self._pot_values[name] = min(1.0, max(0.0, mv / FULL_SCALE_MV))
+                bottom, top = w.pot_ends.get(name, (0.0, FULL_SCALE_MV))
+                self._pot_values[name] = min(1.0, max(0.0, (mv - bottom) / (top - bottom)))
             axes[self._axes[name]] = self._pot_values.get(name, 0.0)
 
         for name, (pot, count) in w.bands.items():

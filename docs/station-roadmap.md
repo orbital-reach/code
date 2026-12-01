@@ -2725,6 +2725,22 @@ measured once** (`control-panel.md` s9). The plan, each control mapped, the
 draft interface for its builder and the open questions:
 `docs/control-panel.md`. Design: D-040.
 
+**The panel on a Pi 3 B+, measured again, 2026-12-01 (`control-panel.md`
+s14):** the teammate's Pi 1 B+ is now a Pi 3 B+ with the same card, and
+the panel was rewired again since s12.
+- [x] Every control found again with the checker, the user working each
+  one; the map in `panel.yaml` and `test_panel.py`
+- [x] The sliders, wired top to bottom and offset, scaled between ends
+  `panel.yaml` gives each (`wiring.pots`)
+- [x] The knob's direction, which was a guess: clockwise counts up
+- [x] `panel-direct` up on the OptiPlex's `eno1`
+- [x] Switch 1 on GPIO 3 wakes the halted Pi
+- [ ] The fault that blanks every input after IR5's own when the board
+  flexes (s14): reseat IR4 and IR5, reflow IR4 pin 9 to IR5 pin 10
+- [ ] The sliders' 0.28 V offset from the ADC's ground
+- [ ] The station's start of the sender reads the ADC on bus 1 (s12)
+- [ ] The new map flown through the station, from the icon
+
 **No longer waiting** (2026-10-15): the head lock holds since 87c2bc1 ("A
 lock holds" above). What that means for a switch that re-sends it is in
 `control-panel.md` s3, the head switch's row.
@@ -2875,9 +2891,9 @@ The real panel:
     naming them: the input checker's twin, piped over SSH like it
   - [ ] The ground check: the sliders' bottom readings with every light
     on, then off
-  - [ ] The halt-and-wake check on the Pi as it is (s10, "The key
-    switch"), before the key goes on GPIO 3 and the ADC moves to GPIO 20
-    and 21
+  - [x] The halt-and-wake check (s10, "The key switch"): done
+    2026-12-01 on the Pi 3 B+, with switch 1 on GPIO 3 and the ADC already
+    on GPIO 20 and 21 (s14)
   - [ ] Wake-on-LAN set in the OptiPlex's BIOS, and tried after a
     shutdown and after a power cut
 - [ ] Re-run the checker after every rewiring: inputs move by accident
