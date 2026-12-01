@@ -119,6 +119,7 @@ import os
 from pathlib import Path
 import random
 import time
+from xml.etree import ElementTree
 
 from arm_interfaces.msg import ArmContact, AssistPlan, AssistState, SceneObjects
 from arm_teleop import assist
@@ -346,10 +347,12 @@ HOME_MOVING = 'MOVING'                 # HOME or PARK is under way
 HOME_NO_POSITION = 'NO_POSITION'       # no fresh /joint_states to take
 HOME_OUTSIDE_LIMITS = 'OUTSIDE_LIMITS'  # a joint is past its limit margin
 HOME_OUTSIDE_WALLS = 'OUTSIDE_WALLS'   # a link is outside body_bounds
+HOME_INTO_ITSELF = 'INTO_ITSELF'       # two of the arm's parts overlap (check_self)
 HOME_NOT_SAVED = 'NOT_SAVED'           # park_store could not be written
 # Until 2026-11-30 also PATH_TOO_LOW, as for SET REST POSE above.
 HOME_RESULTS = (HOME_SET, HOME_NO_STORE, HOME_MOVING, HOME_NO_POSITION,
-                HOME_OUTSIDE_LIMITS, HOME_OUTSIDE_WALLS, HOME_NOT_SAVED)
+                HOME_OUTSIDE_LIMITS, HOME_OUTSIDE_WALLS, HOME_INTO_ITSELF,
+                HOME_NOT_SAVED)
 
 # m - how low PARK's straight line from HOME may take any part of the arm
 # or its tool, above the floor (floor_z), before it must go no lower than
@@ -406,6 +409,20 @@ BODY_TOLERANCE = 1e-6
 # creep out, either: past this skin the "never further out" rule applies
 # again, so the total excursion stays bounded by the skin plus one tick.
 BODY_SKIN = 1e-3
+
+# The self check (LinkHull.check_self, 2026-11-30): the arm's own parts
+# against each other, as the walls are against the enclosure. The operator
+# saw the real arm run into the printed plate on its flange, whose cable
+# strain relief hangs 80 mm back down the arm's side; until then nothing
+# stopped one part of the arm reaching another. The same BODY_SKIN and
+# BODY_TOLERANCE, and the same "never deeper than where it started" rule,
+# each test against its own starting depth (_guard_limit).
+#
+# Poses drawn across the joints' limits to find box pairs that overlap
+# whatever the arm does (choose_self_pairs), which are left out. A pair
+# that overlaps in 200 of 200 random poses is a box drawn around its joint,
+# not a part another can be moved into.
+SELF_ALWAYS_SAMPLES = 200
 
 # m - how far the EE box clamp has to move a candidate target before that
 # counts as the enclosure refusing the move, for /arm_teleop/blocked. Not
@@ -1115,6 +1132,37 @@ def save_park_pose(path, key, q):
     os.replace(temp, path)
 
 
+# Each axis's two others, in turn: for the separating-axis test's edge axes.
+_NEXT, _AFTER = [1, 2, 0], [2, 0, 1]
+
+
+def default_mesh_boxes_file():
+    """Locate this package's installed self_collision_boxes.yaml."""
+    from ament_index_python.packages import get_package_share_directory
+    return (Path(get_package_share_directory('arm_teleop'))
+            / 'config' / 'self_collision_boxes.yaml')
+
+
+def load_mesh_boxes(path):
+    """{mesh URI: [(lo, hi), ...]} from a self_collision_boxes.yaml (mesh_boxes.py)."""
+    data = yaml.safe_load(Path(path).read_text(encoding='utf-8'))
+    return {uri: [(list(box['min']), list(box['max'])) for box in boxes]
+            for uri, boxes in data['self_collision_boxes'].items()}
+
+
+def collision_names(urdf_xml):
+    """
+    {link: [name or None, per <collision>, in order]} from a URDF's text.
+
+    urdf_parser_py reads no <collision name> (it says "Unknown attribute"
+    and drops it), so the names are read here from the XML itself.
+    """
+    out = {}
+    for link in ElementTree.fromstring(urdf_xml).iter('link'):
+        out[link.get('name')] = [c.get('name') for c in link.findall('collision')]
+    return out
+
+
 class LinkHull:
     """
     Corners of every moving link's collision geometry, packed for one FK check.
@@ -1160,7 +1208,15 @@ class LinkHull:
     going under it by as much. Its corners still count against the walls.
     """
 
-    def __init__(self, robot, base_link, tip_link):
+    def __init__(self, robot, base_link, tip_link, names=None, mesh_boxes=None):
+        # {link: [each collision element's name, or None]} - collision_names().
+        # Only for what the self check calls its boxes.
+        self._names = names or {}
+        # {mesh URI: [(lo, hi), ...]} - load_mesh_boxes(). A link whose every
+        # mesh has boxes is tested by the self check as those, not as its
+        # collision boxes; the wall test always uses the collision boxes.
+        self._mesh_boxes = mesh_boxes or {}
+        self.mesh_box_links = []
         self._links = {link.name: link for link in robot.links}
         self._joints = {j.name: j for j in robot.joints}
         chain = chain_joints(robot, base_link, tip_link)
@@ -1178,12 +1234,38 @@ class LinkHull:
         self.segments = []     # the FK segment (1-based) that moves it
         self.skipped = []      # (link name, geometry type) not checked
         self._corner_list, self._owner_list = [], []
+        # The self check's boxes (check_self): one per collision element,
+        # (label, link, segment, rotation, centre, half extents), in the
+        # segment's frame. Segment 0 is the base frame itself: base_link and
+        # whatever hangs fixed from it, which the wall test leaves out (the
+        # base stands sunk in the floor) but a wrist can fold down onto.
+        self._box_list = []
+        # The moving joint each segment rides on, counted from the base: two
+        # boxes on the same one never move apart, and two on neighbouring ones
+        # meet at the joint between them in every pose.
+        self._body = {0: 0}
+        moving = 0
+        for seg, j in enumerate(chain, start=1):
+            if j.type != 'fixed':
+                moving += 1
+            self._body[seg] = moving
+        self._add_boxes(base_link, [kdl.Frame()], 0)
+        self._add_fixed_boxes(base_link, kdl.Frame())
         for seg, j in enumerate(chain, start=1):
             self._add(j.child, [kdl.Frame()], seg)
             self._add_hanging(j.child, [(kdl.Frame(), {})], seg)
 
         self.corners = np.array(self._corner_list, dtype=float).reshape(-1, 3)
         self.owner = np.array(self._owner_list, dtype=int)
+        self.box_labels = [b[0] for b in self._box_list]
+        self._box_links = [b[1] for b in self._box_list]
+        self._box_seg = [b[2] for b in self._box_list]
+        self._box_rot = np.array([b[3] for b in self._box_list], dtype=float).reshape(-1, 3, 3)
+        self._box_centre = np.array([b[4] for b in self._box_list], dtype=float).reshape(-1, 3)
+        self._box_half = np.array([b[5] for b in self._box_list], dtype=float).reshape(-1, 3)
+        # Pairs the self check tests, set by choose_self_pairs; none until then.
+        self.self_pairs = np.zeros((0, 2), dtype=int)
+        self.self_margin = 0.0
         # The links whose height no joint changes (class docstring).
         self.floor_exempt = []
         if chain and chain[0].type in ('revolute', 'continuous'):
@@ -1194,19 +1276,30 @@ class LinkHull:
         exempt = np.array([name in self.floor_exempt for name in self.names], dtype=bool)
         self._floor_counts = ~exempt[self.owner] if len(self.owner) else exempt
         # One FK per SEGMENT rather than per group: the gripper puts four
-        # groups (housing, both jaws, ee_mount) on the one segment.
-        self._fk_segments = sorted(set(self.segments))
+        # groups (housing, both jaws, ee_mount) on the one segment. The base
+        # frame (0) needs none, and is there only for the base's boxes.
+        self._fk_segments = sorted(set(self.segments) | set(self._box_seg))
         group_fk = np.array([self._fk_segments.index(s) for s in self.segments],
                             dtype=int)
         self._corner_fk = group_fk[self.owner] if len(self.owner) else self.owner
+        self._box_fk = np.array([self._fk_segments.index(s) for s in self._box_seg],
+                                dtype=int)
         self._frame = kdl.Frame()
 
-    def _local_corners(self, link_name):
-        """Return a link's collision corners in its own frame, cached per link."""
+    def _local_boxes(self, link_name):
+        """
+        Return a link's collision elements as (label, origin, half extents).
+
+        Cached per link. A cylinder or a sphere stands as its bounding box.
+        The label is the link's name, or with several elements the element's
+        own name after it ("wrist_camera_mount_base:cable_relief"), or its
+        place in the link when it has none.
+        """
         if link_name in self._local:
             return self._local[link_name]
         mine = []
-        for c in self._links[link_name].collisions:
+        collisions = self._links[link_name].collisions
+        for i, c in enumerate(collisions):
             g = c.geometry
             if hasattr(g, 'size'):                     # box
                 half = [s / 2.0 for s in g.size]
@@ -1220,13 +1313,52 @@ class LinkHull:
             xyz = c.origin.xyz if c.origin and c.origin.xyz else [0.0] * 3
             rpy = c.origin.rpy if c.origin and c.origin.rpy else [0.0] * 3
             origin = kdl.Frame(kdl.Rotation.RPY(*rpy), kdl.Vector(*xyz))
-            for sx in (-1, 1):
-                for sy in (-1, 1):
-                    for sz in (-1, 1):
-                        mine.append(origin * kdl.Vector(sx * half[0], sy * half[1],
-                                                        sz * half[2]))
+            given = self._names.get(link_name, [])
+            if len(collisions) == 1:
+                label = link_name
+            else:
+                label = f'{link_name}:{(given[i] if i < len(given) else None) or i}'
+            mine.append((label, origin, half))
         self._local[link_name] = mine
         return mine
+
+    def _self_local_boxes(self, link_name):
+        """
+        Return the link's boxes for the self check, as _local_boxes gives them.
+
+        Its meshes' boxes (mesh_boxes) placed by each <visual>'s origin and
+        scale, when every mesh it draws has one; its collision boxes when
+        not. Each mesh box is labelled with the link's name.
+        """
+        meshes = [v for v in self._links[link_name].visuals
+                  if getattr(v.geometry, 'filename', None)]
+        if not meshes or any(v.geometry.filename not in self._mesh_boxes for v in meshes):
+            return self._local_boxes(link_name)
+        out = []
+        for v in meshes:
+            scale = np.asarray(getattr(v.geometry, 'scale', None) or [1.0, 1.0, 1.0])
+            xyz = v.origin.xyz if v.origin and v.origin.xyz else [0.0] * 3
+            rpy = v.origin.rpy if v.origin and v.origin.rpy else [0.0] * 3
+            visual = kdl.Frame(kdl.Rotation.RPY(*rpy), kdl.Vector(*xyz))
+            for lo, hi in self._mesh_boxes[v.geometry.filename]:
+                lo, hi = np.asarray(lo, dtype=float) * scale, np.asarray(hi, dtype=float) * scale
+                lo, hi = np.minimum(lo, hi), np.maximum(lo, hi)
+                centre = (lo + hi) / 2.0
+                out.append((link_name, visual * kdl.Frame(kdl.Vector(*centre)),
+                            list((hi - lo) / 2.0)))
+        if link_name not in self.mesh_box_links:
+            self.mesh_box_links.append(link_name)
+        return out
+
+    @staticmethod
+    def _box_corners(origin, half):
+        return [origin * kdl.Vector(sx * half[0], sy * half[1], sz * half[2])
+                for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]
+
+    def _local_corners(self, link_name):
+        """Return a link's collision corners in its own frame."""
+        return [corner for _, origin, half in self._local_boxes(link_name)
+                for corner in self._box_corners(origin, half)]
 
     def _add(self, link_name, frames, seg):
         """Record a link's corners at every pose in `frames` (segment frame)."""
@@ -1241,6 +1373,43 @@ class LinkHull:
                 self._owner_list.append(group)
         self.names.append(link_name)
         self.segments.append(seg)
+        self._add_boxes(link_name, frames, seg)
+
+    def _add_boxes(self, link_name, frames, seg):
+        """
+        Record each of a link's boxes (_self_local_boxes) for check_self.
+
+        At one pose, the box itself. At several - a jaw, swept across its
+        range - the box in the segment's frame around every corner it reaches,
+        as the wall test checks every corner it reaches.
+        """
+        for label, origin, half in self._self_local_boxes(link_name):
+            if len(frames) == 1:
+                f = frames[0] * origin
+                m = f.M
+                rot = ((m[0, 0], m[0, 1], m[0, 2]),
+                       (m[1, 0], m[1, 1], m[1, 2]),
+                       (m[2, 0], m[2, 1], m[2, 2]))
+                centre = (f.p[0], f.p[1], f.p[2])
+                ext = list(half)
+            else:
+                pts = np.array([(p[0], p[1], p[2]) for frame in frames
+                                for p in (frame * c for c in self._box_corners(origin, half))])
+                lo, hi = pts.min(axis=0), pts.max(axis=0)
+                rot = np.eye(3)
+                centre = (lo + hi) / 2.0
+                ext = (hi - lo) / 2.0
+            self._box_list.append((label, link_name, seg, rot, centre, ext))
+
+    def _add_fixed_boxes(self, link_name, frame):
+        """Add the boxes of what hangs FIXED off the base, for check_self."""
+        for j in self._hanging.get(link_name, []):
+            if j.type != 'fixed':
+                continue
+            origin, _ = joint_origin_and_axis(j)
+            below = frame * origin
+            self._add_boxes(j.child, [below], 0)
+            self._add_fixed_boxes(j.child, below)
 
     def _add_hanging(self, link_name, samples, seg):
         """
@@ -1386,9 +1555,13 @@ class LinkHull:
         this runs inside the Cartesian IK ladder and thousands of times per
         HOME plan. 2.6x faster than a per-corner loop, measured.
         """
+        return self._wall(self._frames(fk_solver, q_jnt), lo, hi)
+
+    def _wall(self, frames, lo, hi):
+        """violation(), from frames _frames has already worked out."""
         if not self.names:
             return 0.0, None, None, None
-        pts = self.points(fk_solver, q_jnt)
+        pts = self._points(frames)
         over = np.concatenate((lo - pts, pts - hi), axis=1)   # (n, 6)
         over[~self._floor_counts, 2] = -np.inf               # FLOOR_EXEMPT
         flat = int(np.argmax(over))
@@ -1399,20 +1572,166 @@ class LinkHull:
         return (metres, self.names[self.owner[corner]], col % 3,
                 -1 if col < 3 else 1)
 
+    def measure(self, fk_solver, q_jnt, lo, hi, check_self=True):
+        """
+        Both of the guard's tests from one FK: (violation(), check_self()).
+
+        The self test reads (0.0, None, None) when `check_self` is false.
+        """
+        frames = self._frames(fk_solver, q_jnt)
+        wall = self._wall(frames, lo, hi)
+        mine = self._self(frames) if check_self else (0.0, None, None)
+        return wall, mine
+
+    def check_self(self, fk_solver, q_jnt):
+        """
+        Deepest overlap of two of the arm's own boxes: (metres, label, label).
+
+        (0.0, None, None) when no pair choose_self_pairs kept overlaps. The
+        depth is how far one box would have to move to come clear of the
+        other, exact for two boxes: the least overlap along the 15 axes the
+        separating-axis test tries (each box's 3 face normals, and the 9
+        crossings of an edge of one with an edge of the other). It grows
+        smoothly as they go deeper, so "no deeper than before" can be asked
+        of it as of the walls. Each box is self_margin bigger all round.
+        """
+        return self._self(self._frames(fk_solver, q_jnt))
+
+    def _self(self, frames):
+        if not len(self.self_pairs):
+            return 0.0, None, None
+        depth = self._pair_depths(frames, self.self_pairs, self.self_margin)
+        k = int(np.argmax(depth))
+        if depth[k] <= 0.0:
+            return 0.0, None, None
+        a, b = self.self_pairs[k]
+        return float(depth[k]), self.box_labels[a], self.box_labels[b]
+
+    def _pair_depths(self, frames, pairs, margin):
+        """
+        Each pair's overlap depth, m: positive inside, <= 0 apart.
+
+        Every pair in full, with no cheaper test first: a bounding-sphere
+        one let 12 of the myCobot's 79 pairs through in the median random
+        pose and never none (2026-11-30, its collision boxes), so the full
+        test ran in every pose anyway.
+        """
+        rot, pos = frames
+        seg = self._box_fk
+        world_rot = np.matmul(rot[seg], self._box_rot)       # columns: box axes
+        world_c = np.matmul(rot[seg], self._box_centre[:, :, None])[:, :, 0] + pos[seg]
+        half = self._box_half + margin
+        ia, ib = pairs[:, 0], pairs[:, 1]
+        ha, hb = half[ia], half[ib]
+        # In box a's frame (Ericson, Real-Time Collision Detection, 4.4.1):
+        # c[i, j] = a_i . b_j, and tt = the centres' offset.
+        at = np.transpose(world_rot[ia], (0, 2, 1))
+        c = np.matmul(at, world_rot[ib])
+        cabs = np.abs(c)
+        tt = np.matmul(at, (world_c[ib] - world_c[ia])[:, :, None])[:, :, 0]
+        # a's three face normals, then b's.
+        over_a = ha + np.matmul(cabs, hb[:, :, None])[:, :, 0] - np.abs(tt)
+        tb = np.matmul(tt[:, None, :], c)[:, 0, :]
+        over_b = np.matmul(ha[:, None, :], cabs)[:, 0, :] + hb - np.abs(tb)
+        # The nine a_i x b_j, each divided by its length, sqrt(1 - c_ij^2),
+        # so every overlap is in metres. A pair of parallel edges gives no
+        # axis: their cross is nothing, and a face normal covers it.
+        c1, c2 = c[:, _NEXT, :], c[:, _AFTER, :]
+        a1, a2 = cabs[:, _NEXT, :], cabs[:, _AFTER, :]
+        ra = ha[:, _NEXT, None] * a2 + ha[:, _AFTER, None] * a1
+        rb = hb[:, None, _NEXT] * cabs[:, :, _AFTER] + hb[:, None, _AFTER] * cabs[:, :, _NEXT]
+        gap = np.abs(tt[:, _AFTER, None] * c1 - tt[:, _NEXT, None] * c2)
+        length = np.sqrt(np.maximum(1.0 - c * c, 0.0))
+        over_e = (ra + rb - gap) / np.maximum(length, 1e-6)
+        over_e[length < 1e-6] = np.inf
+        return np.minimum(np.minimum(over_a.min(axis=1), over_b.min(axis=1)),
+                          over_e.reshape(-1, 9).min(axis=1))
+
+    def choose_self_pairs(self, fk_solver, limits, ignore=(), margin=0.0,
+                          samples=SELF_ALWAYS_SAMPLES, seed=0):
+        """
+        Choose which box pairs check_self tests. Returns what it left out.
+
+        Every pair on two moving parts that are not neighbours, less:
+          ignore  - pairs named by the caller: "a b", each a box label or a
+                    link name (which stands for each of that link's boxes)
+          always  - pairs that overlap in every one of `samples` poses drawn
+                    across the joints' limits (seeded, so the same every
+                    start). Two boxes that overlap whatever the arm does are
+                    a box drawn bigger than its part, not a collision any
+                    move could cause or cure: base_link's and link2's on the
+                    myCobot, where joint 2 sits inside the base's box.
+        Neighbours (parts either side of one moving joint) are left out
+        without asking: their boxes meet at that joint in every pose.
+
+        Returns (always, ignored), each a list of (label, label).
+        """
+        self.self_margin = float(margin)
+        n_box = len(self._box_list)
+        cand = [(a, b) for a in range(n_box) for b in range(a + 1, n_box)
+                if abs(self._body[self._box_seg[a]] - self._body[self._box_seg[b]]) >= 2]
+        words = [tuple(str(entry).split()) for entry in ignore]
+        for w in words:
+            if len(w) != 2:
+                raise RuntimeError(
+                    f'self_collision_ignore entry {" ".join(w)!r} is not two '
+                    'names, "<box or link> <box or link>"')
+
+        def named(k, name):
+            return name in (self.box_labels[k], self._box_links[k])
+
+        ignored, kept = [], []
+        for a, b in cand:
+            if any((named(a, x) and named(b, y)) or (named(a, y) and named(b, x))
+                   for x, y in words):
+                ignored.append((a, b))
+            else:
+                kept.append((a, b))
+        pairs = np.array(kept, dtype=int).reshape(-1, 2)
+        always = np.ones(len(pairs), dtype=bool)
+        if len(pairs) and limits:
+            rng = np.random.default_rng(seed)
+            q = kdl.JntArray(len(limits))
+            for _ in range(samples):
+                for i, (lo, hi) in enumerate(limits):
+                    q[i] = rng.uniform(lo, hi)
+                always &= self._pair_depths(self._frames(fk_solver, q), pairs,
+                                            self.self_margin) > 0.0
+                if not always.any():
+                    break
+        else:
+            always[:] = False
+        self.self_pairs = pairs[~always]
+
+        def label(pair):
+            return (self.box_labels[pair[0]], self.box_labels[pair[1]])
+        return [label(p) for p in pairs[always]], [label(p) for p in ignored]
+
     def points(self, fk_solver, q_jnt):
         """Return every corner in the base frame at `q_jnt`, one row each."""
+        return self._points(self._frames(fk_solver, q_jnt))
+
+    def _points(self, frames):
+        rot, pos = frames
+        return (np.einsum('nij,nj->ni', rot[self._corner_fk], self.corners)
+                + pos[self._corner_fk])
+
+    def _frames(self, fk_solver, q_jnt):
+        """(rotations, positions) of every segment in _fk_segments, base frame."""
         f = self._frame
         rot = np.empty((len(self._fk_segments), 3, 3))
         pos = np.empty((len(self._fk_segments), 3))
         for k, seg in enumerate(self._fk_segments):
+            if seg == 0:
+                rot[k], pos[k] = np.eye(3), 0.0
+                continue
             fk_solver.JntToCart(q_jnt, f, seg)
             m = f.M
             rot[k] = ((m[0, 0], m[0, 1], m[0, 2]),
                       (m[1, 0], m[1, 1], m[1, 2]),
                       (m[2, 0], m[2, 1], m[2, 2]))
             pos[k] = (f.p[0], f.p[1], f.p[2])
-        return (np.einsum('nij,nj->ni', rot[self._corner_fk], self.corners)
-                + pos[self._corner_fk])
+        return rot, pos
 
     def lowest(self, fk_solver, q_jnt):
         """
@@ -1666,6 +1985,24 @@ class CartesianTeleop(Node):
         # would stop the arm at walls that do not exist. Toggled at runtime
         # with the enclosure button either way.
         self.declare_parameter('enforce_enclosure', True)
+        # Whether the guard also keeps the arm's own parts out of each other
+        # (LinkHull.check_self, SELF_ALWAYS_SAMPLES). On wherever the walls
+        # are: it rides the same switch, so turning the enclosure off turns
+        # this off too. False here is for when the boxes themselves are wrong.
+        self.declare_parameter('self_collision', True)
+        # m added all round each box for the self check. 0: the boxes are
+        # each part's CAD box, already bigger than the part.
+        self.declare_parameter('self_collision_margin', 0.0)
+        # Pairs the self check leaves alone, each "<a> <b>", a box's label
+        # (as the start-up log lists them) or a link's name for all its
+        # boxes. Typed, not [] - see home_positions.
+        self.declare_parameter('self_collision_ignore',
+                               rclpy.Parameter.Type.STRING_ARRAY)
+        # The boxes the self check uses for links whose meshes have one
+        # (mesh_boxes.py, scripts/self_collision_boxes.py): empty for this
+        # package's installed config/self_collision_boxes.yaml, "none" for
+        # every link's collision boxes instead.
+        self.declare_parameter('self_collision_boxes', '')
 
         urdf_xml = self.get_parameter('robot_description').value
         if not urdf_xml:
@@ -1736,7 +2073,8 @@ class CartesianTeleop(Node):
         # _set_speed at the end of __init__ - before anything can tick.
         self.full_step = joint_step_ceilings(velocities)
         self.speed = None
-        self.hull = LinkHull(robot, base, tip)
+        self.hull = LinkHull(robot, base, tip, collision_names(urdf_xml),
+                             self._load_mesh_boxes())
         camera = self.get_parameter('camera_frame').value
         self.tip_to_camera, why = (fixed_rotation(robot, base, tip, camera)
                                    if camera else (None, 'camera_frame is empty'))
@@ -1854,6 +2192,7 @@ class CartesianTeleop(Node):
         # as a temporary into another solver's constructor gets garbage
         # collected and the process segfaults later. Keep them as attributes.
         self.fk_solver = kdl.ChainFkSolverPos_recursive(self.chain)
+        self._choose_self_pairs()
         # L weights the pose error as [x, y, z, rx, ry, rz]. LMA fixes its
         # weights at construction, so the relaxation ladder has to be a list
         # of solvers built up front rather than one solver retuned per tick.
@@ -2928,8 +3267,7 @@ class CartesianTeleop(Node):
                    else cf.azimuth(head))
         ahead = kdl.Vector(math.cos(azimuth), math.sin(azimuth), 0.0)
         seeds = [q for q in (self.q_cmd, wrist, self.home_q) if q]
-        limit = max(BODY_SKIN,
-                    self._body_violation(self.q_cmd)[0] + BODY_TOLERANCE)
+        limit = self._guard_limit(self.q_cmd)
         base = self.head_aim[AXIS_HEAD_TURN]
         offsets = sorted(((along, rise) for along in LOCK_TIP_SHIFTS
                           for rise in LOCK_TIP_SHIFTS),
@@ -2949,7 +3287,7 @@ class CartesianTeleop(Node):
                 q = self._solve_lock_pose(kdl.Frame(rot, where), seed,
                                           elevation)
                 if q is None or (self.enclosure_on
-                                 and self._body_violation(q)[0] > limit):
+                                 and self._guard_breach(q, limit)):
                     continue
                 if abs(q[base] - self.q_cmd[base]) > LOCK_BASE_STILL:
                     turning.append(q)
@@ -2991,15 +3329,14 @@ class CartesianTeleop(Node):
         """
         if not self.enclosure_on:
             return None
-        limit = max(BODY_SKIN,
-                    self._body_violation(self.q_cmd)[0] + BODY_TOLERANCE)
+        limit = self._guard_limit(self.q_cmd)
         found = []
 
         def valid(q):
-            violation = self._body_violation(q)
-            if violation[0] <= limit:
+            breach = self._guard_breach(q, limit)
+            if breach is None:
                 return True
-            found.append(violation)
+            found.append(breach)
             return False
 
         checker = _segment_is_valid(self.q_cmd, goal, valid)
@@ -3009,10 +3346,8 @@ class CartesianTeleop(Node):
         except StopIteration as done:
             if done.value:
                 return None
-        over, link, axis, side = found[-1]
-        verb = 'into' if axis == 2 and side < 0 else 'through'
-        return (f'on the way {link} would go {over * 1000:.2f} mm {verb} '
-                f'{surface_name(axis, side)}')
+        over, who, where = found[-1]
+        return f'on the way {who} would go {over * 1000:.2f} mm {where}'
 
     def _publish_heading_lock(self):
         """Announce the lock in force. Latched, so late joiners get it."""
@@ -3583,16 +3918,22 @@ class CartesianTeleop(Node):
         when the straight line would dip (_tick_park). Until 2026-11-30 a
         home that line dipped from was refused (PATH_TOO_LOW), which with the
         real floor 70 mm up refused even the shipped home with the magnet.
+        A home with two of the arm's parts in each other, the same way
+        (HOME_INTO_ITSELF).
         """
         why = self._park_unusable(q)
         if why:
             return HOME_OUTSIDE_LIMITS, why
         if self.enforce_body_in_joint_edit:
-            over, link, axis, side = self._body_violation(q)
+            wall, mine = self._guard(q)
+            over, link, axis, side = wall
             if over > BODY_SKIN:
                 return HOME_OUTSIDE_WALLS, (
                     f'{link} is {over * 1000:.1f} mm through '
                     f'{surface_name(axis, side)}')
+            if mine[0] > BODY_SKIN:
+                return HOME_INTO_ITSELF, (
+                    f'{mine[1]} is {mine[0] * 1000:.1f} mm into {mine[2]}')
         return None
 
     def _adopt_stored_home(self):
@@ -3734,11 +4075,10 @@ class CartesianTeleop(Node):
         # the rule it was planned with, as HOME does (_step_home). The
         # straight line has no rule: it runs unguarded, as ever.
         if self.park_valid is not None and not self.park_valid(q_new):
-            over, link, axis, side = self._body_violation(q_new)
+            over, who, where = self._guard_breach(q_new, self.park_valid.limit)
             self.get_logger().warn(
-                f'PARK stopped: {link} would go {over * 1000:.1f} mm through '
-                f'{surface_name(axis, side)}, further than at rest. Jog '
-                'clear by hand, then press p again.')
+                f'PARK stopped: {who} would go {over * 1000:.1f} mm {where}, '
+                'further than at rest. Jog clear by hand, then press p again.')
             self._set_blocked(True)
             self._set_mode(self.base_mode)
             return
@@ -3760,12 +4100,12 @@ class CartesianTeleop(Node):
         it logs why and hands control back, the arm still at HOME.
         """
         if self.park_planner is None:
-            limit = max(self._body_violation(self.q_cmd)[0],
-                        self._body_violation(self.park_q)[0]) + BODY_TOLERANCE
+            limit = self._guard_limit(self.q_cmd, self.park_q, skin=False)
 
             def valid(q):
-                return self._body_violation(q)[0] <= limit
+                return self._guard_breach(q, limit) is None
 
+            valid.limit = limit         # for PARK stopped's message
             self.park_valid = valid
             # No park_q: plan_home would take the arm along PARK's straight
             # line, the one this way down is instead of.
@@ -3849,12 +4189,11 @@ class CartesianTeleop(Node):
                 # Plan with the same "never further out" rule as everywhere
                 # else, anchored on where HOME started: an arm that begins
                 # 3 mm through the floor may stay 3 mm through it on the way
-                # out, but never go deeper.
-                start_over = self._body_violation(self.q_cmd)[0]
+                # out, but never go deeper. The self check the same way.
+                limit = self._guard_limit(self.q_cmd, skin=False)
 
                 def valid(q):
-                    return (self._body_violation(q)[0]
-                            <= start_over + BODY_TOLERANCE)
+                    return self._guard_breach(q, limit) is None
             else:
                 def valid(q):
                     return True
@@ -3982,10 +4321,15 @@ class CartesianTeleop(Node):
             why = self._park_unusable(pose)
             if why:
                 return f'a stop is out of reach: {why}'
-            over, link = self._body_violation(pose)[:2]
+            wall, mine = self._guard(pose)
+            over, link = wall[:2]
             if over > BODY_TOLERANCE:
                 return (f'a stop would put {link} {over * 1000:.0f} mm '
                         'outside the enclosure')
+            over, part, other = mine
+            if over > BODY_TOLERANCE:
+                return (f'a stop would put {part} {over * 1000:.0f} mm '
+                        f'into {other}')
         return None
 
     def _start_scan(self):
@@ -4033,11 +4377,10 @@ class CartesianTeleop(Node):
         """
         if self.scan_planner is None:
             if self.enforce_body_in_joint_edit:
-                start_over = self._body_violation(self.q_cmd)[0]
+                limit = self._guard_limit(self.q_cmd, skin=False)
 
                 def valid(q):
-                    return (self._body_violation(q)[0]
-                            <= start_over + BODY_TOLERANCE)
+                    return self._guard_breach(q, limit) is None
             else:
                 def valid(q):
                     return True
@@ -4136,7 +4479,8 @@ class CartesianTeleop(Node):
         return [min(max(v, lo), hi) for v, (lo, hi) in zip(q, self.limits)]
 
     def _assist_violation(self, q):
-        return self._body_violation(q)[0] if self.enclosure_on else 0.0
+        """Return the guard's two depths at q, for assist.LegPlanner (_guard_depths)."""
+        return self._guard_depths(q) if self.enclosure_on else np.zeros(2)
 
     def _held_thing(self):
         """Return the thing in the jaws: a PICK UP's, else one grabbed by hand (assist.holding)."""
@@ -4651,18 +4995,100 @@ class CartesianTeleop(Node):
         return self.hull.violation(self.fk_solver, self._to_jnt(q),
                                    self.body_min, self.body_max)
 
+    def _choose_self_pairs(self):
+        """Choose the self check's box pairs (LinkHull.choose_self_pairs), and say which."""
+        self.self_collision = bool(self.get_parameter('self_collision').value)
+        try:
+            ignore = list(self.get_parameter('self_collision_ignore').value or [])
+        except ParameterUninitializedException:
+            ignore = []
+        log = self.get_logger()
+        if not self.self_collision:
+            log.warn('self_collision is false: nothing stops the arm driving '
+                     'one of its parts into another')
+            return
+        always, ignored = self.hull.choose_self_pairs(
+            self.fk_solver, self.base_limits, ignore,
+            float(self.get_parameter('self_collision_margin').value))
+        log.info(
+            f'self check: {len(self.hull.self_pairs)} box pairs; boxes from '
+            f'the meshes for {self.hull.mesh_box_links or "no link"}; left out '
+            f'as overlapping in every pose tried: {sorted(set(always)) or "none"}; '
+            f'ignored: {sorted(set(ignored)) or "none"}')
+
+    def _load_mesh_boxes(self):
+        """Read the self check's mesh boxes (self_collision_boxes), or {} for none."""
+        path = str(self.get_parameter('self_collision_boxes').value or '')
+        if path == 'none':
+            return {}
+        try:
+            return load_mesh_boxes(path or default_mesh_boxes_file())
+        except Exception as error:      # any failure: the collision boxes stand in
+            self.get_logger().warn(
+                f'self check: no mesh boxes ({type(error).__name__}: {error}); '
+                'every link is tested as its collision boxes, which on the '
+                'myCobot are not where its meshes are')
+            return {}
+
+    def _guard(self, q):
+        """Read the guard's two tests at q, from one FK: (walls, self). See LinkHull.measure."""
+        return self.hull.measure(self.fk_solver, self._to_jnt(q),
+                                 self.body_min, self.body_max,
+                                 self.self_collision)
+
+    def _guard_depths(self, q):
+        """np.array([m outside body_bounds, m the arm's parts overlap]) at q."""
+        wall, mine = self._guard(q)
+        return np.array([wall[0], mine[0]])
+
+    def _guard_limit(self, *refs, skin=True):
+        """
+        How far each test may read on a move anchored on `refs`.
+
+        No further than the furthest of `refs` reads, plus BODY_TOLERANCE, and
+        anywhere within BODY_SKIN when `skin`. Each test against its own
+        anchor: an arm resting with two of its boxes overlapping a little may
+        not spend that on going further through a wall, nor the other way.
+        """
+        limit = np.max([self._guard_depths(q) for q in refs], axis=0) + BODY_TOLERANCE
+        return np.maximum(limit, BODY_SKIN) if skin else limit
+
+    def _guard_breach(self, q, limit):
+        """
+        None if q reads within `limit` on both tests, else (m, who, where).
+
+        `where` finishes "{who} would go {m} {where}": "through the +x wall",
+        "into the floor", "into wrist_camera_mount_base:cable_relief". The
+        walls are reported first when both are broken.
+        """
+        return self._breach_of(self._guard(q), limit)
+
+    @staticmethod
+    def _breach_of(tests, limit):
+        """_guard_breach, from what _guard has already read."""
+        wall, mine = tests
+        if wall[0] > limit[0]:
+            over, link, axis, side = wall
+            verb = 'into' if axis == 2 and side < 0 else 'through'
+            return over, link, f'{verb} {surface_name(axis, side)}'
+        if mine[0] > limit[1]:
+            return mine[0], mine[1], f'into {mine[2]}'
+        return None
+
     def _body_ok(self, q_new, q_ref, enforce=True):
         """
-        Keep every link inside the enclosure: (True, None) or (False, why).
+        Keep every link inside the enclosure and out of the arm's own parts.
 
-        Rejects a step that puts any link's collision box outside
-        body_bounds AND further outside than q_ref leaves it. The second
-        clause is load-bearing: an arm that is already outside - shoved
-        there by a contact, or started there - must still be allowed every
-        move that does not make it worse, or the guard would trap the arm
-        outside the box it exists to keep it inside. "Further" is compared
-        with BODY_TOLERANCE of slack, so a move that slides along a wall,
-        or turns a joint that does not touch the offending link, is allowed.
+        (True, None) or (False, why). Rejects a step that puts any link's
+        collision box outside body_bounds AND further outside than q_ref
+        leaves it, or two of the arm's boxes deeper into each other than at
+        q_ref (_guard_limit; LinkHull.check_self). The second clause is
+        load-bearing: an arm that is already outside - shoved there by a
+        contact, or started there - must still be allowed every move that
+        does not make it worse, or the guard would trap the arm outside the
+        box it exists to keep it inside. "Further" is compared with
+        BODY_TOLERANCE of slack, so a move that slides along a wall, or turns
+        a joint that does not touch the offending link, is allowed.
 
         This replaced a guard on the EE point alone, which let link3/4/5
         into the floor with the EE comfortably inside its own box.
@@ -4672,20 +5098,20 @@ class CartesianTeleop(Node):
         """
         if not enforce or not self.enclosure_on:
             return True, None
-        over, link, axis, side = self._body_violation(q_new)
-        if over <= BODY_SKIN:
+        tests = self._guard(q_new)
+        if tests[0][0] <= BODY_SKIN and tests[1][0] <= BODY_SKIN:
             return True, None
-        if over <= self._body_violation(q_ref)[0] + BODY_TOLERANCE:
+        breach = self._breach_of(tests, self._guard_limit(q_ref))
+        if breach is None:
             return True, None
         self.guard_fired = True
-        verb = 'into' if axis == 2 and side < 0 else 'through'
+        over, who, where = breach
         # Two decimals, not zero. "would go 0 mm through the +y wall" was
         # the literal message an operator got while the keys did nothing,
         # and it is worse than no message: it says the guard fired AND that
         # nothing is in the way. Anything this rounds to 0.00 is now inside
         # BODY_SKIN and never reaches here.
-        return False, (f'{link} would go {over * 1000:.2f} mm {verb} '
-                       f'{surface_name(axis, side)}')
+        return False, f'{who} would go {over * 1000:.2f} mm {where}'
 
     # ---- CARTESIAN --------------------------------------------------------
 

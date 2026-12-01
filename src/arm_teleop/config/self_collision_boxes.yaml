@@ -1,0 +1,45 @@
+# The boxes teleop's self check (cartesian_teleop.LinkHull.check_self) uses
+# for the myCobot's own links, in place of their collision boxes, which are
+# not where the meshes are (docs/arm-end.md s7). Two boxes around each mesh,
+# in the mesh's own frame, metres, rounded outward to 0.1 mm; teleop places
+# them by the link's <visual> origin. The walls guard does not read this file.
+#
+# WRITTEN BY scripts/self_collision_boxes.py from the meshes: run it again
+# after a mesh changes, never edit by hand. test_self_collision.py checks
+# every vertex of every mesh is inside one of its boxes.
+self_collision_boxes:
+  package://arm_description/meshes/mycobot_280/base.dae:
+  - max: [0.0451, 0.0448, 0.0614]
+    min: [-0.045, -0.052, 0.0]
+  - max: [0.0296, 0.0294, 0.073]
+    min: [-0.0296, -0.0323, 0.0613]
+  package://arm_description/meshes/mycobot_280/link1.dae:
+  - max: [0.0245, 0.024, 0.0839]
+    min: [-0.024, -0.024, -0.0032]
+  - max: [0.0366, 0.024, 0.0839]
+    min: [0.0244, -0.024, 0.0327]
+  package://arm_description/meshes/mycobot_280/link2.dae:
+  - max: [0.0528, 0.024, 0.026]
+    min: [0.0, -0.024, -0.024]
+  - max: [0.0528, 0.0228, 0.132]
+    min: [-0.0028, -0.0228, 0.0259]
+  package://arm_description/meshes/mycobot_280/link3.dae:
+  - max: [0.0049, 0.0216, 0.0167]
+    min: [-0.053, -0.0216, -0.0217]
+  - max: [-0.0001, 0.0205, 0.1152]
+    min: [-0.053, -0.0205, 0.0166]
+  package://arm_description/meshes/mycobot_280/link4.dae:
+  - max: [0.0192, -0.014, -0.0208]
+    min: [-0.0192, -0.0526, -0.0367]
+  - max: [0.0193, 0.0002, 0.0198]
+    min: [-0.0193, -0.0527, -0.0209]
+  package://arm_description/meshes/mycobot_280/link5.dae:
+  - max: [0.0192, 0.0197, 0.0183]
+    min: [-0.0192, -0.0197, 0.0]
+  - max: [0.0192, 0.0351, 0.0572]
+    min: [-0.0192, -0.0216, 0.0182]
+  package://arm_description/meshes/mycobot_280/link6.dae:
+  - max: [-0.013, 0.0141, 0.0137]
+    min: [-0.0192, -0.0141, 0.0]
+  - max: [0.0192, 0.0192, 0.0137]
+    min: [-0.0131, -0.0192, 0.0]

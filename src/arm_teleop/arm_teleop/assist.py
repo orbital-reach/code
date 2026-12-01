@@ -458,7 +458,9 @@ class LegPlanner:
 
       fk(q) -> kdl.Frame of the tcp in base_link
       ik(frame, seed) -> q, or None if it did not converge within the stops
-      violation(q) -> metres the worst link is outside the enclosure
+      violation(q) -> metres the worst link is outside the enclosure, or an
+                      array of such depths, each held to its own start
+                      (teleop gives two: the walls and the self check)
       joint_plan(a, b, valid) -> a generator as plan_joint_path, returning
                                  waypoints after a, or None
       ceiling, floor -> the highest and lowest the tcp may go, or None:
@@ -575,10 +577,12 @@ class LegPlanner:
         if held is not None and held.name == waypoint.object:
             return None, f'{waypoint.object} is in the jaws already'
 
-        limit = max(self.skin, self.violation(q0) + self.tolerance)
+        # violation() may give several depths (teleop's walls and its self
+        # check), each held to its own start: elementwise.
+        limit = np.maximum(self.skin, np.asarray(self.violation(q0)) + self.tolerance)
 
         def valid(q):
-            return self.violation(q) <= limit
+            return bool(np.all(np.asarray(self.violation(q)) <= limit))
 
         start = self.fk(q0)
         theta = choose_theta(math.atan2(start.M.UnitX()[1], start.M.UnitX()[0]), target)
