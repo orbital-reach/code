@@ -46,9 +46,10 @@ Each is off unless asked for, so the station's own start over SSH (D-048,
 
 - `--wake-pin 3`: switch 1 is on GPIO 3, the pin that wakes a halted Pi,
   pulled up by the Pi itself, so on is LOW. Every line then carries
-  `wake=0` (on) or `wake=1`. GPIO 3 is the ADC's I2C clock until the ADC
-  moves to GPIO 20 and 21 (docs/control-panel.md s10): give `--i2c-bus`
-  the new bus then, and never `--wake-pin 3` before.
+  `wake=0` (on) or `wake=1`. The ADC has moved off GPIO 3, to GPIO 20 and
+  21 as I2C bus 3 (the teammate's `i2c-gpio` overlay, docs/control-panel.md
+  s12), and `--i2c-bus` defaults to 3 since 2026-12-01: on bus 1 the
+  sliders read 0 with no error (s12).
 - `--outputs 24`: the lights, on 74HC595s chained from GPIO 17 (data), 27
   (clock) and 22 (latch), with their enable on GPIO 18; 8 outputs a chip.
   The station sends `LIGHTS out=1s0b...`, one character per output, OR1's
@@ -317,7 +318,7 @@ def main():
     parser = argparse.ArgumentParser(description='Serve the control panel over TCP')
     parser.add_argument('--port', type=int, default=9200)
     parser.add_argument('--rate', type=float, default=50.0, help='lines a second')
-    parser.add_argument('--i2c-bus', type=int, default=1, help="the ADC's I2C bus")
+    parser.add_argument('--i2c-bus', type=int, default=3, help="the ADC's I2C bus")
     parser.add_argument('--wake-pin', type=int, help='switch 1, on GPIO 3 (D-072)')
     parser.add_argument('--outputs', type=int, default=0,
                         help='light outputs: 8 per 74HC595 on GPIO 17, 27, 22, 18')

@@ -1651,6 +1651,8 @@ holds section 14's map.
   default) and `--i2c-bus` defaults to 1, and `panel.toml` has no setting
   for it. Read from the code; the station was not run against this Pi.
   `panel_input_check.py` has bus 1 written in (`smbus.SMBus(1)`).
+  **Both changed 2026-12-01** (s14): the sender's `--i2c-bus` defaults to
+  3, and the checker reads bus 3.
 
 ### The map, by function
 
@@ -2117,12 +2119,44 @@ sender's own counter the order seen.
   as "about 12 in 650,000", from a 90 s stretch of the list counted by
   eye; counted from the whole log for this section.
 
+### Turned over, with a recorder running (16:37)
+
+The user turned the panel over with the checker recording (a scratch copy,
+bus 3, about 2,000 reads a second). Before and after: the five switches
+on, nothing else, the sliders at their top. Nothing stayed wrong; two
+glitches on the way, on the recorder's clock:
+
+- **48.654 s: all 40 inputs LOW**, IR5's own A to D as well. The reads
+  stayed so until the loop stood still for 0.87 s (the heartbeat's
+  longest gap, 866.7 ms), about 40 ms later, in a slider read that then
+  failed, `[Errno 6] No such device or address`. The next read, 49.564 s,
+  was right. So all LOW for at least 40 ms and at most about 0.9 s.
+- **52.647 s: one garbled stretch of about 4 ms**, IR5.A to D and IR4.D
+  LOW and IR4.H high, then right again. The sender's 20 ms debounce
+  (`DEBOUNCE_S`) would have dropped it; the 40 ms above it would not.
+- **Not the board-flex fault above**, where IR5's own eight read right.
+  Here the ADC, on wires of its own (GPIO 20 and 21), dropped at the same
+  read, and the logic and the ADC share only the Pi's 3.3 V and ground
+  (s12, "How it is powered"): a loose 3.3 V or ground wire from the Pi is
+  suspected. Inferred from the pattern; nothing was measured.
+- **The station would take that read as every button pressed**, Go home,
+  Go to rest and Help / Freeze among them, and any switch that was off as
+  on: neither `panel_sender.py` nor `PanelReader.joy` (`panel/wiring.py`)
+  sets aside a read with all 40 LOW (read from the code). The sticks,
+  both directions of each down, read 0, and the 3-way knobs, both ends
+  down, no position.
+
 ### Not done
 
 - The board-flex fault, above, and the sliders' offset.
-- **The station's start of the sender reads the ADC on bus 1** (s12, still
-  so): `panel/node.py` starts it with `--port` alone. Run by hand or by
-  its service (`--i2c-bus 3`), the sliders read.
+- A loose 3.3 V or ground wire (turned over, above), and a guard against a
+  read with every input LOW: neither looked into.
+- ~~The station's start of the sender reads the ADC on bus 1~~ **Changed
+  2026-12-01:** `panel_sender.py`'s `--i2c-bus` defaults to 3, so the
+  station's start of it (`--port` alone) reads the sliders' bus, and
+  `panel_input_check.py` reads bus 3. Read from the code: the station's
+  own start was not tried, as this machine's `panel.toml` has no
+  `ssh_user` and the Pi refuses its key.
 - Nothing of this has been run through the station, from the icon or
   otherwise: the map is tested offscreen only.
 
