@@ -648,6 +648,10 @@ want depends on which:
 | Spare laptop (native Ubuntu, a copy of this repo) | *the demo*: the station with a mock arm, and the control panel's Pi on one Ethernet cable, no router (2026-10-24, not yet set up) | `docs/demo-laptop.md`, which a session on the laptop should read first. Never the real arm |
 | Control panel Pi (Raspberry Pi 1 B+, `192.168.0.73` by DHCP since 2026-10-23, `pi@raspberrypi`) | *the physical control panel's reader*, built by a teammate: five shift registers and an ADC on its GPIO. Their scripts are in `~pi/`, run by hand | nothing of ours is installed on it. `scripts/panel_input_check.py` is piped in over SSH, reads only and writes no file. Re-run it after any rewiring: inputs move. `docs/control-panel.md` s9. Since D-060 (2026-11-05, never yet run there), `scripts/panel_player.py` too, piped in the same way: it plays the station's sound on USB speakers there and writes no file (`docs/sound.md` s8) |
 
+**Where these sit physically**: the enclosure itself (walls, door, ceiling
+rack, floor, payloads), and what each smart plug and the emergency stop
+power, are in `docs/enclosure.md` (the user, 2026-12-01).
+
 **Changed 2026-09-22.** The station host was a Pi 4B until RViz froze it; it is
 now an x86 mini-desktop in the trailer (D-015) and the Pi is reassigned to
 camera capture (D-016). `bootstrap.sh` auto-detects x86_64 and picks the `dev`
