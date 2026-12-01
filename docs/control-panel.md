@@ -1421,8 +1421,8 @@ address and a single route, to the Pi alone, and everything else in
 nmcli connection add type ethernet ifname eno1 con-name panel-direct ipv4.method manual ipv4.addresses 192.168.0.221/32 ipv4.routes 192.168.0.73/32 ipv4.never-default yes ipv6.method link-local 802-3-ethernet.wake-on-lan magic connection.autoconnect-priority 10
 ```
 
-And the adapter takes over what `eno1` did on the Archer, all of it to
-check on the OptiPlex, none of it done:
+And the adapter takes over what `eno1` did on the Archer (done
+2026-11-30 with fixed addresses, not the reservation: below):
 - **Its own connection**, as the old wired one was (camera-pipeline.md
   s9): `ipv4.never-default yes ipv4.ignore-auto-dns yes`.
 - **The Archer's reservation for `192.168.0.220`** moved from `eno1`'s MAC
@@ -1436,6 +1436,46 @@ check on the OptiPlex, none of it done:
   POWER SWITCHES icon reads all three plugs (Matter found them on `eno1`
   before, `remote-power.md` s15); the cameras stream.
 - **A USB 3 gigabit adapter**: the cameras' streams cross it.
+
+**Done 2026-11-30: the adapter's half** (`panel-direct` on `eno1` waits for
+the Pi's cable). The user moved the Archer's cable to a Realtek RTL8153
+(`0bda:8153`, driver `r8152`), `enx00e06c0a2cbd`, on a USB 3 port, linked
+at 1000 Mb/s. NetworkManager first gave it a new DHCP profile, `Wired
+connection 2`, which got `192.168.0.117`: not `.220`, which the DDS
+profile's gate needs (by its code; not run), and not the arm's
+`192.168.50.220` either. That address
+was on `eno1`'s own profile (`mycobot-hardware.md` s2), and the list above
+had missed it: the real arm goes by it (`MYCOBOT_HOST` in `ros.env`).
+So `Wired connection 1` moved to the adapter with both addresses fixed, and
+the Archer's reservation, still on `eno1`'s MAC, keeps `.220` from anyone
+else (the user's approval, pasted):
+
+```bash
+nmcli connection modify "Wired connection 1" connection.interface-name enx00e06c0a2cbd ipv4.method manual ipv4.addresses "192.168.0.220/24,192.168.50.220/24" ipv4.never-default yes ipv4.ignore-auto-dns yes
+nmcli connection modify "Wired connection 2" connection.autoconnect no
+nmcli connection down "Wired connection 2"; nmcli connection up "Wired connection 1"
+```
+
+Checked straight after: `ip route get` put the camera Pi (`.246`), the
+arm's Jetson (`192.168.50.2`) and the Archer (`.1`) on the adapter, and
+each answered two pings (0.3, 1.2 and 0.5 ms average); no default route
+via the Archer; `run_station.sh --check` under `env -i` exited 0 with the
+DDS profile applied and `mycobot at 192.168.50.2:9000`; `chip-tool onoff
+read on-off` answered for plugs 1, 2 and 3. Then, the user asking whether
+it had brought lag, with the station open and no `mycobot_bridge` in
+`ps`: a read-only subscriber over 12 s read the four
+corners at 17.4-18.1 fps, longest gap 108-115 ms, and the wrist and
+overhead at 15.0 each; against `camera-pipeline.md` s9's figures on
+`eno1` that afternoon, 16.7-18.0 fps and 112-218 ms. Over 5 s,
+`IpReasmOKs 1446`, `IpReasmFails 32` (1424 and 35 there); the adapter
+174 Mbit/s received, `rx_dropped` +0, no error or drop counter above 0; ping
+under that load 0.26 ms to the camera Pi and 0.30 ms to the arm's
+Jetson (20 each). No lag the network shows; the delay from a camera to
+the screen is unmeasured, on either port. Undo: `nmcli connection modify "Wired
+connection 1" connection.interface-name eno1 ipv4.method auto
+ipv4.addresses 192.168.50.220/24`, and `Wired connection 2` back to
+autoconnect. Tied by name, the profile follows this adapter only: another
+gets a profile of its own and no `.220` (`demo-laptop.md`, the same trap).
 
 **Wake-on-LAN**: BIOS, Wake on LAN on and Dell's Deep Sleep Control off
 (it cuts the port's standby power); `sudo ethtool eno1 | grep Wake-on`

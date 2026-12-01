@@ -2755,7 +2755,10 @@ demo laptop; nothing wired or run on the OptiPlex or the panel's Pi.
   OptiPlex's own port, the router by a USB adapter
 - [ ] The OptiPlex's cables and connections (s11, "The panel's cable"):
   `panel-direct` on `eno1`, the adapter on the Archer with `.220` moved to
-  it; the cameras, the plugs and the DDS profile checked after
+  it; the cameras, the plugs and the DDS profile checked after.
+  **2026-11-30: the adapter's half done**, with `192.168.50.220` (the arm)
+  moved too, which the list had missed; `panel-direct` waits for the Pi's
+  cable
 - [ ] Wake-on-LAN on the OptiPlex: BIOS, `ethtool eno1` armed, tried after
   a shutdown and after a power cut
 - [ ] The monitors: `ddcutil detect`, `getvcp D6`, then `monitors.sh`, on
