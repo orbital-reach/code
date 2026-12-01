@@ -42,7 +42,7 @@ enclosure and build up a 3D picture of it.
 
 | | |
 |---|---|
-| Plugged into | the arm's Jetson, port 2 of the strip that powers the flashlight's ESP32 (`1-2.3.2`), since 2026-11-06 (s18). Before: camera Pi, powered camera hub, second chip port 4 (`usb-0:1.1.4.4`), and `ARM_LIDAR_ON=pi` uses it again |
+| Plugged into | the arm's Jetson, on the self-powered strip that also holds the flashlight's ESP32. **Which socket is not known now** (the user, 2026-12-01). It was port 2 (`1-2.3.2`) from 2026-11-06 (s18); since 2026-11-16 the wrist and overhead cameras are on the strip's ports 2 and 3 (`camera-pipeline.md` s7, "What fits"), and in s19's run (2026-11-20) the Jetson's kernel saw the lidar at `1-2.3.4.4`, on the strip's second chip. Nothing depends on it: `lidar_relay.py` finds the lidar by its `by-id` name in any socket. Before: camera Pi, powered camera hub, second chip port 4 (`usb-0:1.1.4.4`), and `ARM_LIDAR_ON=pi` uses it again |
 | Device | on the Jetson, the one `usb-Silicon_Labs_CP2102N_*` in `/dev/serial/by-id` (s18); on the Pi, `/dev/serial/by-path/...1.1.4.4:1.0-port0` |
 | Driver | **ours**: `arm_hardware`'s `rplidar_c1` (Python). The apt one cannot scan a C1 |
 | Run it | the station, with Lidar as the TOOL on the real arm (`lidar_remote`, s11, s18); by hand on the Pi, `ros2 launch arm_hardware lidar.launch.xml` |
