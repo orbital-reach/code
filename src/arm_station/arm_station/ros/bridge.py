@@ -118,6 +118,8 @@ CAMERA_QOS = qos_profile_sensor_data
 # 14.9-15.1 with this one.
 CAMERA_DRAW_HZ = 15.0
 CAMERA_DRAW_PERIOD_S = 1.0 / CAMERA_DRAW_HZ
+# StationBridge._deliver's "nothing waiting": None is a value a slot may get.
+_NOTHING = object()
 
 
 def next_due(due, now, period):
@@ -192,6 +194,9 @@ class StationBridge(QObject):
     # (camera id, cameras.things.ThingsView): the things a SIMULATION view
     # shows, and where, from sim_view_objects (D-053, stage 3).
     camera_things = pyqtSignal(str, object)
+    # (signal name, camera id): a camera_frame, camera_tags or camera_things
+    # value is waiting for Qt's thread (_post). Private: connected to _deliver.
+    _mail_waiting = pyqtSignal(str, str)
     # A code from power/sequence.py, as camera_pi_power reports it.
     camera_pi_power_changed = pyqtSignal(str)
     # A code from power/arm_sequence.py, as arm_power reports it.
@@ -255,6 +260,11 @@ class StationBridge(QObject):
         self._undrawable = set()
         # When each camera's next frame may be drawn (CAMERA_DRAW_HZ).
         self._camera_next_draw = {}
+        # The newest camera_frame, camera_tags and camera_things value for
+        # each camera, not yet handed to Qt's thread: one each at most (_post).
+        self._mailbox = {}
+        self._mailbox_lock = threading.Lock()
+        self._mail_waiting.connect(self._deliver)
         # Assisted mode (D-053): the things last on /objects and PATH's plan,
         # for the ARM VIEW's markers. Here, not in start(): a plan may be sent
         # before the bridge is up.
@@ -651,14 +661,14 @@ class StationBridge(QObject):
         found = self._node.create_subscription(
             TagDetections, tag_views.tags_topic(camera),
             lambda msg, cid=camera.id:
-                self.camera_tags.emit(cid, tag_views.view_from_msg(msg)),
+                self._post('camera_tags', cid, tag_views.view_from_msg(msg)),
             CAMERA_QOS)
         # What things the view shows (D-053), for right-clicking them. Only
         # the sim's views have it; a tags-like topic, and no sensor behind it.
         seen = self._node.create_subscription(
             ObjectsInView, thing_views.objects_topic(camera),
             lambda msg, cid=camera.id:
-                self.camera_things.emit(cid, thing_views.view_from_msg(msg)),
+                self._post('camera_things', cid, thing_views.view_from_msg(msg)),
             CAMERA_QOS)
         return image, info, found, seen
 
@@ -690,8 +700,12 @@ class StationBridge(QObject):
 
         Frames over CAMERA_DRAW_HZ per camera are dropped here, before the
         decode, which is what made this thread expensive (the constant's
-        comment has the measurement).
+        comment has the measurement). So is a frame that comes while the
+        camera's last one is still waiting for Qt's thread: it would only
+        replace that one unseen (_post).
         """
+        if self._frame_waiting(camera_id):
+            return
         now = time.monotonic()
         due = self._camera_next_draw.get(camera_id)
         if due is not None and now < due:
@@ -703,7 +717,7 @@ class StationBridge(QObject):
         image = (frame_from_compressed(msg) if compressed
                  else frame_from_ros(msg))
         if image is not None:
-            self.camera_frame.emit(camera_id, image)
+            self._post('camera_frame', camera_id, image)
             return
         if camera_id not in self._undrawable:
             self._undrawable.add(camera_id)
@@ -711,6 +725,39 @@ class StationBridge(QObject):
                     if compressed else f'encoding {getattr(msg, "encoding", "?")!r}')
             self._node.get_logger().warn(
                 f'{camera_id}: cannot draw {what}; this camera will stay blank')
+
+    def _post(self, signal: str, camera_id: str, value) -> None:
+        """
+        Hand `value` to Qt's thread as `signal`, the newest only.
+
+        Each camera's pictures, tags and outlines used to cross as one queued
+        signal per message, and Qt's queue keeps everything it is given. On
+        2026-11-30, in Sound Hunt, the GUI thread fell behind and the station
+        grew to 9.0 GB in 2 min 18 s, until the kernel killed it; in a second
+        run a probe counted 730 QImages alive, where the tiles draw one each
+        (station-gui-testing.md s4, "Lessons from Sound Hunt's lag").
+        Now a value still waiting is replaced, never queued behind: at most
+        one per signal and camera, whatever the GUI thread's pace.
+
+        From Qt's own thread the wake-up is a direct call, delivered at once.
+        """
+        key = (signal, camera_id)
+        with self._mailbox_lock:
+            waiting = key in self._mailbox
+            self._mailbox[key] = value
+        if not waiting:
+            self._mail_waiting.emit(signal, camera_id)
+
+    def _deliver(self, signal: str, camera_id: str) -> None:
+        """On Qt's thread: emit the newest value posted for this camera."""
+        with self._mailbox_lock:
+            value = self._mailbox.pop((signal, camera_id), _NOTHING)
+        if value is not _NOTHING:
+            getattr(self, signal).emit(camera_id, value)
+
+    def _frame_waiting(self, camera_id: str) -> bool:
+        with self._mailbox_lock:
+            return ('camera_frame', camera_id) in self._mailbox
 
     def _on_objects(self, msg) -> None:
         self._objects_watch.saw(time.monotonic())

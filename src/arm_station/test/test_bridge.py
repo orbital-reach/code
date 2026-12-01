@@ -638,3 +638,120 @@ def test_a_feed_that_stalled_is_not_made_up_with_a_burst():
     assert due == 2 * period
     due = next_due(due, 10.0, period)                           # 10 s gap
     assert due == 10.0 + period, due
+
+
+# --- a GUI thread behind: the newest of each, never a queue (2026-11-30) -----
+
+def _from_another_thread(work):
+    """Run `work` on a thread of its own, as ROS's spin thread runs the callbacks."""
+    import threading
+    worker = threading.Thread(target=work)
+    worker.start()
+    worker.join()
+
+
+def test_a_gui_thread_behind_is_handed_one_frame_per_camera(qapp, monkeypatch):
+    """
+    The Sound Hunt lag: frames must not queue behind a busy GUI thread.
+
+    One queued signal per frame let a GUI thread that fell behind hold every
+    picture it had not drawn, and the station grew to 9.0 GB. Thirty frames
+    sent from another thread while Qt's thread does nothing reach it as one,
+    and the ones behind the first are not decoded.
+    """
+    from arm_station.ros import bridge as bridge_mod
+
+    ticker = _Ticker()
+    monkeypatch.setattr(bridge_mod, 'time', ticker)
+    decodes = _counting_decoder(monkeypatch)
+    bridge = StationBridge(node_name='busy_gui_frames_test')
+    received = []
+    bridge.camera_frame.connect(lambda cid, img: received.append(cid))
+    message = _jpeg_message()
+
+    def thirty_frames():
+        for _ in range(30):
+            bridge._on_camera_frame('overhead', message, True)
+            bridge._on_camera_frame('wrist', message, True)
+            ticker.now += bridge_mod.CAMERA_DRAW_PERIOD_S * 1.5   # every one due
+
+    _from_another_thread(thirty_frames)
+    # The precondition: nothing yet, so the frames crossed threads queued.
+    assert received == [], received
+    qapp.processEvents()
+    assert received == ['overhead', 'wrist'], received
+    assert len(decodes) == 2, len(decodes)
+
+    # Handed over, the next frame goes through.
+    _from_another_thread(lambda: bridge._on_camera_frame('overhead', message, True))
+    qapp.processEvents()
+    assert received == ['overhead', 'wrist', 'overhead'], received
+    assert len(decodes) == 3, len(decodes)
+
+
+def test_tags_and_outlines_behind_a_busy_gui_arrive_as_the_newest(qapp):
+    """Twenty tag views and twenty outline views for one camera: the last of each, once."""
+    bridge = StationBridge(node_name='busy_gui_views_test')
+    tags, things = [], []
+    bridge.camera_tags.connect(lambda cid, view: tags.append((cid, view)))
+    bridge.camera_things.connect(lambda cid, view: things.append((cid, view)))
+
+    def views():
+        for n in range(20):
+            bridge._post('camera_tags', 'sim_wrist', n)
+            bridge._post('camera_things', 'sim_wrist', n)
+        bridge._post('camera_tags', 'sim_overhead', 'other')
+
+    _from_another_thread(views)
+    assert (tags, things) == ([], []), (tags, things)
+    qapp.processEvents()
+    assert tags == [('sim_wrist', 19), ('sim_overhead', 'other')], tags
+    assert things == [('sim_wrist', 19)], things
+
+
+def test_tags_and_outlines_reach_the_qt_thread(qapp, ros_context):
+    """A simulated view's TagDetections and ObjectsInView, through the subscriptions."""
+    from rclpy.qos import qos_profile_sensor_data
+
+    from arm_interfaces.msg import ObjectInView, ObjectsInView, TagDetection, TagDetections
+    from arm_station.cameras import tags as tag_views
+    from arm_station.cameras import things as thing_views
+    from arm_station.cameras.registry import Camera
+
+    camera = Camera(id='overhead', label='Overhead')
+    tags, things = [], []
+    bridge = StationBridge(node_name='station_gui_views_test', cameras=[camera])
+    bridge.camera_tags.connect(lambda cid, view: tags.append((cid, view)))
+    bridge.camera_things.connect(lambda cid, view: things.append((cid, view)))
+    bridge.start()
+
+    publisher_node = Node('views_test_publisher')
+    tag_pub = publisher_node.create_publisher(
+        TagDetections, tag_views.tags_topic(camera), qos_profile_sensor_data)
+    thing_pub = publisher_node.create_publisher(
+        ObjectsInView, thing_views.objects_topic(camera), qos_profile_sensor_data)
+    found = TagDetections()
+    found.width, found.height = 320, 240
+    tag = TagDetection()
+    tag.id = 497
+    tag.corners_x, tag.corners_y = [1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0]
+    found.tags = [tag]
+    seen = ObjectsInView()
+    seen.width, seen.height = 320, 240
+    thing = ObjectInView()
+    thing.name, thing.kind = 'lost_satellite', 'object'
+    thing.xs, thing.ys = [1.0, 2.0, 2.0], [1.0, 1.0, 2.0]
+    seen.objects = [thing]
+
+    def send():
+        tag_pub.publish(found)
+        thing_pub.publish(seen)
+
+    arrived = _pump(qapp, publisher_node, lambda: bool(tags) and bool(things), send=send)
+    publisher_node.destroy_node()
+    bridge.stop()
+
+    assert arrived, (tags, things)
+    assert tags[0][0] == 'overhead' and [t.id for t in tags[0][1].tags] == [497], tags[0]
+    assert things[0][0] == 'overhead', things[0]
+    assert [t.name for t in things[0][1].things] == ['lost_satellite'], things[0]

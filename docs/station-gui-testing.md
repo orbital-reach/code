@@ -4793,6 +4793,105 @@ sides' new roadmap sections in one place, resolved by keeping both and
 checked against each parent with `diff` (no line of either lost), then
 tested again before the fast-forward.
 
+### Lessons from Sound Hunt's lag (2026-11-30)
+
+The user: "i opened up the sound hunt sim mission and there is massive
+lag". It was the GUI running out of memory, and the kernel ended it:
+
+```
+Out of memory: Killed process 214289 (station) total-vm:11919700kB, anon-rss:9233064kB, file-rss:112kB, shmem-rss:13660kB, UID:1000 pgtables:19672kB oom_score_adj:200
+```
+
+**What was measured.** The mission opened at 21:03:40 (the sound log's
+`a mission opened or closed`); `top` read the station at 5.8 GB at
+21:05:05, four `/proc` samples 6368 to 6981 MB from 21:05:13 to 21:05:26
+with the 4 GB of swap nearly gone, and the kill came at 21:05:58, at
+anon-rss 9233064 kB (9017 MB, in the MB of the other numbers here).
+Nothing else was
+killed. Another session's scratch script ran at about 80% of a core from
+21:04:47, after the climb had begun. A second run, launched by the user
+with the probe below, asked to wait on the welcome page first: flat at
+396-401 MB from 21:20:41 to 21:21:14, then from 21:21:15, the second the sound log says `object sounds: tag 497 seen
+first by sim_front_left`, 485 MB at 21:21:16 to 1556 MB at 21:21:30, about
+75 MB a second. Its census found `QImage 672 (+383)`, `ThingInView 597
+(+342)` and `SeenTag 591 (+336)` in one 10 s step, then `QImage 730`,
+where the tiles hold one picture each. During the climb the busiest thread
+but the main one ran 45-56% of a core (35-68% in the half minute before
+it), and the main thread 24-32% (10-21% before), each a sample of about a
+second. That busy thread is
+`station_ros`: the only other Python thread was the probe's, which slept
+2 s at a time.
+
+**Why.** `ros/bridge.py` handed every camera picture, tag view and outline
+view to Qt's thread as one queued signal each, and Qt's queue keeps all it
+is given. A GUI thread behind holds every picture it has not drawn. WHY it
+fell behind once the twin's views and their tags began is not measured:
+the main thread was nowhere near a whole core, so it was waiting, very
+likely for the GIL that `station_ros` held (inferred, as the 2026-11-16
+note over `CAMERA_DRAW_HZ` is).
+
+**A harness that did not reproduce it.** Offscreen, the real
+`CamerasView` at the cameras window's 1854x1011, all 17 feeds at that
+night's sizes (overhead 1920x1080, wrist 1600x1200, corners 1024x576 as
+JPEGs at 15 a second through `frame_from_compressed`; the twin's 320x240
+and the drawings' 480x360 raw at 10), from one thread through a queued
+signal as the bridge does: 200 drawn a second, a backlog of 16 frames at
+most and not growing, about 190 MB, 74-79% of a core, on either side. With Sound Hunt's tags, things and three
+waypoint badges on the six simulated views, 93-100% and still no growing
+backlog; pinned to one core (`taskset -c 5`), 86-95%, and none either. What the harness leaves out
+is rclpy's own work on `station_ros` (the probe caught it in
+`_camera_info.py`, building a CameraInfo as it took one), the leading candidate for
+the difference, unmeasured. A probe that does not reproduce is a finding
+about the probe: measure the live process next.
+
+**Seeing inside the running station.** `ptrace_scope` is 1 here and
+py-spy is not installed, so nothing can attach, and a SIGSTOP meant to
+hold the 9 GB station still was refused by the assistant's permission
+check (ask the user to close it instead). What worked: a
+`sitecustomize.py` in a scratch folder, put on `PYTHONPATH` for one
+launch from a GNOME Terminal (`PYTHONPATH=<folder> ~/arm_ws/scripts/run_station.sh`).
+Every node the station starts imports it, so it acts only when
+`os.path.basename(sys.argv[0]) == 'station'`, and loads Ubuntu's own
+`/usr/lib/python3.12/sitecustomize.py`, which it shadows. In the GUI it
+starts a daemon thread that writes RSS and the last frames of
+`sys._current_frames()` every 2 s, and a `gc.get_objects()` census by type
+name every 10 s (0.02-0.15 s each in that run). Beside it, a read-only
+watcher of `/proc/<pid>/task/*/stat` for each thread's CPU (utime and
+stime counted from the END of the line, since a thread's name may hold a
+space). One run named the pile.
+
+**The fix** (`_post`): the newest picture, tag view and outline view per
+camera wait in a mailbox, and only the first of them wakes Qt's thread; a
+later one replaces it. A camera whose picture is still waiting skips the
+next decode altogether. From Qt's own thread the wake-up is a direct call,
+so the tests that call `_on_camera_frame` there still see each frame at
+once. Two new tests send 30 frames and 20 tag views from another thread
+while Qt's thread does nothing; on a copy put back to one signal per
+message, both failed, with every frame and every view delivered. Whether
+Sound Hunt now runs smoothly is NOT yet seen: the fix bounds the memory,
+and leaves the work as it was. The CAMERAS group stays subscribed while
+SIMULATION is shown, so the hidden real tiles are still decoded and
+smooth-scaled 15 times a second each; what that costs the live station is
+not measured.
+
+**The twin outlived the station.** A station killed this way cannot stop
+its twin, and `kill_sim.sh` (run by `run_station.sh`'s cleanup) knew only
+`twin_follower.py`: `twin_scene.py`, `sim_objects.py` and
+`sim_view_objects.py` ran on with no parent, to double up with the next
+twin's. `lib_sim_procs.sh`'s `SIM_ALL_PY` now has all four, and
+`test_the_reaper_knows_every_program_of_the_twin` takes its list from
+`twin.launch.xml`; with `main`'s list, three of its four cases failed.
+
+**From a worktree, `test_station_launcher.py` fails 24 tests** on the
+worktree having no `install/`, all of them like:
+
+```
+error: /home/orbitalreach/arm_ws_branches/frame-mailbox/install is missing - run 'colcon build' first.
+```
+
+With `install` linked to `~/arm_ws/install` for the run, and removed
+after, all 108 passed.
+
 ## 5. What the Pi actually has
 
 ```

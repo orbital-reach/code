@@ -696,6 +696,35 @@ def test_the_reaper_knows_the_stations_own_processes(tmp_path, executable):
         node.wait()
 
 
+TWIN_LAUNCH = WS_ROOT / 'src' / 'arm_gazebo' / 'launch' / 'twin.launch.xml'
+TWIN_PROGRAMS = re.findall(r'pkg="arm_gazebo" exec="(\w+\.py)"', TWIN_LAUNCH.read_text())
+
+
+def test_the_twin_starts_the_programs_the_reaper_is_tested_on():
+    assert {'twin_follower.py', 'twin_scene.py', 'sim_objects.py',
+            'sim_view_objects.py'} <= set(TWIN_PROGRAMS), TWIN_PROGRAMS
+
+
+@pytest.mark.parametrize('program', TWIN_PROGRAMS)
+def test_the_reaper_knows_every_program_of_the_twin(tmp_path, program):
+    """
+    A station that dies cannot stop its twin, so kill_sim.sh has to.
+
+    On 2026-11-30 the kernel killed an out-of-memory station, and
+    twin_scene.py, sim_objects.py and sim_view_objects.py, which the reaper
+    did not know, ran on with no parent, to double up with the next twin.
+    """
+    node_path = tmp_path / 'install' / 'arm_gazebo' / 'lib' / 'arm_gazebo' / program
+    node_path.parent.mkdir(parents=True)
+    node_path.write_text('import time\ntime.sleep(60)\n')
+    node = subprocess.Popen(['python3', str(node_path), '--ros-args', '-r', '__node:=x'])
+    try:
+        assert node.pid in reaper_matches()
+    finally:
+        node.kill()
+        node.wait()
+
+
 def test_the_reaper_knows_the_tag_detectors(tmp_path):
     """run_station.sh starts one per camera with `ros2 run` (D-052), the same trap."""
     node_path = tmp_path / 'install' / 'arm_vision' / 'lib' / 'arm_vision' / 'tag_detector'
