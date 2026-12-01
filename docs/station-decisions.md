@@ -5176,7 +5176,7 @@ answering.
 its plug passes the check: the trailer's power back on, with the Pi moved
 to the same strip. Then the ON goes to a plug that powers nothing, SHUT
 DOWN halts the Pi, and the next opening's `wake` switches the plug on and
-ends FAILED_BOOT. Both margins are ESTIMATED; the Pi's start was about 11 s
+ends FAILED_BOOT. Both margins are ESTIMATED; the Pi's start was about 13 s
 after its plug's, read once and roughly, and the Jetson's has not been
 read. The reverse, a plug that says ON with its power off, has not been
 seen and is not handled; the arm's and the lights' plugs (`start-up-on-off`

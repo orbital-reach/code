@@ -64,6 +64,7 @@ TAIL_LINES = 6
 # chip-tool colours its log even into a pipe.
 _ANSI = re.compile(r'\x1b\[[0-9;]*m')
 _ON_OFF = re.compile(r'Data = (true|false),')
+_UNSIGNED = re.compile(r'Data = (\d+) \(unsigned\)')
 _SUCCESS = 'status = 0x00 (SUCCESS)'
 
 
@@ -73,6 +74,14 @@ def read_on_off(output):
     if len(found) != 1:
         return None
     return found[0] == 'true'
+
+
+def read_unsigned(output):
+    """The number from `chip-tool ... read` of an unsigned attribute, or None."""
+    found = _UNSIGNED.findall(_ANSI.sub('', output))
+    if len(found) != 1:
+        return None
+    return int(found[0])
 
 
 def tail(output, lines=TAIL_LINES):
@@ -138,6 +147,23 @@ class MatterPlug:
                            f'read {attempt} of {tries}: {tail(output)}')
         self._log.error(f'{self.name} (Matter node {self.node}) did not answer')
         return None
+
+    def up_s(self):
+        """Seconds since the plug itself last started, or None if unread.
+
+        General Diagnostics' UpTime, on endpoint 0: a power cut restarts the
+        plug, and this says when. One try: it is only ever extra evidence
+        (sequence.read_plug), and without it nothing is switched.
+        """
+        output = self._chip_tool('generaldiagnostics', 'read', 'up-time',
+                                 self.node, '0')
+        up = read_unsigned(output)
+        if up is None:
+            self._log.warn(f'{self.name} (Matter node {self.node}): no uptime: '
+                           f'{tail(output)}')
+        else:
+            self._log.info(f'{self.name} has been up {up} s')
+        return up
 
     def switch(self, on) -> bool:
         """Switch it; True only once the plug reported SUCCESS."""

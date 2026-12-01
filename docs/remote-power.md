@@ -884,7 +884,10 @@ path, which matters because the Archer has no WAN.
 
 1. **CHECKING:** read the plug. Unreadable: stop, `FAILED_NO_WAKER`. Reads
    OFF while the Pi answers ping: stop too, because then the plug is not what
-   powers the Pi, and nothing could turn it back on after a shutdown.
+   powers the Pi, and nothing could turn it back on after a shutdown. Unless
+   the Pi started just after the plug did: then the plug is sent ON and read
+   again (since 2026-11-30, D-082; "The camera plug said OFF with its power
+   on", below).
 2. **STOPPING:** `sudo -n /usr/sbin/shutdown -h now` over SSH, then wait up
    to 60 s for ping to stop, then **30 s more**, then check ping once again.
    A Pi that answers at any point here is never cut: `FAILED_SHUTDOWN`.
@@ -1197,6 +1200,114 @@ tries (`READ_WAITS_S`). What left the handshake half done is not known.
 that worked (11:54), `ping` got nothing from node 2 (`192.168.0.231`) or node 1
 (`192.168.0.247`), while the router answered and node 2 answered ARP
 (`REACHABLE`). Judge a plug by a `chip-tool` read, never by ping.
+
+### The camera plug said OFF with its power on (2026-11-30)
+
+> **Status:** the plug's behaviour EMPIRICAL, one evening, one plug. The
+> station's answer to it (D-082) is tested against fakes only: not yet run
+> through the station or Power Switches on a plug.
+
+The station's SHUT DOWN at 22:04:59, in `camera_pi_power`'s log
+(`~/.ros/log`), and Power Switches' TURN OFF two minutes later
+(`/tmp/arm_station_power_switches.log`):
+
+```
+[INFO] [1796094302.213923114] [camera_pi_power]: the plug reads OFF
+```
+
+```
+[INFO] [1796094302.216063077] [camera_pi_power]: camera Pi: FAILED_NO_WAKER
+```
+
+```
+22:06:51 [ERROR] CAMERAS: Its plug is off, but its computer still answers: it is plugged in somewhere else. Nothing was switched.
+```
+
+The user: the plug was visibly on.
+
+- **Every read of node 1 in the day's logs said `Data = false`**, nine
+  before the fix: SHUT DOWN at 17:14:42, 17:25:45 and 22:05:02, the forced
+  off at 17:15:51 and 17:26:14, Power Switches at 17:16:44, 22:06:26 and
+  22:06:51, and one by hand at 22:12:44. The Pi was up through all of them:
+  its uptime ran unbroken from about 14:52.
+- **Nothing here had switched it on.** The last switch of node 1 in
+  `camera_pi_power`'s logs is a SHUT DOWN's `the plug switched off`, on
+  2026-11-23 at 15:21:45. (Power Switches' log from before this boot went
+  with `/tmp`, and `pi_wake.sh` logs nowhere.)
+- **The Pi started with the OptiPlex.** Up 7 h 20 min at 22:12
+  (`uptime -p`), so about 14:52; `last -x` on the OptiPlex: `reboot system
+  boot ... Mon Nov 30 14:52`.
+- **So did the plug.** `chip-tool generaldiagnostics read up-time 1 0` gave
+  26981 s (`reboot-count` 16; `boot-reason` is `UNSUPPORTED_ATTRIBUTE`),
+  and the Pi's `/proc/uptime`, read in the same call about 10 s later
+  (ESTIMATED: four more chip-tool runs, 2.3 s each, and an ssh came
+  between), 26978 s. The Pi's kernel started about 13 s after the plug.
+- **`start-up-on-off`** read 1 on node 1 (on after a cut, as the table
+  above says it was set), and 0 on nodes 2 and 3. Node 2, the arm's, is the
+  same model and firmware (`Smart Plug`, `1.00.00`).
+- **Inferred, not seen:** a power cut at about 14:52 restarted the plug,
+  which switched its power on as its start-up setting asks, and went on
+  answering with the state it was last switched to, OFF, on 2026-11-23.
+- **One ON put it right.** `chip-tool onoff on 1 1` at 22:18:41 gave
+  `status = 0x00 (SUCCESS)`, `onoff read on-off 1 1` at 22:18:43 `Data =
+  true`, and the Pi answered ping straight after; its uptime, read a few
+  minutes later, ran on unbroken. Done once.
+- **The arm's plug agreed with its switches all day:** each of the 23 reads
+  in `arm_power`'s log from 14:58:04 to 22:04:11, and Power Switches' three,
+  said what the switch before it had left. Whether its power did is not
+  known; nobody looked.
+
+By hand, through a pipe and under the station's lock, never with sudo:
+
+```bash
+flock -o ~/.cache/arm_station/chip-tool.lock /snap/bin/chip-tool onoff on 1 1 | grep 'status = '
+```
+
+**What the station does now (D-082, `sequence.read_plug`).** A plug that
+reads OFF while its computer answers ping is checked: the plug's uptime as
+above, and the computer's `/proc/uptime` over SSH. A computer that started
+within 120 s after its plug (30 s of skew allowed the other way, both
+ESTIMATED) came up on it, and the plug is sent ON and read again before
+anything else happens. Anything else is refused as before. It runs in the
+camera Pi's RESTART CAMERAS, SHUT DOWN and forced off, the arm's TURN ARM
+OFF, forced off and late answer (`came_up`), and Power Switches' TURN OFF
+and CUT POWER NOW. In the node's log it reads as two `has been up N s`
+lines, then `switched on`, then `reads ON`. The station's opening does not
+do it: `wake` reads no plug for a Pi that answers. With node 1 put right by
+hand that night, the next power cut is the first that will show it on a
+real plug.
+
+What it cannot tell apart: a Pi moved to the same power strip as its plug,
+when the trailer's power comes back. Both start together, the ON goes to a
+plug powering nothing, SHUT DOWN halts the Pi on power nothing here can
+cut, and the next opening ends FAILED_BOOT. The reverse, a plug that says
+ON with its power off, has not been seen; the arm's and the lights' plugs
+(`start-up-on-off` 0) would show it after a cut.
+
+**Lessons (2026-11-30):**
+
+- **A plug's answer is its claim about its power, not its power.** The
+  rule "OFF while the Pi answers means it is plugged in somewhere else" was
+  sound on a model in which the two are the same thing. The gripper's
+  lesson again (CLAUDE.md, "a status flag is not the motion").
+- **Said to the user, corrected the next turn, before any code:** that a
+  plug still reading OFF after an ON would show the Pi powered from
+  somewhere else. A plug that is really off switches on when told, and
+  then reads ON too, so the re-read tells nothing apart. Work out what each
+  case would read before offering a read as the check. The plug's own
+  uptime was what could tell them apart, and it was there to read.
+- **Twice an edit script's count stopped it before writing:** `read_plug(io)`
+  expected 3 in `sequence.py` and there 4, and `_read(device, io)` 2 for 3
+  in `switches.py`, each its own `def` line (CLAUDE.md's `rough_line`
+  trap). The second was a bare `assert` and printed nothing to say which.
+- **The negative control's unbroken copy failed first at collection,**
+  `No module named 'rclpy'`: its `PYTHONPATH` named the copy alone and
+  dropped ROS's. With `:$PYTHONPATH` kept, it failed 11 tests that read
+  the workspace around the package, which a copy lacks (they pass in the
+  worktree), and each broken copy failed exactly those 11
+  and its own: 29 with the uptime check always yes (the 21 new refusal
+  tests and 8 older "somewhere else" tests), 8 with the ON taken out (the
+  new tests of a plug put right).
 
 ### Still open
 

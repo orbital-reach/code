@@ -16,7 +16,18 @@ nobody needed it.
 with the plug unreachable would turn the Pi off and leave it off, with nobody
 in the trailer to press anything. The check reads the plug's on/off state,
 which switches nothing. A plug that reads OFF while the Pi answers ping is
-not what powers the Pi, so that stops the restart too.
+not what powers the Pi, so that stops the restart too - unless the Pi came
+up on that plug (read_plug, below).
+
+**A plug can say OFF with its power on (2026-11-30, D-082).** After a power cut the
+camera Pi's plug came back on by itself, as its start-up setting asks, and
+went on answering OFF: the Pi ran on it all afternoon while SHUT DOWN
+refused, "plugged in somewhere else". One ON put its answer right, and
+switched nothing the Pi could feel. So `read_plug` sends that ON when the
+plug says OFF and the computer behind it started within CAME_UP_WITHIN_S
+after the plug did: then it came up on that plug's power. A computer up
+longer than its plug, or started long after it, or either uptime unread,
+is refused as before (docs/remote-power.md section 15).
 
 **Every judgement about the Pi is made by ping, never by an exit code.**
 `ssh ... shutdown` commonly exits 255 because the Pi closes the connection
@@ -81,6 +92,18 @@ PLUG_TRIES = 3
 
 POLL_S = 2.0
 
+# A computer that started this soon after its plug did came up on that plug
+# (read_plug). The camera Pi's kernel started about 13 s after its plug on
+# 2026-11-30 (both uptimes read, ~10 s apart, so that is rough); the arm's
+# Jetson answers ping 40-46 s after its plug goes on (mycobot-hardware.md
+# s13), its kernel sooner. ESTIMATED: a margin over both, not measured for
+# the Jetson.
+CAME_UP_WITHIN_S = 120.0
+
+# The two uptimes are read seconds apart (a chip-tool run, then an ssh), so
+# a computer may read a little older than its plug. ESTIMATED.
+UPTIME_SKEW_S = 30.0
+
 # How long SHUT DOWN's forced off waits for a Pi told to halt to go quiet,
 # before cutting it anyway (D-051). ESTIMATED: a clean shutdown took 8 s on
 # 2026-10-11, so this is a margin, not a measurement.
@@ -116,6 +139,37 @@ def _switch(io, on) -> bool:
     return False
 
 
+def came_up_on_plug(plug_up_s, computer_up_s) -> bool:
+    """Whether a computer's boot began just after its plug last powered up.
+
+    Both in seconds, from now; None (unread) is never evidence.
+    """
+    if plug_up_s is None or computer_up_s is None:
+        return False
+    return -UPTIME_SKEW_S <= plug_up_s - computer_up_s <= CAME_UP_WITHIN_S
+
+
+def read_plug(io):
+    """The plug's state, with an OFF that its own computer disproves put right.
+
+    True, False, or None when it cannot be read, as io.plug_is_on(). A plug
+    that reads OFF while the computer answers, where that computer came up
+    on the plug (came_up_on_plug), is sent ON and read again: the plug is
+    powering it, so ON changes nothing at the socket, and puts the plug's
+    answer right (D-082, and the module docstring). Anything else is
+    returned as read. `io` also provides plug_up_s() and computer_up_s()
+    (seconds, or None), read only on this path.
+    """
+    plug_on = io.plug_is_on()
+    if plug_on is not False or not io.answers():
+        return plug_on
+    if not came_up_on_plug(io.plug_up_s(), io.computer_up_s()):
+        return False
+    if not _switch(io, True):
+        return False
+    return io.plug_is_on()
+
+
 def _halt(io) -> bool:
     """Shut down a Pi that answers, and wait until power can be cut under it.
 
@@ -137,15 +191,16 @@ def restart(io, report) -> str:
 
     `io` provides answers(), plug_is_on() (True, False, or None when the plug
     cannot be read), set_plug(on) (True once the plug confirmed it),
-    shutdown(), now() and sleep(seconds); `report(state)` is called at each
-    step. sleep() may raise `Stopped`, which is left to the caller.
+    plug_up_s() and computer_up_s() (read_plug's), shutdown(), now() and
+    sleep(seconds); `report(state)` is called at each step. sleep() may
+    raise `Stopped`, which is left to the caller.
     """
     def say(state):
         report(state)
         return state
 
     say(CHECKING)
-    plug_on = io.plug_is_on()
+    plug_on = read_plug(io)
     if plug_on is None:
         return say(FAILED_NO_WAKER)
 
@@ -186,7 +241,7 @@ def shut_down(io, report) -> str:
         return state
 
     say(STOPPING)
-    plug_on = io.plug_is_on()
+    plug_on = read_plug(io)
     if plug_on is None:
         return say(FAILED_NO_WAKER)
     if io.answers():
@@ -264,7 +319,7 @@ def force_off(io, report) -> str:
         return state
 
     say(STOPPING)
-    plug_on = io.plug_is_on()
+    plug_on = read_plug(io)
     if plug_on is None:
         return say(FAILED_NO_WAKER)
     if not plug_on:

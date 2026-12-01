@@ -4189,6 +4189,47 @@ description, but the guard held each box inside the walls only. Branch
 - [ ] **Station Lite**: builds this teleop; not changed, not tested with
   the self check (the operator: "dont do lite right now")
 
+## A plug that says OFF with its power on is put right · `BUILT 2026-11-30` (D-082), not yet run through the station on a plug
+
+The user, with the camera plug visibly on and SHUT DOWN and Power Switches
+both refusing it as "plugged in somewhere else": "is there like something
+we co to like force plugs off/on at the beginning or end of somethjing to
+ensure they are in the state we thinkthey are?" After a power cut the
+plug had switched its power on, as its start-up setting asks, and answered
+OFF all afternoon; one ON by hand put it right at 22:18:41
+(`remote-power.md` s15, "The camera plug said OFF with its power on").
+
+- `power/sequence.py`: `read_plug`. A plug that reads OFF under a computer
+  that answers, where the computer started within `CAME_UP_WITHIN_S` (120
+  s, ESTIMATED) after the plug did, is sent ON and read again. The two
+  uptimes: `MatterPlug.up_s()` (General Diagnostics `up-time`, endpoint 0)
+  and `power/uptime.py` (`/proc/uptime` over SSH).
+- Used by the camera Pi's `restart`, `shut_down` and `force_off`, the arm's
+  `turn_off`, `force_off` and `came_up`, and Power Switches' `turn_off` and
+  `force_off` for the arm and the camera Pi. Each real link (`PiLink`,
+  `ArmLink`, `switches.Link`) gained `plug_up_s()` and `computer_up_s()`.
+- Not built: anything at the station's opening (the camera Pi's `wake`
+  reads no plug for a Pi that answers), and the reverse case, a plug that
+  says ON with its power off, which nobody has seen.
+
+**Evidence, on the station host 2026-11-30**, branch `plug-resync`, domain
+97, snap env stripped, from the worktree's `src/arm_station`:
+
+```
+arm_station   3531 passed, 1 skipped, 24 failed
+```
+
+The 24 are all `test_station_launcher.py`, `plug-resync/install is
+missing` (a worktree has no `install/`, and the branch changes no launcher
+file); that file from `~/arm_ws/src/arm_station`: 108 passed. The three
+power test files hold 276 tests against `main`'s 241: 20 new for the
+camera Pi, 7 for the arm, 8 for Power Switches. Two broken copies, the
+unbroken copy first (11 failures, tests that read the workspace around
+the package, which a copy lacks): with the
+uptime check always yes, 29 more failed; with the ON taken out, 8 more.
+On the real plug only the ON by hand has run; the station's path will
+first run at the next power cut.
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

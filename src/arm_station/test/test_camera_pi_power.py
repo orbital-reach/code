@@ -12,6 +12,7 @@ from rclpy.qos import DurabilityPolicy
 
 from arm_station.power import plug
 from arm_station.power import sequence as power
+from arm_station.power import uptime
 from arm_station.power.camera_pi_power import (REQUEST, command_succeeded,
                                                read_on_off)
 from arm_station.ui.camera_view import (BUSY_TEXT, RESTART_TEXT,
@@ -24,11 +25,23 @@ class FakePi:
 
     It also records what was asked of the plug, and whether power was ever
     cut while the Pi still answered - the one thing that must never happen.
+
+    `stale_off`: the plug says OFF with its power on, until it is next
+    switched (2026-11-30); give it `plug_on=True`. `plug_up` and
+    `computer_up` are what the two uptime reads give at the start, in
+    seconds, and None (the default) is unread, so read_plug sends nothing.
     """
 
     def __init__(self, up=True, plug_on=True, plug_reads=True, refuses=False,
                  halts_after=10.0, boots_after=60.0, failing_switches=0,
-                 comes_back_after=None):
+                 comes_back_after=None, stale_off=False, plug_up=None,
+                 computer_up=None):
+        self.stale_off = stale_off
+        self.plug_up = plug_up
+        self.computer_up = computer_up
+        # The uptime reads, apart from `calls`, whose exact lists the older
+        # tests hold.
+        self.uptime_reads = []
         self.t = 0.0
         self.up = up
         self.plug_on = plug_on
@@ -60,13 +73,26 @@ class FakePi:
 
     def plug_is_on(self):
         self.calls.append('read')
-        return self.plug_on if self.plug_reads else None
+        if not self.plug_reads:
+            return None
+        return False if self.stale_off else self.plug_on
+
+    def plug_up_s(self):
+        self.uptime_reads.append('plug')
+        return None if self.plug_up is None else self.plug_up + self.t
+
+    def computer_up_s(self):
+        self.uptime_reads.append('computer')
+        if self.computer_up is None or not self.answers():
+            return None
+        return self.computer_up + self.t
 
     def set_plug(self, on):
         self.calls.append('on' if on else 'off')
         if self.failing_switches:
             self.failing_switches -= 1
             return False
+        self.stale_off = False
         if not on and self.answers():
             self.cut_while_up = True
         if on and not self.plug_on:
@@ -310,6 +336,8 @@ def test_shut_down_says_so_when_the_plug_will_not_switch_off():
 
 
 def test_shut_down_never_switches_the_plug_on():
+    """Never a plug that is off. The one ON it may send is read_plug's, to a
+    plug already powering a Pi that answers (the 2026-11-30 tests below)."""
     for pi in (FakePi(), FakePi(up=False), FakePi(up=False, plug_on=False),
                FakePi(failing_switches=power.PLUG_TRIES)):
         run_with(power.shut_down, pi)
@@ -610,3 +638,138 @@ def test_a_forced_off_interrupts_the_boot_and_cuts(monkeypatch):
     finally:
         node.stop()
     assert not worker.is_alive()
+
+
+# --- a plug that says OFF with its power on (read_plug, D-082) --------------
+# The camera Pi's plug after that day's power cut: back on by its start-up
+# setting, and answering OFF all afternoon. The uptimes as read that night:
+# the plug 26981 s, the Pi about 13 s less (ESTIMATED: read ~10 s apart,
+# docs/remote-power.md s15).
+
+PLUG_UP, PI_UP = 26981.0, 26968.0
+
+
+def stale_pi(**kw):
+    return FakePi(plug_on=True, stale_off=True, plug_up=PLUG_UP,
+                  computer_up=PI_UP, **kw)
+
+
+def test_that_nights_plug_is_put_right_and_the_pi_shut_down():
+    pi = stale_pi()
+    ons = []
+    switch = pi.set_plug
+
+    def set_plug(on):
+        if on:
+            ons.append((pi.answers(), list(pi.calls)))
+        return switch(on)
+    pi.set_plug = set_plug
+    last, states = run_with(power.shut_down, pi)
+    assert (last, states) == (power.OFF, [power.STOPPING, power.OFF])
+    assert pi.calls == ['read', 'on', 'read', 'shutdown', 'off']
+    assert ons == [(True, ['read'])], 'ON only to a plug under a Pi that answers, first'
+    assert pi.uptime_reads == ['plug', 'computer']
+    assert not pi.plug_on and not pi.answers()
+
+
+def test_a_restart_and_the_forced_off_put_it_right_too():
+    pi = stale_pi()
+    last, states = run(pi)
+    assert last == power.UP
+    assert states == [power.CHECKING, power.STOPPING, power.WAKING,
+                      power.BOOTING, power.UP]
+    assert pi.calls == ['read', 'on', 'read', 'shutdown', 'off', 'on']
+    pi = stale_pi()
+    last, states = run_with(power.force_off, pi)
+    assert (last, states) == (power.OFF, [power.STOPPING, power.OFF])
+    assert pi.calls == ['read', 'on', 'read', 'shutdown', 'off']
+
+
+@pytest.mark.parametrize('sequence', [power.restart, power.shut_down, power.force_off],
+                         ids=['restart', 'shut_down', 'force_off'])
+@pytest.mark.parametrize('plug_up, pi_up', [
+    (None, PI_UP),
+    (PLUG_UP, None),
+    (100.0, 100.0 + power.UPTIME_SKEW_S + 1.0),
+    (PLUG_UP, PLUG_UP - power.CAME_UP_WITHIN_S - 1.0),
+], ids=['plug uptime unread', 'pi uptime unread', 'pi older than its plug',
+        'pi started long after its plug'])
+def test_an_off_plug_under_a_pi_that_did_not_come_up_on_it_is_left(
+        sequence, plug_up, pi_up):
+    """Plugged in somewhere else, as far as anything here can tell: nothing is
+    switched, nothing shut down."""
+    pi = FakePi(plug_on=False, plug_up=plug_up, computer_up=pi_up)
+    last, _ = run_with(sequence, pi)
+    assert last == power.FAILED_NO_WAKER
+    assert pi.calls == ['read']
+    assert pi.uptime_reads == ['plug', 'computer']
+    assert pi.up
+
+
+def test_came_up_on_plug_at_its_edges():
+    f = power.came_up_on_plug
+    assert f(PLUG_UP, PI_UP)
+    assert f(1000.0, 1000.0 - power.CAME_UP_WITHIN_S)
+    assert not f(1000.0, 1000.0 - power.CAME_UP_WITHIN_S - 0.5)
+    assert f(1000.0, 1000.0 + power.UPTIME_SKEW_S)
+    assert not f(1000.0, 1000.0 + power.UPTIME_SKEW_S + 0.5)
+    assert not f(None, 10.0) and not f(10.0, None) and not f(None, None)
+
+
+def test_an_on_the_plug_will_not_confirm_leaves_it_refused():
+    pi = stale_pi(failing_switches=power.PLUG_TRIES)
+    last, _ = run_with(power.shut_down, pi)
+    assert last == power.FAILED_NO_WAKER
+    assert pi.calls == ['read'] + ['on'] * power.PLUG_TRIES
+    assert pi.up
+
+
+def test_the_uptimes_are_read_only_for_an_off_plug_under_a_pi_that_answers():
+    """The usual morning and the usual SHUT DOWN cost no more than before."""
+    for sequence in (power.restart, power.shut_down, power.force_off, power.wake):
+        for kw in ({}, {'up': False}, {'up': False, 'plug_on': False},
+                   {'plug_reads': False}):
+            pi = FakePi(plug_up=PLUG_UP, computer_up=PI_UP, **kw)
+            run_with(sequence, pi)
+            assert pi.uptime_reads == [], (sequence.__name__, kw)
+
+
+# Lines as chip-tool printed them on 2026-11-30 (colour codes as in READ_ON).
+UP_TIME = ('\x1b[0;34m[1796095103.076] [271141:271178] [DMG] '
+           '\t\t\t\tData = 26981 (unsigned), \x1b[0m\n')
+
+
+def test_the_plugs_uptime_and_the_pis_are_read_from_what_each_prints():
+    assert plug.read_unsigned(UP_TIME) == 26981
+    assert plug.read_unsigned(READ_ON) is None
+    assert plug.read_unsigned('status = 0x86 (UNSUPPORTED_ATTRIBUTE)') is None
+    assert plug.read_unsigned('') is None
+    assert uptime.parse('26978.14 79875.90\n') == 26978.14
+    assert uptime.parse('') is None and uptime.parse('up 7 hours') is None
+
+
+def test_the_plugs_uptime_is_general_diagnostics_on_endpoint_0(monkeypatch):
+    asked = []
+    p = plug.MatterPlug(1, 1, QuietLog())
+    monkeypatch.setattr(p, '_chip_tool', lambda *args: asked.append(args) or UP_TIME)
+    assert p.up_s() == 26981
+    assert asked == [('generaldiagnostics', 'read', 'up-time', '1', '0')]
+    monkeypatch.setattr(p, '_chip_tool', lambda *args: '')
+    assert p.up_s() is None
+
+
+def test_a_computers_uptime_comes_over_ssh_and_a_failure_is_none(monkeypatch):
+    runs = []
+
+    def fake_run(args, **kw):
+        runs.append(args)
+        return Result
+    Result = type('Result', (), {'returncode': 0, 'stdout': '26978.14 79875.90\n',
+                                 'stderr': ''})
+    monkeypatch.setattr(uptime.subprocess, 'run', fake_run)
+    assert uptime.over_ssh('orbitalreach@pi', QuietLog()) == 26978.14
+    assert runs[-1][-2:] == ['orbitalreach@pi', 'cat /proc/uptime']
+    assert 'BatchMode=yes' in runs[-1]
+    Result = type('Result', (), {'returncode': 255, 'stdout': '',
+                                 'stderr': 'No route to host'})
+    assert uptime.over_ssh('orbitalreach@pi', QuietLog()) is None
