@@ -1461,8 +1461,17 @@ arm's Jetson (`192.168.50.2`) and the Archer (`.1`) on the adapter, and
 each answered two pings (0.3, 1.2 and 0.5 ms average); no default route
 via the Archer; `run_station.sh --check` under `env -i` exited 0 with the
 DDS profile applied and `mycobot at 192.168.50.2:9000`; `chip-tool onoff
-read on-off` answered for plugs 1, 2 and 3. Not yet: the cameras streamed
-over it, or the station run. Undo: `nmcli connection modify "Wired
+read on-off` answered for plugs 1, 2 and 3. Then, the user asking whether
+it had brought lag, with the station open and no `mycobot_bridge` in
+`ps`: a read-only subscriber over 12 s read the four
+corners at 17.4-18.1 fps, longest gap 108-115 ms, and the wrist and
+overhead at 15.0 each; against `camera-pipeline.md` s9's figures on
+`eno1` that afternoon, 16.7-18.0 fps and 112-218 ms. Over 5 s,
+`IpReasmOKs 1446`, `IpReasmFails 32` (1424 and 35 there); the adapter
+174 Mbit/s received, `rx_dropped` +0, no error or drop counter above 0; ping
+under that load 0.26 ms to the camera Pi and 0.30 ms to the arm's
+Jetson (20 each). No lag the network shows; the delay from a camera to
+the screen is unmeasured, on either port. Undo: `nmcli connection modify "Wired
 connection 1" connection.interface-name eno1 ipv4.method auto
 ipv4.addresses 192.168.50.220/24`, and `Wired connection 2` back to
 autoconnect. Tied by name, the profile follows this adapter only: another
