@@ -632,6 +632,15 @@ Three rules, and the third is the one that was actually broken here:
 
 `docs/mycobot-hardware.md` section 7 has the full write-up.
 
+## The teachers' manual is a second repo
+
+The teachers' manual (<https://orbital-reach.github.io/manual/>) is not in
+this repo. It is `github.com/orbital-reach/manual`, public, cloned at
+`~/arm_manual` beside `~/arm_ws`; cloning this repo does not bring it. On a
+machine without it, `docs/manual-repo.md` says how to get it, how the user
+pushes to it (a github.com key, not this repo's `github.gatech.edu` one),
+and what in each repo names the other. Commit there; never push, as here.
+
 ## Deployment: two target hosts
 As of 2026-09-17 this workspace runs in two places, and which launch file you
 want depends on which:
