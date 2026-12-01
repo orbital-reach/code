@@ -281,6 +281,9 @@ HOME_RESULTS = {
     'OUTSIDE_WALLS': 'Not saved: part of the arm is outside its invisible walls '
                      'here, where going home could never take it. Move it back '
                      'inside and try again.',
+    'INTO_ITSELF': 'Not saved: two parts of the arm are touching each other here, '
+                   'where going home could never take it. Turn the wrist back '
+                   'and try again.',
     'NOT_SAVED': 'Home could not be saved. Nothing was changed.',
 }
 # The arm's resting pose for the tool fitted (D-035). SET makes it where the

@@ -473,6 +473,19 @@ never trap an arm that starts outside. This replaced a check on the EE point
 alone, which let the elbow and wrist fold down into the floor: 6.9% of poses
 with the EE safely inside `ee_bounds` had a link below `z = 0`.
 
+**And keeps the arm out of itself** (2026-11-30). Every pair of boxes on two
+parts of the arm that are not neighbours is tested against each other
+(`LinkHull.check_self`): base and links, links and the plate on the flange
+(`docs/arm-end.md` s7), links and a gripper's jaws. The myCobot's own links
+are tested as two boxes around each of their meshes
+(`config/self_collision_boxes.yaml`, written by `scripts/self_collision_boxes.py`),
+because their collision boxes are not where the meshes are; everything else
+as its collision boxes. The depth two boxes overlap is held by the same rule
+as the walls: no deeper than where the move began, each test against its own
+start, so an arm resting with two boxes touching cannot spend that on a wall.
+Pairs that overlap in every pose tried are left out at start, and the log
+names them. It rides the enclosure's switch: walls off, self check off.
+
 **When the arm is not following** (`closed_loop` only): if a joint is more
 than 0.35 rad off its command, the node stops adding to the command. If the
 joint is still moving it waits for it to catch up. If it has stalled,
@@ -654,6 +667,10 @@ then - not preemptively.
   | `joint_jog_scale` | `0.5` | rad/s at full axis deflection in JOINT_EDIT. Always capped again by the joint's velocity ceiling (60% of its URDF limit) |
   | `home_positions` | *(unset)* | HOME target, in chain order base to tip. Unset means the pose the arm started in, which is that model's `initial_positions.yaml` via the URDF's `initial_value`, so it is right for whichever model is loaded. **Caveat:** restart the node while the arm is tangled and the tangle becomes home. Set this explicitly if that matters |
   | `enforce_body_bounds_in_joint_edit` | `true` | apply `body_bounds` during JOINT_EDIT and HOME. CARTESIAN always applies it. Turn off only if a collision shape is wrong for the real robot |
+  | `self_collision` | `true` | keep the arm's own collision boxes out of each other, in every mode the walls are kept in. Turn off only if a box is wrong for the real robot |
+  | `self_collision_margin` | `0.0` | m added all round every box for the self check |
+  | `self_collision_ignore` | *(unset)* | pairs the self check leaves alone, each `"<a> <b>"`: a box's label as the start-up log prints it (`wrist_camera_mount_base:cable_relief`) or a link's name for all its boxes |
+  | `self_collision_boxes` | `''` | the self check's boxes for links whose meshes have them: empty for this package's installed `config/self_collision_boxes.yaml`, `none` to test every link as its collision boxes |
 
   `closed_loop` and `orientation_weight` are exposed as launch arguments:
 

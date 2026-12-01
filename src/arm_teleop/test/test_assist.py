@@ -449,6 +449,13 @@ DIPPING_START = [2.697556, 0.284078, 2.408529, -1.476591, -1.549184, 2.213324]
 ])
 def test_the_way_there_stays_over_the_things(arm, start, target, xy):
     """The joint-space piece keeps the tcp over the tallest top, not only inside the walls."""
+    if start == DIPPING_START:
+        # Found before joint 6's limit (2026-11-18) and the plate (2026-11-28):
+        # joint 6 at 126.8 deg, 82 past its stop, and link4 26 mm into the
+        # plate's strain relief by the self check's boxes, a pose the real arm
+        # cannot be in. This test is about the height the way travels at, so
+        # the self check is off for it (docs/arm-end.md s7).
+        arm.node.self_collision = False
     arm.node.q_cmd = list(start)
     go(arm, (target, 'move_to'))
     leg = arm.node.assist_leg

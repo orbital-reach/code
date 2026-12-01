@@ -4155,6 +4155,37 @@ with every Python package still an egg-link.
       `run_sim.sh` source `install/` without this; decide whether they
       should
 
+## The arm kept out of itself: a self check in teleop's guard · `BUILT 2026-11-30`, not yet run on the arm, Station Lite NOT done
+
+The operator: "arm is running into camera mouhnt??? is collision boundaries
+updated for it on real arm?" The plate's boxes were in the real arm's
+description, but the guard held each box inside the walls only. Branch
+`self-collision`. `docs/arm-end.md` s7 has the evidence and the lessons.
+
+- [x] `cartesian_teleop`: `LinkHull.check_self`, every pair of boxes on two
+  parts that are not neighbours, by the separating-axis test, held by the
+  walls' rule (no deeper than where a move began), each test against its
+  own start, in every mode and planner the walls are; SET HOME's
+  `INTO_ITSELF` and the station's words for it
+- [x] The arm's own links tested as two boxes around each mesh
+  (`arm_teleop/config/self_collision_boxes.yaml`,
+  `scripts/self_collision_boxes.py`): their collision boxes are not where
+  the meshes are (link2's holds none of its mesh)
+- [x] Tests (`test_self_collision.py`, 24) and 9 breaks on a copy each caught
+- [ ] **The operator says where the real arm hit** (which part of the arm,
+  which part of the plate, how the wrist was bent), to check against the
+  boxes: the meshes point to link3 and the plate with joint 5 near 90
+- [ ] Run on the real arm: fold the wrist towards the plate in Single joint
+  mode and see it stop short; turn the camera through its range and see it
+  not stop
+- [ ] Know the cost: HOME's planning took a median 0.48 s of CPU, against
+  0.05, from 30 random clear starts, and Point down was found from 14 of
+  them, against 24. From the operator's saved HOMEs both locks are found
+- [ ] The description's own collision boxes for the arm's links, which the
+  walls guard and Gazebo use: link2's is not where link2 is
+- [ ] **Station Lite**: builds this teleop; not changed, not tested with
+  the self check (the operator: "dont do lite right now")
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

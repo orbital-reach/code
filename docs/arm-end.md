@@ -7,7 +7,8 @@
 > measurement of the printed one**, and none of it has been looked at on the
 > arm. Section 4's PARK poses are taken as they are, at the operator's word.
 > Section 6's twin was rendered on the dev machine (EMPIRICAL there), never
-> on the station.
+> on the station. Section 7's self check (2026-11-30) is EMPIRICAL on the
+> files and in teleop's tests on the OptiPlex, never run on the arm.
 
 ## 1. What it is
 
@@ -134,6 +135,10 @@ gripper's and the magnet's PARK have not been run on the arm at all
 clearance as a strict xfail, so a change to the poses or the plate is
 seen.
 
+**2026-11-30:** the arm's own boxes are not where its meshes are (s7), and
+the self check built that day tests the arm's links as boxes around their
+meshes instead.
+
 ## 5. Re-making the meshes
 
 ```bash
@@ -177,3 +182,139 @@ the real camera's picture. Not seen on the station.
 
 The dev machine's full sim (`scripts/run_sim.sh`) still wears the bracket and
 its Gazebo `wrist` camera, aimed at the grasp point; it was not changed.
+
+## 7. The self check: the arm kept out of its own plate (2026-11-30)
+
+The operator, 2026-11-30: "arm is running into camera mouhnt??? is collision
+boundaries updated for it on real arm?" The plate's boxes were in the real
+arm's description, read from the running teleop's parameters that evening
+(five `<collision>` boxes on `wrist_camera_mount_base`), but teleop's guard
+only ever held each box inside the enclosure. Nothing kept one part of the
+arm out of another. Built on branch `self-collision`, at the operator's
+"go ahead" and "lets do what you recommend".
+
+**What it does.** `LinkHull.check_self` tests every pair of boxes on two
+parts of the arm that are not neighbours (the two sides of one moving joint
+always meet at it), by the separating-axis test, and reads how deep the
+deepest pair overlaps. The guard holds that depth by the walls' own rule, no
+deeper than where the move began, with each test against its own start
+(`_guard_limit`): read as one number, an arm resting a few millimetres into
+itself could have spent that on a wall. Every place the walls are held, the
+self check is held too: CARTESIAN, HEAD, JOINT_EDIT, HOME's, PARK's and
+SCAN's planners, the head locks, assisted mode's legs. It rides the
+enclosure's switch. SET HOME refuses a pose with the arm in itself
+(`INTO_ITSELF`, its words in the station's `views.py`). Parameters:
+`self_collision`, `self_collision_margin` (0), `self_collision_ignore`,
+`self_collision_boxes` (`arm_teleop_README.md`).
+
+**Which boxes.** The plate's and the tools' collision boxes are their CAD
+boxes, and they hold their meshes: every vertex of `plate.stl`,
+`flashlight.stl`, `camera.stl`, both grippers', the lidar's and the
+magnet's within 0.2 mm of a box. The myCobot's own collision boxes
+(2026-09-10, no reason written down) do not. In each link's own frame, the
+mesh placed by its `<visual>` origin:
+
+| link | its mesh | its collision box | mesh vertices outside the box |
+|---|---|---|---|
+| link2 | z 29.8 to 85.3 mm | z -24 to 24 | 12220 of 12220 |
+| link4 | y -36.6 to 19.7 mm | y -81.5 to 7.5 (it reaches over joint 5's housing, which the meshes draw as link5's) | 3132 of 10697, up to 12.2 mm |
+| link3, link5, link6 | | | 1345 of 3284, 2153 of 4907, 2331 of 4800, up to 14.0 mm |
+
+So the self check tests the arm's own seven links as two boxes around each
+of their meshes instead (`arm_teleop/mesh_boxes.py`; written into
+`arm_teleop/config/self_collision_boxes.yaml` by
+`scripts/self_collision_boxes.py`, keyed by the mesh's URI and placed by
+its `<visual>` origin). **The walls guard and Gazebo still use the
+collision boxes**: link2 is not guarded against the walls where its mesh
+is. Fixing the description's boxes is open, and bigger (the PARK clearances
+and many tests are measured on them).
+
+**Evidence, on the OptiPlex, 2026-11-30**, the real arm's description
+(adaptive gripper and the plate, as `arm_stack.sh` fits them), joints 1-4
+at 0, 0.1, -1.27, 0.33, with joints 5 and 6 swept. The meshes' distances are
+nearest vertex to nearest vertex.
+
+- **The collision boxes** would have held joint 6 within -78 to -12 deg
+  (straight is -45) at joint 5 0 and +-90, and nowhere at all at joint 5
+  +-45: the strain relief and the flashlight in link4's box. **The meshes**:
+  at joint 5 0 nothing on the plate comes within 6 mm of link4, whatever
+  joint 6; with joint 5 at 90 and the camera straight, the plate comes
+  within 1 mm of link3.
+- **The mesh boxes**: joint 6 free over its whole range at joint 5 0; at
+  joint 5 +-45 with joint 6 at -60 to -30, link4 2 mm into the flashlight's
+  box (the meshes 6-7 mm apart); at joint 5 90, link3 3-10 mm into the
+  plate's box for joint 6 from -75 to 0. One box a mesh had link4 12 mm into
+  the flashlight there; four boxes a mesh gave the same 2 mm as two.
+- **Poses in use**: the shipped HOME and every shipped PARK, the operator's
+  four saved HOMEs, and the URDF's start pose are clear. Two of the
+  operator's saved rest poses (`rest_poses.yaml`, flexible gripper and
+  magnet) read link3 8.4 and 8.6 mm into the plate's box, where the meshes
+  are 1.1 and 1.2 mm apart: the boxes overstate there by 9.5 and 9.8 mm. PARK's
+  line runs without the guard, and every move from a pose is held to that
+  pose's own depth, so the arm still leaves them.
+- **Cost**: one guard check 156 us for the walls alone, 437 us with the self
+  check (190 box pairs), 500 random poses, with the station running on the
+  same machine. From 30 starts drawn clear of the walls and of itself, with
+  the operator's adaptive-gripper HOME: HOME planned from all 30 both ways,
+  in a median 0.05 s of CPU on `main` and 0.48 s with the check (90th
+  percentile 2.50, worst 3.39); the planner has 10 ms of each 20 ms tick, so
+  the wait before the arm moves is about twice that (inferred, not timed).
+  Point down's lock was found from 24 of the 30 on `main` and 14 with the
+  check: of the 10 lost, 5 refused for link4 1.05-1.10 mm into the
+  flashlight's box, 2 for link3 into the plate's, 2 for link2 into the
+  flashlight's or the gripper's, and 1 on the floor. From the operator's
+  saved HOMEs, both locks are found with either gripper. Four boxes a mesh
+  found 14 and eight found 15, and planned HOME slower still (medians 0.65
+  and 1.28 s), so two it is.
+- **Tests**: `test_self_collision.py`, 24, on the box test against a plain
+  separating-axis test, the boxes holding every mesh whole, the file being
+  what the meshes give, the pairs chosen, a fold stopped short of the plate
+  and joint 6 not stopped, each test against its own start, SET HOME, and
+  the file missing. On a scratch copy the 24 passed unbroken, and each of 9
+  breaks failed at least one (one anchor for both tests, the self check
+  left out, edge axes not normalised, neighbours tested, the margin, the
+  URDF's names, the mesh boxes never used, the visual origin dropped,
+  clipping that drops the triangles it cuts). `test_assist.py`'s
+  `DIPPING_START` (found 2026-10-29) has joint 6 at 126.8 deg, 82 past its
+  stop since 2026-11-18, and link4 26 mm into the strain relief: that one
+  test runs with the self check off.
+
+**Not done:**
+
+- Nothing has been run on the real arm, or on the station's screen arm from
+  the icon.
+- **Where the real arm hit is not known.** The meshes point to the plate and
+  link3 with the wrist folded towards the plate's side (joint 5 near 90).
+  The operator's account of it is the check to make against this.
+- The boxes are bigger than the meshes, so the arm stops short of its own
+  plate by more than it needs to: they overstate how close by about 8-9 mm
+  at link4 and the flashlight (2 mm in, the meshes 6-7 mm apart) and 9.5-9.8
+  mm at link3 and the plate in the two rest poses. `self_collision_margin`
+  is 0, and the meshes are the vendor's and the operator's CAD, not measured
+  parts.
+- The description's own collision boxes (and so the walls guard and
+  Gazebo) are unchanged.
+- **Station Lite is not done**: it builds this teleop, and was neither
+  changed nor tested with the self check (the operator, 2026-11-30: "dont do
+  lite right now").
+
+**Lessons.**
+
+- **A check is only as good as the shapes it checks.** The first build
+  tested the description's boxes, and its first finding, the strain relief
+  into link4 33 deg either side of straight, was about to be
+  offered as the likely cause. Comparing the boxes with the meshes showed
+  link4's box covering part of link5, and the meshes 6 mm apart there.
+  Section 4 had already said "the arm's boxes are generous there". Before
+  building on collision geometry, set it beside the meshes.
+- **More boxes are not more truth.** Eight boxes a mesh found one lock more
+  than two and made HOME's planning nearly three times slower (median 1.28 s
+  of CPU against 0.48); what was left in the way was mostly 1 mm past the
+  skin, at the plate's own CAD boxes and the corners of rounded parts.
+- **A copy without its siblings**, once more (CLAUDE.md's table): the
+  scratch copy for the breaks failed at collection, and was caught by
+  running the unbroken copy first:
+
+  ```
+  E   FileNotFoundError: [Errno 2] No such file or directory: '<scratchpad>/nc/arm_hardware/config/mycobot_teleop.yaml'
+  ```
