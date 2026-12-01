@@ -39,15 +39,27 @@ reaches them, as a mouse does.
 
 Nothing here blinks: the ring is steady. Only small areas are redrawn as
 the pointer moves, never the whole window, which the cameras keep busy.
+
+**Drawn only where it draws** (2026-12-01, control-panel.md s14). Each
+window's overlay has a mask: the ring's band, the pointer and the banner,
+with their edges, and nothing else. The Operations window holds RViz's
+window, so Qt builds it of native X windows, and an overlay laid over
+native siblings is made native too. There, until the mask, a see-through
+overlay was a 32-bit X window the size of the page: on the real screen it
+took every mouse click on the page, and showed no ring and no banner,
+while offscreen, where Qt's own hit-testing is all there is, every test
+passed. A masked native window is there only inside its mask, so X sends
+every other click to the page. Over the cameras window, which has no
+native children, the overlay is a plain widget and the mask only clips.
 """
 
 from dataclasses import dataclass
 import time
 
 from PyQt5 import sip
-from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRect, Qt, QTimer
-from PyQt5.QtGui import (QColor, QFont, QKeyEvent, QMouseEvent, QPainter, QPen, QPolygonF,
-                         QWheelEvent)
+from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
+from PyQt5.QtGui import (QColor, QFont, QKeyEvent, QMouseEvent, QPainter, QPainterPath, QPen,
+                         QPolygonF, QRegion, QWheelEvent)
 from PyQt5.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractScrollArea,
                              QApplication, QListView, QScrollArea, QSlider, QStackedWidget,
                              QTabBar, QWidget)
@@ -79,6 +91,9 @@ RING_RADIUS = 10
 BUMP_S = 0.18
 BUMP_PX = 10
 POINTER_SIZE = 34
+# How far an overlay's mask reaches past the middle of the ring's line: half
+# its edge pen (RING_WIDTH + 4) and a pixel or two of antialiasing.
+SHAPE_MARGIN = (RING_WIDTH + 4) // 2 + 2
 # A page with nothing to press (the splash, say) is looked at again this
 # often, so the ring is on the main button as soon as there is one.
 RETRY_S = 0.25
@@ -153,9 +168,17 @@ def _arrow(tip: QPointF, size: float) -> QPolygonF:
     return QPolygonF([QPointF(tip.x() + x * s, tip.y() + y * s) for x, y in points])
 
 
+def _rounded(rect: QRect, radius: float) -> QRegion:
+    path = QPainterPath()
+    path.addRoundedRect(QRectF(rect), radius, radius)
+    return QRegion(path.toFillPolygon().toPolygon())
+
+
 class _Overlay(QWidget):
     """Drawn over one window: the ring and the pointer where they fall on it.
-    Never takes a mouse event, so a real mouse works through it."""
+    Never takes a mouse event, so a real mouse works through it: in Qt by
+    WA_TransparentForMouseEvents, and on the screen by its mask (the module's
+    "Drawn only where it draws")."""
 
     def __init__(self, window, owner):
         super().__init__(window)
@@ -163,15 +186,46 @@ class _Overlay(QWidget):
         self.setObjectName('screenModeOverlay')
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WA_NoSystemBackground)
-        self.setAttribute(Qt.WA_TranslucentBackground)
+        # Not WA_TranslucentBackground: made native, over the Operations
+        # window's native page, that made it a 32-bit X window showing none
+        # of what it drew (the module's "Drawn only where it draws").
         self.setFocusPolicy(Qt.NoFocus)
         self.setGeometry(window.rect())
+        self._shape = None
         window.installEventFilter(self)
+
+    def shape(self) -> QRegion:
+        """Where this draws, in its own pixels: the ring's band, the pointer
+        and the banner, each with its edge."""
+        region = QRegion()
+        ring = self.owner.ring_rect()
+        if ring is not None:
+            rect = QRect(self.mapFromGlobal(ring.topLeft()), ring.size())
+            m = SHAPE_MARGIN
+            region = _rounded(rect.adjusted(-m, -m, m, m), RING_RADIUS + m).subtracted(
+                _rounded(rect.adjusted(m, m, -m, -m), max(0, RING_RADIUS - m)))
+        tip = QPointF(self.mapFromGlobal(self.owner.pointer_point()))
+        arrow = _arrow(tip, POINTER_SIZE).boundingRect().toAlignedRect()
+        region = region.united(QRegion(arrow.adjusted(-3, -3, 3, 3)))
+        if self.owner.banner_on(self):
+            region = region.united(QRegion(self.banner_rect()))
+        return region
+
+    def update_shape(self) -> None:
+        """Mask this to `shape()`, when that has changed."""
+        region = self.shape()
+        if region.isEmpty():
+            # An empty mask is no mask, the whole window: one pixel instead.
+            region = QRegion(0, 0, 1, 1)
+        if region != self._shape:
+            self._shape = region
+            self.setMask(region)
 
     def eventFilter(self, obj, event):  # noqa: N802 - Qt's name
         if obj is self.parent():
             if event.type() == QEvent.Resize:
                 self.setGeometry(obj.rect())
+                self.update_shape()
             elif event.type() == QEvent.ChildAdded and self.isVisible():
                 QTimer.singleShot(0, self._raise)
         return False
@@ -748,6 +802,7 @@ class ScreenPointer(QObject):
             if overlay is None:
                 overlay = self._overlays[window] = _Overlay(window, self)
             overlay.setGeometry(window.rect())
+            overlay.update_shape()
             overlay.show()
             overlay.raise_()
             overlay.update()
@@ -768,6 +823,7 @@ class ScreenPointer(QObject):
         for window, overlay in self._overlays.items():
             if sip.isdeleted(overlay) or not overlay.isVisible():
                 continue
+            overlay.update_shape()
             overlay.update(QRect(overlay.mapFromGlobal(dirty.topLeft()), dirty.size()))
 
     def overlay_for(self, window):

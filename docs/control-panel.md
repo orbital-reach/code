@@ -2147,6 +2147,50 @@ glitches on the way, on the recorder's clock:
   both directions of each down, read 0, and the 3-way knobs, both ends
   down, no position.
 
+### SCREEN MODE on the Operations window (2026-12-01)
+
+The first time SCREEN MODE ran with the panel (s13 had run it offscreen
+only): **on the Operations window the ring, the pointer and the banner did
+not show, the panel's sticks seemed to do nothing, and the mouse could
+click nothing**; on the cameras window the banner showed. With switch 6
+off the mouse worked at once.
+
+- **Why.** Each station window gets an overlay that draws the ring, the
+  pointer and the banner (`ui/screen_pointer.py`'s `_Overlay`), a child
+  widget the size of the window, with `WA_TranslucentBackground`. The
+  Operations window holds RViz's window, so Qt builds it of native X
+  windows, and the overlay laid over them is made native too:
+  `xwininfo` found it, `0xa0004e`, a 32-bit X window the size of the
+  page, mapped while SCREEN MODE was on. X gives every click inside a
+  window to that window, so the page got none; Qt's
+  `WA_TransparentForMouseEvents`, which every offscreen test relied on,
+  acts only inside Qt. The cameras window has no X children (`xwininfo
+  -children`: 0), so its overlay is a plain widget, and works.
+- **The fix.** The overlay is no longer translucent, and is masked to
+  where it draws: the ring's band, the pointer and the banner, with their
+  edges (`_Overlay.shape()`, kept up to date as they move). Where a native
+  window has no mask there is nothing of it, so X sends every other click
+  to the page.
+- **Seen on this display, not yet on the station.** A test window shown
+  for 3 s on the OptiPlex's screen, two buttons, B made native first as
+  RViz makes the page, with the station's `ScreenPointer` on it:
+  `main`'s overlay was 32-bit with no shape, and `xwd` read the whole
+  window as one colour, black; the fixed one is 24-bit with a shape
+  (`Window shape extents: 580x260+0+28` in a 700x300 window), and `xwd`
+  shows the yellow ring round A, the pointer, the banner, and B as it is.
+  Clicks were not tried there: nothing here can click on this display.
+- **The black window at the start.** The Operations window showed black
+  for two to three minutes after the station opened with switch 6 on, and
+  `xwd` read it as one colour, black (16:48), as it reads `main`'s overlay
+  in the test window. Very likely the same overlay; not shown, as the
+  page then showed through that overlay once the panel had dropped and
+  come back.
+- Held by `test_screen_pointer.py`: the mask holds the ring, the pointer
+  and the banner and leaves out the ringed button's inside, another
+  button and four fifths of the window, with a native child and without;
+  and the overlay is not translucent. On a copy with `main`'s
+  `screen_pointer.py` all three failed.
+
 ### Volume and Flashlight (2026-12-01)
 
 The user, flying the screen arm from the panel: "can we deal with sliders
