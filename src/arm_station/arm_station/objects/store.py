@@ -18,8 +18,9 @@ on paper stuck to something; renumbering the folder would orphan it.
 
 **Seed objects are copied out once each**, as seed missions are
 (missions/store.py): the station's own examples, the things the Sound Hunt
-mission's scene hides (D-062). One whose number a teacher's object already
-has, live or in the trash, is never copied over it.
+mission's scene hides (D-062, 497-499), and since 2026-12-01 the printed
+parts in the teachers' manual (479-496). One whose number a teacher's object
+already has, live or in the trash, is never copied over it.
 """
 
 from dataclasses import dataclass, replace

@@ -118,14 +118,21 @@ What in each repo names the other, and has to change with it:
 |---|---|
 | `src/arm_station/arm_station/resources/student_logs.yaml` (`manual:`) and `src/arm_station/test/test_student_logs.py` (`MANUAL_PAGES`) | page titles from the manual's `zensical.toml` `nav`. Rename a page there, rename it in both files here |
 | `scripts/arm_end_drawings.py` | writes its drawings into `~/arm_manual/docs/hardware/images/arm-end` (`docs/arm-end.md`) |
+| `src/arm_station/arm_station/manual.py` (OPTIONS, "Open the teachers' manual...") | opens `~/arm_manual/site/index.html`, the copy `install-offline.sh` builds, else the website's address |
+| `src/arm_station/arm_station/objects_seed/tag_479` to `tag_496` | one seed object per part on the Parts page, named as its page is (not linked: below) |
 
 | In the manual | Names in this repo |
 |---|---|
 | `docs/fix/replace-the-arm.md`, `docs/hardware/arm-cords.md` | `~/arm_ws/scripts/new_arm_setup.py` and its `--check` |
 | `docs/software/index.md` | `~/arm_ws` and its packages |
 | `scripts/install-offline.sh` | cites `docs/station-gui-testing.md` here |
+| `docs/reproduce/parts/*/index.md`, "Its tag on the station" | each part's seed object's tag number (`src/arm_station/arm_station/objects_seed/`) |
+| `docs/operate/run-a-mission.md`, Options | the OPTIONS lines, `MANUAL_TEXT` among them (`ui/mission_view.py`) |
 
 **Part files** (STL, STEP, SolidWorks for printed parts) live in the
 manual, one folder per part under `docs/reproduce/parts/`, added with its
 `scripts/parts.py add`. They are kept apart from the station's tagged
-objects and from the simulation's things: do not link them.
+objects and from the simulation's things: do not link them. Since
+2026-12-01 most parts have a seed object in the station too, a copy of
+its name and words with its own picture and tag, and no file shared: a
+part renamed here is renamed there by hand, if at all.

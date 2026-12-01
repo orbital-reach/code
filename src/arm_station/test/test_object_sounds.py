@@ -582,12 +582,15 @@ def test_the_node_closes_its_player(ros, tmp_path):
 
 # --- the station's own: the seed objects and Sound Hunt ------------------------------
 
+# Sound Hunt's three, with sounds; and since 2026-12-01 the manual's printed
+# parts, 479-496, without (test_objects.py checks those).
 SEED_TAGS = (497, 498, 499)
+PART_TAGS = tuple(range(479, 497))
 
 
 def test_the_seed_objects_are_copied_out_once_with_their_sounds(store):
     from arm_station.objects.store import SEED_DIR
-    assert sorted(store.ensure_seeded(SEED_DIR)) == list(SEED_TAGS)
+    assert sorted(store.ensure_seeded(SEED_DIR)) == list(PART_TAGS + SEED_TAGS)
     found = os_.read_sounds(store.root)
     assert set(found) == set(SEED_TAGS) and all(s.near for s in found.values())
     assert store.ensure_seeded(SEED_DIR) == []
@@ -601,7 +604,7 @@ def test_a_seed_never_takes_a_number_a_teachers_object_has(store, tmp_path):
     store.save(model.ScanObject(tag=497, name="A teacher's rock"), new=True)
     store.save(model.ScanObject(tag=499, name='Old one'), new=True)
     store.delete(499)
-    assert store.ensure_seeded(SEED_DIR) == [498]
+    assert store.ensure_seeded(SEED_DIR) == list(PART_TAGS) + [498]
     assert store.load(497).name == "A teacher's rock"
     assert not store.folder(499).exists()
 
@@ -613,10 +616,13 @@ def test_the_shipped_seeds_are_whole_and_sound_hunt_hides_exactly_them():
     tags = []
     for folder in sorted(SEED_DIR.iterdir()):
         obj = model.from_dict(json.loads((folder / 'object.json').read_text(encoding='utf-8')))
-        assert folder.name == f'tag_{obj.tag:03d}' and obj.sound == 'sound.wav'
-        assert (folder / obj.sound).is_file() and obj.facts
+        assert folder.name == f'tag_{obj.tag:03d}' and obj.facts
+        if obj.tag in SEED_TAGS:
+            assert obj.sound == 'sound.wav' and (folder / obj.sound).is_file()
+        else:
+            assert obj.sound == '', obj.tag
         tags.append(obj.tag)
-    assert tuple(tags) == SEED_TAGS
+    assert tuple(tags) == PART_TAGS + SEED_TAGS
     assert all(model.FIRST_TAG <= t <= model.LAST_TAG for t in tags)
     scene = Path(arm_station.__file__).resolve().parents[2] / 'arm_gazebo' / 'config' / \
         'sim_scenes' / 'sound_hunt.yaml'

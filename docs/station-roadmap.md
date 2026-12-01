@@ -4189,6 +4189,45 @@ description, but the guard held each box inside the walls only. Branch
 - [ ] **Station Lite**: builds this teleop; not changed, not tested with
   the self check (the operator: "dont do lite right now")
 
+## The manual's printed parts as tagged objects, and the manual in OPTIONS · `BUILT 2026-12-01`, no tag printed or scanned yet
+
+The user: "can you go ahead and generate fiducial tags for each part and
+fill in the related stuff in the gui? i just be able to edit and delete
+these like normal after you do this, but i do think these things ought to
+ship with the gui", and "can we add a button in the gui that opens the
+manual". Branch `manual-parts-tags`.
+
+- [x] 18 seed objects, tags 496 down to 479, one per part on the manual's
+  Parts page (`~/arm_manual/docs/reproduce/parts/`) but four: the fishing
+  line clip and the payload clip, under the smallest tag (20 mm) across,
+  and the double wall peg and the female wall mount, which sit behind what
+  hangs on them. Names, kinds, facts and pictures from the team's
+  `3D_Model_Catalog.docx` (2026-11-16); the Curiosity rover is not in it,
+  and has no picture. Copied out once each by `ObjectStore.ensure_seeded`,
+  so a teacher edits or deletes them as their own, and a deleted one stays
+  deleted (`fiducial-tags.md` s11)
+- [x] Each has its `tag.pdf`, byte for byte what SAVE TAG AS writes for it
+  (`test_objects.py`; a renamed, resized or renumbered object makes a
+  different PDF, so the check can fail)
+- [x] Tag sizes ESTIMATED from the catalog's sizes, to fit a face: 20 mm
+  on the small things and every asteroid (lumpy), 30 on Cygnus, 40 on
+  Soyuz, the wall platform and the rover, 60 on the enlarged HTV and the
+  Moon floor. A teacher changes one in OBJECTS AND TAGS and prints again
+- [x] OPTIONS, "Open the teachers' manual...", behind the PIN (a browser is
+  a way off the station): `xdg-open` on `~/arm_manual/site/index.html`,
+  the page the manual's own Manual icon opens, else the website, and the
+  message strip says it needs internet (`arm_station/manual.py`,
+  `test_manual.py`)
+- [ ] Each part's PDF read back by the real detector as its number at its
+  size: written (`test_each_part_seeds_tag_pdf_is_its_own_number_at_its_own_size`),
+  SKIPPED on the dev laptop, which has no `pdftoppm`
+- [ ] Print the tags, stick them on, and scan each on the station
+- [ ] The manual line clicked on the station host: run only offscreen, with
+  `xdg-open` faked. Whether the browser comes up over a full-screen
+  station is not known
+- [ ] A station whose teachers already used one of 479-496 skips that seed
+  for good, as for Sound Hunt's; no station's objects folder was looked at
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

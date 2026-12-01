@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "tag": 490,
+  "name": "Asteroid Eros",
+  "kind": "An asteroid",
+  "facts": [
+    "Eros was found in 1898. It was the first asteroid ever found that comes near Earth.",
+    "It was the first asteroid a spacecraft flew around, and the first one a spacecraft landed on."
+  ],
+  "picture": "picture.png",
+  "printed_mm": 20.0,
+  "bar_mm": null,
+  "size_mm": 20.0,
+  "model_file": "",
+  "model_units": "mm",
+  "model_size_mm": [],
+  "model_centre_mm": [],
+  "tag_face": "top",
+  "tag_up": "",
+  "tag_offset_mm": [
+    0.0,
+    0.0
+  ],
+  "sound": "",
+  "sound_near": true,
+  "created": "2026-12-01T00:00:00+00:00",
+  "modified": "2026-12-01T00:00:00+00:00"
+}

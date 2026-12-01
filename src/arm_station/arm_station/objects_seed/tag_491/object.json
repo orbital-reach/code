@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "tag": 491,
+  "name": "Asteroid Itokawa",
+  "kind": "An asteroid",
+  "facts": [
+    "In 2005, Japan's Hayabusa spacecraft touched down on Itokawa twice.",
+    "It scooped up a tiny bit of dust and brought it back to Earth in 2010.",
+    "Itokawa was the first asteroid that samples were ever brought back from."
+  ],
+  "picture": "picture.png",
+  "printed_mm": 20.0,
+  "bar_mm": null,
+  "size_mm": 20.0,
+  "model_file": "",
+  "model_units": "mm",
+  "model_size_mm": [],
+  "model_centre_mm": [],
+  "tag_face": "top",
+  "tag_up": "",
+  "tag_offset_mm": [
+    0.0,
+    0.0
+  ],
+  "sound": "",
+  "sound_near": true,
+  "created": "2026-12-01T00:00:00+00:00",
+  "modified": "2026-12-01T00:00:00+00:00"
+}

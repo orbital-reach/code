@@ -631,6 +631,13 @@ SIMULATION tile outlines it, scans it and opens that object's card, as a
 real camera's tile does. The Sound Hunt mission hides three, the seed
 objects 497-499.
 
+**The manual's printed parts ship as seed objects (2026-12-01).** Tags 496
+down to 479, one per part on the teachers' manual's Parts page, each with
+its `tag.pdf`, its catalog picture and a few facts from the team's 3D Model
+Catalog; four parts have none (`station-roadmap.md`, "The manual's printed
+parts as tagged objects"). Copied out once, like Sound Hunt's, so a teacher
+edits, reprints or deletes them in OBJECTS AND TAGS as their own.
+
 **Where it lives:** `arm_station/cameras/tags.py` (the view the bridge
 hands over, and `ScanJudge`, the yellow-or-green rule), the outlines and
 tap in `CameraTile`, `scan()` in `CamerasPanel` (`ui/camera_view.py`), the

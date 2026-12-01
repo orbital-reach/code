@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "tag": 483,
+  "name": "Digger",
+  "kind": "Half of a digging tool for the arm",
+  "facts": [
+    "Two of these make a clamshell digger, a tool for the end of the robot arm.",
+    "The two halves close to scoop up rocks, then open to pour them out.",
+    "Rovers like Curiosity use a scoop to pick up soil for their science tools.",
+    "It can carry up to 100 grams."
+  ],
+  "picture": "picture.png",
+  "printed_mm": 20.0,
+  "bar_mm": null,
+  "size_mm": 20.0,
+  "model_file": "",
+  "model_units": "mm",
+  "model_size_mm": [],
+  "model_centre_mm": [],
+  "tag_face": "top",
+  "tag_up": "",
+  "tag_offset_mm": [
+    0.0,
+    0.0
+  ],
+  "sound": "",
+  "sound_near": true,
+  "created": "2026-12-01T00:00:00+00:00",
+  "modified": "2026-12-01T00:00:00+00:00"
+}

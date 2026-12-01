@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "tag": 480,
+  "name": "The Moon's surface",
+  "kind": "Real maps of the Moon",
+  "facts": [
+    "The floor is 16 tiles. Each one is a real map of a place on the Moon.",
+    "Some show where the Apollo astronauts landed. Apollo 11, in 1969, was the first time people landed on the Moon.",
+    "Apollo 17 was the last time people landed on the Moon.",
+    "The Moon has no air, wind or rain, so its craters last for millions of years.",
+    "The far side of the Moon always faces away from Earth. It is covered in craters."
+  ],
+  "picture": "picture.jpg",
+  "printed_mm": 60.0,
+  "bar_mm": null,
+  "size_mm": 60.0,
+  "model_file": "",
+  "model_units": "mm",
+  "model_size_mm": [],
+  "model_centre_mm": [],
+  "tag_face": "top",
+  "tag_up": "",
+  "tag_offset_mm": [
+    0.0,
+    0.0
+  ],
+  "sound": "",
+  "sound_near": true,
+  "created": "2026-12-01T00:00:00+00:00",
+  "modified": "2026-12-01T00:00:00+00:00"
+}

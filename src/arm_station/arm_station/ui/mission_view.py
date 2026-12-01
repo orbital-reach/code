@@ -31,6 +31,7 @@ from PyQt5.QtWidgets import (QAbstractItemView, QActionGroup, QCheckBox,
 
 from arm_station import contact_stop
 from arm_station import door
+from arm_station import manual
 from arm_station.lander.scores import Board as LanderBoard
 from arm_station.lights import idle as idle_lights
 from arm_station.missions import search
@@ -125,6 +126,13 @@ IDLE_LIGHTING_FAILED_TEMPLATE = 'The lighting between missions could not be save
 CLEAR_SCORES_TEXT = 'Clear the Exploration Descent high scores'
 # The teachers' window for things with printed tags on them (D-052).
 OBJECTS_TEXT = 'Objects and tags...'
+# The teachers' manual (2026-12-01), in the desktop's browser: the copy
+# built on this computer, else the website (manual.py).
+MANUAL_TEXT = "Open the teachers' manual..."
+MANUAL_OPENED_TEXT = "The teachers' manual opened in a window of its own."
+MANUAL_ONLINE_TEXT = ("The manual's copy on this computer has not been built, so its "
+                      "website opened. That needs internet.")
+MANUAL_FAILED_TEXT = 'The manual could not be opened: this computer has no xdg-open.'
 SCORES_CLEARED_TEXT = 'The Exploration Descent high scores were cleared.'
 # The music (D-033, amended 2026-11-18): every song, in a mission and
 # between them, on unless a grown-up mutes it here.
@@ -309,6 +317,8 @@ class MissionView(QWidget):
         self.clear_scores_action.triggered.connect(self.clear_lander_scores)
         self.objects_action = self.options_menu.addAction(OBJECTS_TEXT)
         self.objects_action.triggered.connect(self.request_objects)
+        self.manual_action = self.options_menu.addAction(MANUAL_TEXT)
+        self.manual_action.triggered.connect(self.open_manual)
         # The music's mute and the objects': each off unless a grown-up
         # ticks it (D-033 amended, D-062), and each tick is kept.
         self.music_mute_action = self.options_menu.addAction(MUSIC_MUTE_TEXT)
@@ -603,6 +613,18 @@ class MissionView(QWidget):
     def request_objects(self) -> None:
         if pin_dialog.require(self, 'change the objects and their tags'):
             self.objects_requested.emit()
+
+    def open_manual(self) -> None:
+        """The teachers' manual, behind the PIN: a browser is a way off the station."""
+        if not pin_dialog.require(self, "open the teachers' manual"):
+            return
+        where = manual.open_manual()
+        if where is None:
+            self._show_undo(None, MANUAL_FAILED_TEXT)
+        elif where == manual.ONLINE:
+            self._show_undo(None, MANUAL_ONLINE_TEXT)
+        else:
+            self._show_undo(None, MANUAL_OPENED_TEXT)
 
     def _request_edit(self) -> None:
         mission = self.selected_mission
