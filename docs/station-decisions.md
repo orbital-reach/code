@@ -5114,3 +5114,76 @@ environment); a failed build leaving `install/` worse than before it, so
 that a station which would have started does not; or the workspace going
 back to copy installs, where every edit needs a build (this would still be
 right, and would build after every change).
+
+
+### D-082 · A plug that says OFF under a computer that came up on it is sent ON first
+*2026-11-30. On branch `plug-resync`; tested against fakes only, never yet
+run through the station or Power Switches on a plug. The evidence is
+`remote-power.md` s15, "The camera plug said OFF with its power on".*
+
+The user, with the camera plug visibly on and every read of it OFF: "is
+there like something we co to like force plugs off/on at the beginning or
+end of somethjing to ensure they are in the state we thinkthey are? cause
+at least on of the plugs is actually on htough they all seem to read as
+off..."
+
+Why: after a power cut (inferred: the OptiPlex, the camera Pi and the plug
+all started about 14:52), the camera plug switched its power on, as its
+`start-up-on-off` of 1 asks, and answered `Data = false` to every read for
+the rest of the day. SHUT DOWN (asked at 17:14, 17:25 and 22:04), its forced
+off (17:15, 17:26) and Power Switches' TURN OFF (22:06) all took that for a
+Pi plugged in somewhere else, refused, and left it running. One `chip-tool onoff on 1 1` at
+22:18:41 put the answer right (read back `Data = true`), and the Pi went on
+answering.
+
+- **`sequence.read_plug`** reads the plug as before. When it says OFF and
+  the computer behind it answers ping, it reads two uptimes: the plug's
+  own (General Diagnostics `up-time`, endpoint 0) and the computer's
+  (`/proc/uptime` over SSH). If the computer started within
+  `CAME_UP_WITHIN_S` (120 s) after the plug did, with `UPTIME_SKEW_S` (30
+  s) allowed the other way for the seconds between the two reads, it came
+  up on that plug: the plug is sent ON and read again. Anything else is
+  refused as before, either uptime unread included.
+- **Where:** the camera Pi's RESTART CAMERAS, SHUT DOWN and forced off; the
+  arm's TURN ARM OFF, forced off, and `came_up` (an arm that answers after
+  the opening); Power Switches' TURN OFF and CUT POWER NOW, for the arm and
+  the camera Pi. The arm's switch-on paths (`wake`, TURN ARM ON, RESTART
+  EVERYTHING) already switch on a plug that reads OFF. The lights have no
+  computer to disprove an OFF, and are read as before.
+- **Only on that path.** The usual reads, a plug ON or a computer silent,
+  read no uptime and send nothing new (tested for every sequence).
+
+**Rejected:**
+- *Forcing a plug OFF at the start or the end, to know its state*: a plug
+  that is really on would cut a running computer with no halt, which can
+  corrupt its card (D-023).
+- *ON whenever a plug reads OFF under a computer that answers*, with no
+  uptimes. It was offered to the user first, with the claim that a plug
+  still reading OFF after the ON would show the computer was powered from
+  somewhere else. Wrong: a plug that is really off switches on when told,
+  and then reads ON as well. A Pi moved to another socket would then be
+  halted by SHUT DOWN onto power nothing here can cut, and stay down until
+  someone went to it.
+- *Putting it right as the station opens*: the camera Pi's `wake` reads no
+  plug for a Pi that answers, which saves a chip-tool run every morning.
+  The first thing that needs the plug puts it right instead, for an
+  uptime read, an ssh, an ON and a read more (about 8 s, ESTIMATED from
+  2.3 s per chip-tool run).
+- *Identify (the plug blinks) or its button*: both need a person at the
+  plug.
+
+**Known limits:** a computer powered from somewhere else that started with
+its plug passes the check: the trailer's power back on, with the Pi moved
+to the same strip. Then the ON goes to a plug that powers nothing, SHUT
+DOWN halts the Pi, and the next opening's `wake` switches the plug on and
+ends FAILED_BOOT. Both margins are ESTIMATED; the Pi's start was about 11 s
+after its plug's, read once and roughly, and the Jetson's has not been
+read. The reverse, a plug that says ON with its power off, has not been
+seen and is not handled; the arm's and the lights' plugs (`start-up-on-off`
+0) would be the ones to show it after a cut. All of this rests on one
+plug's one evening.
+
+**What would overturn it:** the plugs' uptime reads failing in use (then
+nothing is put right, and the refusal stands as before); a plug that says
+OFF again after a confirmed ON, with its computer still answering; or the
+reverse lie seen.
