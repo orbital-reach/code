@@ -4673,6 +4673,41 @@ hand does not save the fingerprint, so the next start builds again (about
 7 s). Not covered: the Power Switches icon and `panel_keeper` source
 `install/` without this, and `run_robot.sh` and `run_sim.sh` too.
 
+#### The station host is not all symlinks: each package in its own mode (2026-11-30)
+
+The first run of `install_sync.py` on the station host
+(orbitalreach-OptiPlex-5060), by hand at 20:18, failed in 4 s:
+
+```
+failed to create symbolic link '/home/orbitalreach/arm_ws/build/arm_interfaces/ament_cmake_python/arm_interfaces/arm_interfaces' because existing path cannot be removed: Is a directory
+```
+
+"Half live" above does not describe the station host. There, read
+that evening, the five Python packages and `arm_interfaces` are installed
+as COPIES (no egg-link; `install/<pkg>/share/<pkg>/package.xml` a plain
+file), and only `arm_description`, `arm_bringup`, `arm_gazebo` and
+`arm_moveit_config` as symlinks; `log/build_*/logger_all.log` shows nearly
+every build there since 2026-11-12 with `symlink_install=False`. A
+`--symlink-install` over the whole workspace cannot turn a copied
+`arm_interfaces` into a symlink, so the icon's build would have failed at
+every start (the station still opens, on the old install).
+
+The failed configure also left `AMENT_CMAKE_SYMLINK_INSTALL:BOOL=1` in
+`build/arm_interfaces/CMakeCache.txt`, and a plain `colcon build
+--packages-select arm_interfaces` then failed the same way: colcon passes
+that flag only to turn it on. `--cmake-args
+-DAMENT_CMAKE_SYMLINK_INSTALL=OFF` built it.
+
+So `install_sync.py` now builds each package in the mode its installed
+`package.xml` shows (symlink, copy, or not installed: symlink), one colcon
+call per run of one mode, in dependency order, and the copies with that
+flag OFF. A workspace with no copies still gets the one
+`colcon build --symlink-install`. On the station host that is three calls
+(`arm_description` and `arm_moveit_config`, then the six copies, then
+`arm_bringup` and `arm_gazebo`), printed by `build_plan` that evening.
+`test_install_sync.py`'s four new tests; three of them fail on the old
+script (a scratch copy, the unbroken copy run first).
+
 ### Lessons from SET HOME anywhere (2026-11-30, D-044 amended)
 
 The operator: once the real arm's floor went up 70 mm, SET HOME refused

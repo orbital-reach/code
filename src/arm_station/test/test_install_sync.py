@@ -244,3 +244,82 @@ def test_the_check_never_builds():
 
 def test_the_sync_script_is_executable():
     assert os.access(SYNC, os.X_OK)
+
+
+# --- each package in its own install mode ---------------------------------------
+
+def add_package(ws, name, deps=(), installed=None):
+    """A package under src/, installed as 'copy', 'symlink' or not at all."""
+    pkg = ws / 'src' / name
+    pkg.mkdir(parents=True)
+    lines = ''.join(f'  <depend>{d}</depend>\n' for d in deps)
+    xml = pkg / 'package.xml'
+    xml.write_text(f'<package>\n  <name>{name}</name>\n{lines}</package>\n')
+    if installed:
+        share = ws / 'install' / name / 'share' / name
+        share.mkdir(parents=True)
+        if installed == 'symlink':
+            (share / 'package.xml').symlink_to(xml)
+        else:
+            (share / 'package.xml').write_text(xml.read_text())
+        (ws / 'install' / 'setup.bash').touch()
+    return pkg
+
+
+COPY = '--cmake-args -DAMENT_CMAKE_SYMLINK_INSTALL=OFF'
+
+
+def test_each_package_is_built_in_the_mode_it_is_installed_in(tmp_path):
+    """The station host's shape: copies between symlinked CMake packages.
+
+    Its first version built everything with --symlink-install, and
+    arm_interfaces, installed as a copy, failed: `failed to create
+    symbolic link ... existing path cannot be removed: Is a directory`.
+    The copies are built with symlinks OFF, since a failed symlink
+    configure leaves it on in the CMake cache. Three calls, not four:
+    starting from the copies would split them around desc.
+    """
+    ws = tmp_path / 'ws'
+    add_package(ws, 'desc', installed='symlink')
+    add_package(ws, 'iface', installed='copy')
+    add_package(ws, 'teleop', ['desc', 'iface', 'rclpy'], installed='copy')
+    add_package(ws, 'bringup', ['teleop'], installed='symlink')
+    done = run_sync(tmp_path, ws)
+    assert done.returncode == 0, done.stderr
+    assert builds(tmp_path) == [
+        f'{ws} build --symlink-install --packages-select desc',
+        f'{ws} build --packages-select iface teleop {COPY}',
+        f'{ws} build --symlink-install --packages-select bringup',
+    ]
+
+
+def test_a_package_not_yet_installed_is_built_with_symlinks(tmp_path):
+    ws = tmp_path / 'ws'
+    add_package(ws, 'iface', installed='copy')
+    add_package(ws, 'newpkg', ['iface'])
+    done = run_sync(tmp_path, ws)
+    assert done.returncode == 0, done.stderr
+    assert builds(tmp_path) == [
+        f'{ws} build --packages-select iface {COPY}',
+        f'{ws} build --symlink-install --packages-select newpkg',
+    ]
+
+
+def test_a_workspace_of_symlinks_is_one_whole_build(tmp_path):
+    ws = tmp_path / 'ws'
+    add_package(ws, 'desc', installed='symlink')
+    add_package(ws, 'teleop', ['desc'], installed='symlink')
+    done = run_sync(tmp_path, ws)
+    assert done.returncode == 0, done.stderr
+    assert builds(tmp_path) == [f'{ws} build --symlink-install']
+
+
+def test_a_failed_call_stops_the_calls_after_it(tmp_path):
+    ws = tmp_path / 'ws'
+    add_package(ws, 'desc', installed='symlink')
+    add_package(ws, 'iface', ['desc'], installed='copy')
+    done = run_sync(tmp_path, ws, fail=1)
+    assert done.returncode == 1
+    assert 'the build FAILED (exit 3)' in done.stderr
+    assert builds(tmp_path) == [f'{ws} build --symlink-install --packages-select desc']
+    assert not (ws / sync_module.STAMP).exists()

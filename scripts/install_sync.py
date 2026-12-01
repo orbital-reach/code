@@ -29,12 +29,29 @@ package by hand, the icon ran the one half without the other:
 So run_station.sh calls this before it sources install/. It takes a
 fingerprint of every file under src/ (its path, its executable bit and its
 contents) and compares it with the one saved by the last build this script
-ran. When they differ it runs `colcon build --symlink-install` for the whole
-workspace: in the mode the workspace is in, and every package, because a
+ran. When they differ it builds every package, because a
 `--packages-select` that missed the package holding the new file was the
-other half of the trap. A build with nothing to do takes about 7 s here
-(measured 2026-11-30, 10 packages), and nothing is built while src/ is
-unchanged.
+other half of the trap, and each in the mode it is installed in. A build
+with nothing to do takes about 7 s here (measured 2026-11-30, 10 packages),
+and nothing is built while src/ is unchanged.
+
+The mode is the package's own, not the workspace's. On the station host
+(orbitalreach-OptiPlex-5060, read 2026-11-30) the five Python packages and
+arm_interfaces are installed as copies and the four CMake description and
+launch packages as symlinks, and the first version of this script, which
+ran `colcon build --symlink-install` over everything, failed there at once:
+
+  failed to create symbolic link '/home/orbitalreach/arm_ws/build/arm_interfaces/ament_cmake_python/arm_interfaces/arm_interfaces' because existing path cannot be removed: Is a directory
+
+and the failed configure left `AMENT_CMAKE_SYMLINK_INSTALL:BOOL=1` in
+arm_interfaces' CMake cache, so a plain `colcon build` of it by hand then
+failed the same way (colcon passes that flag only to turn it on). So a
+package whose installed package.xml is a symlink is built with
+--symlink-install, one whose package.xml is a plain file without it and
+with the flag set OFF, and one not yet installed with --symlink-install.
+One colcon call per run of packages in one mode, in an order that builds
+each package's dependencies before it. A workspace with no copies in it
+gets the single `colcon build --symlink-install` of before.
 
 A build run by hand does not update the saved fingerprint, so the next start
 after one builds again, which costs a few seconds.
@@ -74,6 +91,12 @@ STAMP = Path('build') / 'station_install.stamp'
 LOCK = Path('build') / 'station_install.lock'
 
 BUILD = ['colcon', 'build', '--symlink-install']
+COPY_BUILD = ['colcon', 'build']
+# Only colcon's symlink mode passes this flag, and only to turn it on.
+COPY_CMAKE_ARGS = ['--cmake-args', '-DAMENT_CMAKE_SYMLINK_INSTALL=OFF']
+
+DEPEND_TAGS = ('depend', 'build_depend', 'buildtool_depend', 'exec_depend',
+               'build_export_depend', 'test_depend')
 
 
 def fingerprint(src):
@@ -105,17 +128,89 @@ def fingerprint(src):
     return digest.hexdigest()
 
 
-def package_names(src):
-    """The name in every package.xml under src/."""
-    names = []
+def packages(src):
+    """{name: the names it depends on} for every package.xml under src/."""
+    found = {}
     for xml in sorted(src.rglob('package.xml')):
         if any(part in SKIP_DIRS for part in xml.parts):
             continue
-        found = re.search(r'<name>\s*([^<\s]+)\s*</name>',
-                          xml.read_text(encoding='utf-8', errors='replace'))
-        if found:
-            names.append(found.group(1))
-    return names
+        text = xml.read_text(encoding='utf-8', errors='replace')
+        name = re.search(r'<name>\s*([^<\s]+)\s*</name>', text)
+        if name:
+            tags = '|'.join(DEPEND_TAGS)
+            found[name.group(1)] = set(re.findall(
+                rf'<(?:{tags})(?:\s[^>]*)?>\s*([^<\s]+)\s*</', text))
+    return found
+
+
+def package_names(src):
+    """The name in every package.xml under src/."""
+    return list(packages(src))
+
+
+def install_mode(ws, name):
+    """'symlink' or 'copy', from how install/ holds its package.xml.
+
+    Both colcon modes install package.xml to share/<name>/: a symlink
+    to src/ in symlink mode, a plain copy otherwise. None when the
+    package has not been installed.
+    """
+    xml = ws / 'install' / name / 'share' / name / 'package.xml'
+    if xml.is_symlink():
+        return 'symlink'
+    if xml.is_file():
+        return 'copy'
+    return None
+
+
+def _runs(deps, modes, first):
+    """Runs of (mode, names) in dependency order, starting with `first`.
+
+    Builds every package of one mode that is ready before switching, so
+    the runs, and the colcon calls, are as few as this greedy order gets.
+    """
+    done, runs, mode = set(), [], first
+    while len(done) < len(deps):
+        ready = [n for n in sorted(deps)
+                 if n not in done and deps[n] <= done and modes[n] == mode]
+        if ready:
+            if runs and runs[-1][0] == mode:
+                runs[-1][1].extend(ready)
+            else:
+                runs.append((mode, ready))
+            done.update(ready)
+            continue
+        other = 'copy' if mode == 'symlink' else 'symlink'
+        if not any(n not in done and deps[n] <= done and modes[n] == other
+                   for n in deps):
+            # A cycle: colcon would refuse it too. Build what is left in
+            # one call per mode and let colcon say what is wrong.
+            for m in ('symlink', 'copy'):
+                left = sorted(n for n in deps if n not in done and modes[n] == m)
+                if left:
+                    runs.append((m, left))
+            break
+        mode = other
+    return runs
+
+
+def build_plan(ws):
+    """The colcon calls that build every package in its own mode."""
+    pkgs = packages(ws / 'src')
+    modes = {n: install_mode(ws, n) or 'symlink' for n in pkgs}
+    if 'copy' not in modes.values():
+        return [list(BUILD)]
+    # Only the workspace's own packages order the build.
+    deps = {n: d & set(pkgs) - {n} for n, d in pkgs.items()}
+    runs = min((_runs(deps, modes, m) for m in ('symlink', 'copy')), key=len)
+    plan = []
+    for mode, names in runs:
+        if mode == 'copy':
+            plan.append(COPY_BUILD + ['--packages-select', *names]
+                        + COPY_CMAKE_ARGS)
+        else:
+            plan.append(BUILD + ['--packages-select', *names])
+    return plan
 
 
 def reasons_to_build(ws, current):
@@ -165,12 +260,15 @@ def sync(ws):
               flush=True)
         print('  (from a few seconds to about a minute)', flush=True)
         started = time.monotonic()
-        try:
-            done = subprocess.run(BUILD, cwd=ws, stdin=subprocess.DEVNULL)
-        except FileNotFoundError:
-            print('error: colcon is not installed, so install/ cannot be '
-                  'brought up to date.', file=sys.stderr)
-            return 1
+        for call in build_plan(ws):
+            try:
+                done = subprocess.run(call, cwd=ws, stdin=subprocess.DEVNULL)
+            except FileNotFoundError:
+                print('error: colcon is not installed, so install/ cannot be '
+                      'brought up to date.', file=sys.stderr)
+                return 1
+            if done.returncode != 0:
+                break
         took = time.monotonic() - started
         if done.returncode != 0:
             print(f'error: the build FAILED (exit {done.returncode}) after '
