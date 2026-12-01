@@ -2149,3 +2149,21 @@ sender's own counter the order seen.
   run, set to start once it ended, waited with it; stopped by its PID
   (`ps -C ssh`). `-o ServerAliveInterval=5` ended the later ones within
   15 s of the Pi going.
+- **Read a blanked chain by position.** IR5's own eight bits read right
+  and every bit after them read 0: the first wrong bit names the link
+  (IR5's serial input), and it did before any meter came out. A cause
+  shared by every chip, their ground or their 3.3 V, would very likely
+  have taken IR5's eight too (reasoned, not tried).
+- **For a fault that comes and goes: a live log, and one thing moved at a
+  time.** With the recorder running, the user moved the Tilt and turn
+  stick's connections, then the Aim stick's, then their shared ground,
+  then flexed the board, and said each. In about six minutes (15:40 to
+  15:46) that cleared the ground and found the flexing. The continuity tests before it, with
+  the Pi off and nothing moving, had found nothing.
+- **A count from part of a list.** "About 12" garbled reads "in about
+  650,000" was said to the user, counted by eye from a 90 s stretch of the
+  printed list; the whole log held 69 in 30 minutes. Two summary words in
+  this section's draft were one sample each and went before the commit:
+  the first ADC read failing "in every run" (4 of 6 recordings), and the
+  Archer "not cabled that day" (one look, at 13:57). Count from the whole
+  log, and say when a look was taken.
