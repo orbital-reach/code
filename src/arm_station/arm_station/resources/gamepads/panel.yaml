@@ -105,6 +105,14 @@ screen:
   click: a4                # Open gripper: press; held, drags
   back: a2                 # Close gripper: back, or shut a box
 
+# The sliders that are not on /joy (control-panel.md s14, 2026-12-01): each
+# moves its on-screen slider in CONTROLS, as a finger on it does, once it
+# has moved a little (control/gamepad.py's LEVEL_STEP) or reached an end.
+# Arm speed is `bands:`, below.
+levels:
+  pot_1: volume
+  pot_3: flashlight
+
 modes:
   # Point the head: the plan's three sticks, Move, Aim, and Tilt and turn,
   # with Move on J3 (far right) and Tilt and turn on J1 (far left): the
@@ -248,13 +256,14 @@ wiring:
   # MEASURED 2026-12-01: each read 2.75-2.79 V at the bottom and -0.26 to
   # -0.29 V at the top (-0.13 to -0.21 V resting there), so they are wired
   # top to bottom, and about 0.28 V off the ADC's own ground (s14; not
-  # traced). The ends below sit a little inside those, so that each slider
-  # reaches 0 and 1. Measure again after rewiring them, or once that offset
-  # is found.
+  # traced). The ends below sit at least 130 mV inside those (since 2026-12-01;
+  # they were 2700 and -100), so that each stop reads exactly 0 and 1 with
+  # that offset drifting a little. Measure again after rewiring them, or
+  # once that offset is found.
   pots:
-    pot_1: {channel: 2, bottom_mv: 2700, top_mv: -100}    # Volume
-    pot_2: {channel: 0, bottom_mv: 2700, top_mv: -100}    # Arm speed
-    pot_3: {channel: 1, bottom_mv: 2700, top_mv: -100}    # Flashlight
+    pot_1: {channel: 2, bottom_mv: 2600, top_mv: 0}    # Volume
+    pot_2: {channel: 0, bottom_mv: 2600, top_mv: 0}    # Arm speed
+    pot_3: {channel: 1, bottom_mv: 2600, top_mv: 0}    # Flashlight
 
   bands:
     speed: {pot: pot_2, count: 3}

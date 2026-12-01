@@ -13,6 +13,7 @@ from chip-pin names by `line()`, the way the panel's Pi would send it.
 """
 
 import importlib.util
+import math
 import os
 from pathlib import Path
 import signal
@@ -70,9 +71,10 @@ MEASURED_STICKS = {  # stick: up, down, left, right
 }
 # Each slider's ADC channel: Volume A2, Arm speed A0, Flashlight A1.
 MEASURED_POTS = {'pot_1': 2, 'pot_2': 0, 'pot_3': 1}
-# Every slider's ends in panel.yaml, in mV: a little inside what was read on
-# 2026-12-01, 2.75-2.79 V at the bottom and -0.13 V resting at the top (s14).
-BOTTOM_MV, TOP_MV = 2700, -100
+# Every slider's ends in panel.yaml, in mV: at least 130 mV inside what was read
+# on 2026-12-01, 2.75-2.79 V at the bottom and -0.13 V resting at the top
+# (s14), so each stop is exactly 0 or 1 (they were 2700 and -100).
+BOTTOM_MV, TOP_MV = 2600, 0
 MEASURED_KNOB = ('IR1.C', 'IR1.B')   # the encoder's a and b; B changes first clockwise
 
 
@@ -211,6 +213,8 @@ def test_the_sliders_are_their_channels_scaled_to_their_measured_ends(wired, rea
     assert axes[index['pot_1']] == 1.0          # Volume is A2
     axes, _ = joy(reader, adc=(2790, mv_at(0.5), -290))      # the ends as read
     assert axes[index['pot_2']] == 0.0 and axes[index['pot_1']] == 1.0
+    axes, _ = joy(reader, adc=(2750, mv_at(0.5), -130))      # and at rest
+    assert axes[index['pot_2']] == 0.0 and axes[index['pot_1']] == 1.0
 
 
 def test_a_slider_given_only_its_channel_reads_0_to_3v3(wired):
@@ -230,6 +234,13 @@ def test_a_failed_slider_read_keeps_the_last_value(wired, reader):
     joy(reader, adc=(mv_at(0.5), 0, 0))
     axes, _ = joy(reader, adc=(None, 0, 0))
     assert axes[wired[1]['pot_2']] == 0.5
+
+
+def test_a_slider_not_yet_read_is_nan_not_the_bottom(wired, reader):
+    """0 would turn the volume or the flashlight down (`levels`)."""
+    axes, _ = joy(reader, adc=(None, None, 0))
+    assert math.isnan(axes[wired[1]['pot_2']]) and math.isnan(axes[wired[1]['pot_3']])
+    assert axes[wired[1]['pot_1']] == 1.0
 
 
 def speed(wired, reader, mv):
@@ -733,6 +744,72 @@ def test_a_screen_section_that_cannot_work_is_refused(contract, change, problem)
         gp.from_dict(data, contract)
 
 
+# --- the Volume and Flashlight sliders (2026-12-01) --------------------------------
+
+def sliders(mapper, reader, volume, flashlight, *pressed):
+    """What the panel's Volume and Flashlight sliders, at these fractions
+    up their travel (None: not read), send the station."""
+    mv = [None if f is None else mv_at(f) for f in (0.5, flashlight, volume)]
+    return feed(mapper, reader, *pressed, adc=tuple(mv)).station_levels
+
+
+def test_the_sliders_say_where_they_are_once_the_panel_is_on(mapper, reader):
+    on(mapper, reader)
+    assert sliders(mapper, reader, 0.5, 0.25) == {'volume': 0.5, 'flashlight': 0.25}
+    assert sliders(mapper, reader, 0.5, 0.25) == {}       # unmoved: nothing
+
+
+def test_a_small_move_is_not_sent_and_a_bigger_one_is(mapper, reader):
+    """So the ADC's noise never fights a finger on the on-screen slider."""
+    on(mapper, reader)
+    sliders(mapper, reader, 0.5, 0.5)
+    assert sliders(mapper, reader, 0.51, 0.49) == {}
+    assert sliders(mapper, reader, 0.53, 0.5) == {'volume': 0.53}
+
+
+def test_each_stop_is_sent_exactly_however_little_it_moved(mapper, reader):
+    on(mapper, reader)
+    sliders(mapper, reader, 0.99, 0.01)
+    assert sliders(mapper, reader, 1.0, 0.0) == {'volume': 1.0, 'flashlight': 0.0}
+    axes, buttons = joy(reader, adc=(0, 2790, -290), now=0.0)     # past both ends
+    assert mapper.feed(axes, buttons, 0.0).station_levels == {}
+
+
+def test_a_slider_not_yet_read_sends_nothing(mapper, reader):
+    unread = (None, None, None)
+    assert feed(mapper, reader, adc=unread).event == gp.SWITCHED_ON
+    assert feed(mapper, reader, adc=unread).station_levels == {}
+    assert sliders(mapper, reader, 0.5, None) == {'volume': 0.5}
+
+
+def test_the_sliders_do_nothing_in_screen_mode_or_ignored(mapper, reader):
+    on(mapper, reader)
+    sliders(mapper, reader, 0.5, 0.5)
+    feed(mapper, reader, SCREEN)
+    assert sliders(mapper, reader, 0.9, 0.9, SCREEN) == {}
+    mapper.set_ignored(True)
+    mapper.refeed()
+    assert sliders(mapper, reader, 0.1, 0.1) == {}
+
+
+def test_heard_again_the_sliders_say_where_they_are_again(mapper, reader):
+    on(mapper, reader)
+    sliders(mapper, reader, 0.5, 0.5)
+    mapper.tick(gp.STALE_AFTER_S + 0.1)
+    feed(mapper, reader, now=5.0)                            # on again
+    assert sliders(mapper, reader, 0.5, 0.5) == {'volume': 0.5, 'flashlight': 0.5}
+
+
+@pytest.mark.parametrize('levels, problem', [
+    ({'pot_9': 'volume'}, "no axis called 'pot_9'"),
+    ({'pot_1': 'lights'}, "'lights' is not one of"),
+    ({'pot_1': 'volume', 'pot_3': 'volume'}, 'two sliders move volume'),
+])
+def test_a_levels_section_that_cannot_work_is_refused(contract, levels, problem):
+    with pytest.raises(gp.GamepadError, match=problem):
+        gp.from_dict(panel_data(levels=levels), contract)
+
+
 # --- through the on-screen panel, and the MISSION LOG -------------------------------
 
 @pytest.fixture
@@ -766,6 +843,19 @@ def test_it_moves_the_on_screen_controls_and_the_log_says_so(shell, contract, la
     physical.tick()
     assert log_titles(shell)[-4:] == ['CONTROL PANEL ON', 'CONTROL PANEL OFF',
                                       'CONTROL PANEL ON', 'CONTROL PANEL DISCONNECTED']
+
+
+def test_the_sliders_move_the_on_screen_volume_and_flashlight(contract, layout, reader, qapp):
+    panel = ControlPanel(contract, sch.load(sch.DEFAULT_SCHEME, contract=contract))
+    panel.set_mode('HEAD')
+    physical = GamepadInput(panel, layout, clock=Clock())
+    physical.set_mode('HEAD')
+    physical.on_joy(*joy(reader))
+    physical.on_joy(*joy(reader, adc=(BOTTOM_MV, mv_at(0.25), mv_at(0.75))))
+    assert panel.volume.level == 0.75 and panel.flashlight.level == 0.25
+    panel.volume.set_level(0.1)                     # a finger on the screen
+    physical.on_joy(*joy(reader, adc=(BOTTOM_MV, mv_at(0.25), mv_at(0.75))))
+    assert panel.volume.level == 0.1                # the slider left alone
 
 
 # --- the link to the Pi --------------------------------------------------------------

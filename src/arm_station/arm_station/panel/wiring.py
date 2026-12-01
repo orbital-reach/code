@@ -83,6 +83,8 @@ KNOB_POSITIONS = ('left', 'middle', 'right')
 # A slider read otherwise gives its own ends in `wiring.pots`: on 2026-12-01
 # every one read about 2.75 V at the bottom and -0.28 V at the top (s14).
 FULL_SCALE_MV = 3300.0
+# A slider's axis before its first read (PanelReader.joy).
+NOT_READ = float('nan')
 
 # A slider's two ends must be at least this far apart: closer, and a
 # reading's noise would be a large part of its travel.
@@ -446,7 +448,10 @@ class PanelReader:
             if mv is not None:
                 bottom, top = w.pot_ends.get(name, (0.0, FULL_SCALE_MV))
                 self._pot_values[name] = min(1.0, max(0.0, (mv - bottom) / (top - bottom)))
-            axes[self._axes[name]] = self._pot_values.get(name, 0.0)
+            # Not yet read is NaN, not 0: a slider at 0 turns the volume or
+            # the flashlight down (`levels`, control/gamepad.py), and the
+            # first read failed in 4 of 2026-12-01's 6 recordings (s14).
+            axes[self._axes[name]] = self._pot_values.get(name, NOT_READ)
 
         for name, (pot, count) in w.bands.items():
             at = self._band(name, pot, count)

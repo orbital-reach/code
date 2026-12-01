@@ -119,10 +119,10 @@ says: the switch puts its own mode back at once.
 | Switch joint | The next joint, wrapping | Gamepad `next_joint` | None |
 | Head switch | Point down / Free aim / Stay upright, and **it holds** (user, 2026-10-15) | `/arm_teleop/set_heading_lock` (`ground-facing`, `none`, `ground-parallel`). Since 87c2bc1 a lock holds: under it nod, swing and tilt do nothing, while turn, spin and Move stay live. It drops to `none` only when the pose cannot take it, or when the arm leaves Point the head (Go home, Go to rest, One joint) | **Not re-asserted on every report**, unlike the other switches. A lock asked for outside Point the head, or before the first joint state, is refused, so send it only in Point the head. A refused lock reports its word and then `none` at once, and each try plans for up to about 120 ms inside teleop's `/joy` callback, so re-sending on every `none` loops. Send it when the switch moves, and perhaps when the arm comes back into Point the head (section 8, question 12), rate-limited. Taking a lock can be a big move by itself: from the real arm's HOME, Stay upright moves the tip about 12 cm back and 12 cm up and turns the base 27 deg (by FK, never run on the arm) |
 | Mode switch | One joint / Point the head / Assisted | `/arm_teleop/set_mode` | Assisted does not exist: there the arm holds still and the log says so. Fly the hand is retired (D-041). **Overtaken 2026-12-01** (s14, "The mode knob's right"): right is Assisted mode, D-053's, asked for as the CONTROLS list asks |
-| Pot 1 | The station's volume | The on-screen Volume slider in CONTROLS (2026-11-11, `sound.md` s11): `ControlPanel.volume.set_level`, the slider's own call, as the flashlight's slider below | None: `/station/sound/volume` exists. **Superseded 2026-11-11:** the plan here was a volume request the sound node applies to the output device (`wpctl set-volume @DEFAULT_AUDIO_SINK@`); D-033's amendment of that day says why a gain inside the station's own sound was chosen instead |
+| Pot 1 | The station's volume | The on-screen Volume slider in CONTROLS (2026-11-11, `sound.md` s11): `ControlPanel.volume.set_level`, the slider's own call, as the flashlight's slider below | None: `/station/sound/volume` exists. **Superseded 2026-11-11:** the plan here was a volume request the sound node applies to the output device (`wpctl set-volume @DEFAULT_AUDIO_SINK@`); D-033's amendment of that day says why a gain inside the station's own sound was chosen instead. **Built 2026-12-01** (s14, "Volume and Flashlight"): `levels: pot_1: volume` |
 | Pot 2 | Speed, in three bands with some hysteresis | Absolute buttons 15-17 (D-022) | Re-asserted after a restart, because every start is Normal. D-022 rejected a continuous slider; three bands that press absolute buttons is what it chose |
-| Pot 3 | Undecided | none | Read and published, used by nothing yet |
-| A slider (which: open) | The flashlight's brightness (the user, 2026-11-02: "there is gonna be a slider on the control panel that controls flashlight brightness") | `ControlPanel.flashlight.set_level`, the on-screen slider's own call (D-056) | Not on `/joy`: the on-screen slider holds its level and publishes `/station/flashlight/level`. Not built |
+| Pot 3 | Undecided | none | Read and published, used by nothing yet. **Since 2026-12-01 the flashlight**, the row below (s14) |
+| A slider (which: open) | The flashlight's brightness (the user, 2026-11-02: "there is gonna be a slider on the control panel that controls flashlight brightness") | `ControlPanel.flashlight.set_level`, the on-screen slider's own call (D-056) | Not on `/joy`: the on-screen slider holds its level and publishes `/station/flashlight/level`. Not built. **Built 2026-12-01 on pot 3** (s14, "Volume and Flashlight"): `levels: pot_3: flashlight` |
 | Door sensor | L4 on, and the real arm freezes while the door is open (user, 2026-10-15); the screen arm keeps working. Works even when the panel is ignored | none | DOOR SENSOR OFF, a setting behind the PIN, switches its effect off when the sensor breaks (user, 2026-10-15). Wiring was a builder question; since D-061 (2026-11-06) the switch is on the flashlight's ESP32 instead, said on `/station/door/state` (`OPEN` / `CLOSED` / `UNKNOWN`) and shown in the MISSION LOG. The freeze and DOOR SENSOR OFF were built 2026-11-30 (D-061, amended), in teleop, so the panel's switches cannot reach them; anything but CLOSED holds the real arm, UNKNOWN included (the user), and L4 is not built. Call it `door`: "enclosure" already means the virtual walls (`/arm_teleop/enclosure`) |
 
 ### Outputs
@@ -2050,7 +2050,8 @@ alone, after its plug had been worked on (the fault, below).
   to -0.29 V at its top while being moved; with all three resting at the
   top, -0.13 to -0.21 V. `panel.yaml` gives each slider its ends (2700
   and -100 mV, a little inside those) and `panel/wiring.py` scales between
-  them, so the slider's top is 1 whichever way round it is wired.
+  them, so the slider's top is 1 whichever way round it is wired. **Since
+  2026-12-01's "Volume and Flashlight", below: 2600 and 0 mV.**
 - **Offset from the ADC's ground by about 0.28 V**, not traced: an input
   reading below 0 V is below the ADS1115's own ground. The check to make,
   Pi on, DC volts: black on the Pi's GND (pin 6), red on the ADC board's
@@ -2145,6 +2146,44 @@ glitches on the way, on the recorder's clock:
   sets aside a read with all 40 LOW (read from the code). The sticks,
   both directions of each down, read 0, and the 3-way knobs, both ends
   down, no position.
+
+### Volume and Flashlight (2026-12-01)
+
+The user, flying the screen arm from the panel: "can we deal with sliders
+(like zeroing at stops and stuff)". Only Arm speed did anything, as its
+three bands; Volume and Flashlight were read and published and used by
+nothing (s2's table had them planned).
+
+- **Each moves its on-screen slider in CONTROLS** (`panel.yaml`'s new
+  `levels:`), by that slider's own `set_level`, as a finger on it does:
+  so the Volume slider's level is kept across restarts as it always was,
+  and the Flashlight's reaches the real light only while the real arm is
+  flown (D-056).
+- **Only a move counts.** A slider's level goes to the station once it has
+  moved 2% (`LEVEL_STEP`, a choice) or reached an end, so a finger on the
+  on-screen slider is not undone by the ADC's noise while the panel's sits
+  still. When the panel is first heard, and heard again after going quiet,
+  all its sliders say where they are.
+- **Not in SCREEN MODE**, as s13's table has it ("Everything else:
+  Nothing"), and not while THE SCREEN IS IN CHARGE.
+- **The stops.** Each slider's ends in `panel.yaml` moved from 2700 and
+  -100 mV to 2600 and 0 mV: at least 130 mV inside what was read at the stops
+  this afternoon (above), where the old ends were 30-110 mV inside. Past an
+  end the level is held at 0 or 1, so each stop is exactly off and full
+  with that much drift in the ADC's ground offset. Arm speed's bands move
+  with them. Not re-measured: the user was asked for a sweep of each
+  slider stop to stop, and none came in that session.
+- **A slider the Pi has not read yet is not at its bottom.** The reader
+  used to fill a slider it had no reading for with 0, which would now turn
+  the volume or the flashlight off; it is NaN on `/station/panel/joy` until
+  the first reading, and nothing is sent for it. The first ADC read failed
+  in 4 of this day's 6 recordings (above).
+
+Held by `test_panel.py`; on a copy with `main`'s `gamepad.py`, `wiring.py`,
+`gamepad_input.py` and `panel.yaml`, all 13 of the new and changed slider
+tests chosen by `-k "slider or levels or small_move or each_stop"` that
+need the change failed, and the 5 older ones passed. Not yet tried on the
+panel.
 
 ### The mode knob's right: Assisted (2026-12-01)
 
