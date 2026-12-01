@@ -141,9 +141,10 @@ modes:
       head_left: heading_lock_down        # Downward
       head_middle: heading_lock_free      # Free
       head_right: heading_lock_horizontal # Horizontal
-      # The mode knob (sw2): left One joint, middle here, right Assisted,
-      # which does not exist yet and so does nothing.
+      # The mode knob (sw2): left One joint, middle here, right Assisted
+      # (since 2026-12-01, below).
       mode_left: mode JOINT_EDIT
+      mode_right: mode ASSIST
       # The speed slider (P2), in three bands.
       speed_1: speed_slow
       speed_2: speed_normal
@@ -165,6 +166,33 @@ modes:
       a1: next_joint
       square_3: go_home
       square_2: park
+      mode_middle: mode HEAD
+      mode_right: mode ASSIST
+      speed_1: speed_slow
+      speed_2: speed_normal
+      speed_3: speed_fast
+
+  # Assisted mode (D-053), the mode knob's right (the user, 2026-12-01:
+  # "knob does not turn on assisted mode"). The on-screen controls' own
+  # (schemes/default.yaml), as the F310's: Move on the far right stick,
+  # Forward and back along the path on the Forward and Backward buttons,
+  # the jaws, and the previous and next waypoint on Swing left and right.
+  ASSIST:
+    sticks:
+      none:
+        j3_x: linear_y           # Local move: left and right
+        j3_y: linear_z           #       up and down
+    hold:
+      forward: {assist_along: 1}
+      backward: {assist_along: -1}
+      a4: {gripper: 1}
+      a2: {gripper: -1}
+    press:
+      a3: assist_prev            # Swing left: the previous waypoint
+      a1: assist_next            # Swing right: the next one
+      square_3: go_home
+      square_2: park
+      mode_left: mode JOINT_EDIT
       mode_middle: mode HEAD
       speed_1: speed_slow
       speed_2: speed_normal

@@ -118,7 +118,7 @@ says: the switch puts its own mode back at once.
 | Go to rest | `park` (button 18), to the tool's rest pose (D-035) | " | None |
 | Switch joint | The next joint, wrapping | Gamepad `next_joint` | None |
 | Head switch | Point down / Free aim / Stay upright, and **it holds** (user, 2026-10-15) | `/arm_teleop/set_heading_lock` (`ground-facing`, `none`, `ground-parallel`). Since 87c2bc1 a lock holds: under it nod, swing and tilt do nothing, while turn, spin and Move stay live. It drops to `none` only when the pose cannot take it, or when the arm leaves Point the head (Go home, Go to rest, One joint) | **Not re-asserted on every report**, unlike the other switches. A lock asked for outside Point the head, or before the first joint state, is refused, so send it only in Point the head. A refused lock reports its word and then `none` at once, and each try plans for up to about 120 ms inside teleop's `/joy` callback, so re-sending on every `none` loops. Send it when the switch moves, and perhaps when the arm comes back into Point the head (section 8, question 12), rate-limited. Taking a lock can be a big move by itself: from the real arm's HOME, Stay upright moves the tip about 12 cm back and 12 cm up and turns the base 27 deg (by FK, never run on the arm) |
-| Mode switch | One joint / Point the head / Assisted | `/arm_teleop/set_mode` | Assisted does not exist: there the arm holds still and the log says so. Fly the hand is retired (D-041) |
+| Mode switch | One joint / Point the head / Assisted | `/arm_teleop/set_mode` | Assisted does not exist: there the arm holds still and the log says so. Fly the hand is retired (D-041). **Overtaken 2026-12-01** (s14, "The mode knob's right"): right is Assisted mode, D-053's, asked for as the CONTROLS list asks |
 | Pot 1 | The station's volume | The on-screen Volume slider in CONTROLS (2026-11-11, `sound.md` s11): `ControlPanel.volume.set_level`, the slider's own call, as the flashlight's slider below | None: `/station/sound/volume` exists. **Superseded 2026-11-11:** the plan here was a volume request the sound node applies to the output device (`wpctl set-volume @DEFAULT_AUDIO_SINK@`); D-033's amendment of that day says why a gain inside the station's own sound was chosen instead |
 | Pot 2 | Speed, in three bands with some hysteresis | Absolute buttons 15-17 (D-022) | Re-asserted after a restart, because every start is Normal. D-022 rejected a continuous slider; three bands that press absolute buttons is what it chose |
 | Pot 3 | Undecided | none | Read and published, used by nothing yet |
@@ -614,7 +614,7 @@ user's placing of 2026-10-24:
 | A4, bottom right | Open the gripper, while held | same |
 | The knob | Spins the gripper, for 0.15 s a click | nothing |
 | Left 3-way knob | When turned: left Point down, middle Free aim, right Stay upright | nothing |
-| Right 3-way knob | Left: One joint. Right (Assisted) does nothing | Middle: back to Point the head |
+| Right 3-way knob | Left: One joint. Right (Assisted) does nothing (**since 2026-12-01 Assisted**, s14) | Middle: back to Point the head |
 | Slider P2 | Speed, slow / normal / fast | same |
 | Sliders P1, P3 | Nothing yet (the plan: P1 volume, P3 undecided) | same |
 
@@ -2145,6 +2145,29 @@ glitches on the way, on the recorder's clock:
   sets aside a read with all 40 LOW (read from the code). The sticks,
   both directions of each down, read 0, and the 3-way knobs, both ends
   down, no position.
+
+### The mode knob's right: Assisted (2026-12-01)
+
+The user, flying the screen arm from the panel: "knob does not turn on
+assisted mode". It did nothing: `panel.yaml` mapped the right of the mode
+knob in no mode. Now it asks for `ASSIST` (`mode ASSIST`, which the GUI
+asks as its CONTROLS list does) from Point the head and from One joint,
+and `panel.yaml` has an `ASSIST` mode, the on-screen controls' own
+(`schemes/default.yaml`) as the F310's are:
+
+| Control | In Assisted |
+|---|---|
+| Move stick, far right | Local move |
+| Forward / Backward | Forward and back (`assist_along`), while held |
+| Open / Close gripper | The jaws, while held |
+| Swing left / right | The previous / next waypoint |
+| Go home, Go to rest, Help / Freeze, the speed slider | As in the other modes |
+| Mode knob | Middle: Point the head; left: One joint |
+| Aim, Tilt and turn, Switch joint, the head knob, the gripper-spin knob | Nothing |
+
+Held by `test_panel.py`: on a copy with the old `panel.yaml`, 12 of the 16
+tests chosen by `-k "mode_knob or assisted or layout_loads"` failed. Not
+yet tried on the panel.
 
 ### Not done
 

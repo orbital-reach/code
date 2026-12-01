@@ -499,12 +499,14 @@ def test_the_head_knob_sends_a_lock_when_it_moves_and_only_then(mapper, reader):
     assert feed(mapper, reader, right).presses == ['heading_lock_horizontal']
 
 
-def test_the_mode_knob_turned_left_is_one_joint(mapper, reader):
+def test_the_mode_knob_turned_left_is_one_joint_and_right_assisted(mapper, reader):
+    """Right is Assisted since 2026-12-01 (the user: "knob does not turn on
+    assisted mode"); until then it did nothing."""
+    left, right = MEASURED_KNOBS['mode']
     on(mapper, reader)
-    assert feed(mapper, reader, MEASURED_KNOBS['mode'][0]).mode == 'JOINT_EDIT'
-    # Right is Assisted, which does not exist: nothing.
-    out = feed(mapper, reader, MEASURED_KNOBS['mode'][1])
-    assert out.mode is None and out.presses == []
+    assert feed(mapper, reader, left).mode == 'JOINT_EDIT'
+    assert feed(mapper, reader).mode is None             # middle: here already
+    assert feed(mapper, reader, right).mode == 'ASSIST'
 
 
 def test_the_speed_slider_asks_for_each_speed_as_it_moves(mapper, reader):
@@ -572,6 +574,55 @@ def test_in_one_joint_the_mode_knob_middle_goes_back(one_joint, reader):
 def test_in_one_joint_the_head_knob_does_nothing(one_joint, reader):
     out = feed(one_joint, reader, MEASURED_KNOBS['head'][0])
     assert out.presses == [] and out.mode is None
+
+
+def test_in_one_joint_the_mode_knob_right_is_assisted(one_joint, reader):
+    assert feed(one_joint, reader, MEASURED_KNOBS['mode'][1]).mode == 'ASSIST'
+
+
+# --- Assisted (2026-12-01) ------------------------------------------------------------
+
+@pytest.fixture
+def assisted(mapper, reader):
+    mapper.set_mode('ASSIST')
+    on(mapper, reader)
+    return mapper
+
+
+def test_in_assisted_the_move_stick_is_local_move_and_the_others_do_nothing(assisted, reader):
+    """As on the screen (schemes/default.yaml's ASSIST) and the F310's."""
+    up, _, left, _ = MEASURED_STICKS['j3']
+    assert driven(feed(assisted, reader, up)) == {'linear_z': 1.0}
+    feed(assisted, reader)
+    assert driven(feed(assisted, reader, left)) == {'linear_y': 1.0}
+    for stick in ('j1', 'j2'):
+        feed(assisted, reader)
+        assert driven(feed(assisted, reader, MEASURED_STICKS[stick][0])) == {}
+
+
+@pytest.mark.parametrize('button, semantic, value', [
+    ('forward', 'assist_along', 1.0), ('backward', 'assist_along', -1.0),
+    ('a4', 'gripper', 1.0), ('a2', 'gripper', -1.0),
+])
+def test_in_assisted_forward_and_backward_go_along_the_path(assisted, reader, button,
+                                                           semantic, value):
+    assert driven(feed(assisted, reader, MEASURED_BUTTONS[button])) == {semantic: value}
+
+
+@pytest.mark.parametrize('button, presses', [
+    ('a3', ['assist_prev']), ('a1', ['assist_next']),      # Swing left / right
+    ('square_3', ['go_home']), ('square_2', ['park']), ('big', ['halt']),
+    ('square_1', []),                                      # Switch joint
+])
+def test_in_assisted_the_presses(assisted, reader, button, presses):
+    assert feed(assisted, reader, MEASURED_BUTTONS[button]).presses == presses
+
+
+def test_in_assisted_the_mode_knob_goes_back_or_to_one_joint(assisted, reader):
+    left, right = MEASURED_KNOBS['mode']
+    assert feed(assisted, reader, right).mode is None      # turned to here
+    assert feed(assisted, reader).mode == 'HEAD'
+    assert feed(assisted, reader, left).mode == 'JOINT_EDIT'
 
 
 def test_going_home_big_stops_and_square_3_cancels(mapper, reader):
