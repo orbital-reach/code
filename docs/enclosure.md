@@ -4,8 +4,9 @@
 > build. Nothing in this file was measured.** Where the user said "I believe",
 > this file says so too. Where another doc already recorded part of the
 > hardware, it is cited here, and that doc wins on details. Its claims were
-> checked against this description the same day, and the one place where the
-> two differ is in s7. When something here is measured or corrected, say so
+> checked against this description the same day. The one place where they
+> differed, the flashlight's ESP32, the user settled the same day, and the
+> two now agree (s7). When something here is measured or corrected, say so
 > in this banner, with the date.
 
 The rest of `docs/` covers each device on its own (the cameras, the lights,
@@ -146,7 +147,7 @@ run".
 | Plug | What is plugged into it (the user, 2026-12-01) | What the other docs say |
 |---|---|---|
 | Cameras, node 1 | the camera Pi's power, and one USB strip's power ("I believe") | agrees: the cameras are on a self-powered USB hub with its own brick (`camera-pipeline.md`, `camera-pi-runbook.md`). Comes back on by itself after a power cut |
-| Arm, node 2 | the myCobot's power, the flashlight's ESP32, and another USB hub's power ("I think") | **differs on one point**: `lidar.md` s18 and `flashlight.md` s10 have the flashlight's ESP32 and the lidar on a self-powered USB strip on the arm's Jetson, so the ESP32 may be powered through that hub rather than having a cord of its own on the plug. Not checked. Stays off after a power cut until the station switches it on (`mycobot-hardware.md` s13) |
+| Arm, node 2 | the myCobot's power, and a USB hub's power ("I think"). The flashlight's ESP32 has no cord of its own on the plug: it plugs into the USB hub on the arm's Jetson (the user, later the same day, "I believe") | agrees: `lidar.md` s18 and `flashlight.md` s10 have the flashlight's ESP32 and the lidar on a self-powered USB strip on the Jetson. That the hub powered from this plug is that strip is inferred, not checked. Stays off after a power cut until the station switches it on (`mycobot-hardware.md` s13) |
 | Lights, node 3 | the 24 V supply for the LED strips, and the LED controller ESP32's power ("I believe") | agrees: `led-strips/README.md`, "The plug" (the user, 2026-11-24). Stays off after a power cut |
 
 Each plug has a button on its side that cycles its power by hand. There
@@ -165,8 +166,8 @@ size or its floor moves, that file is what has to follow.
 ## 9. Not known yet
 
 - The lower chamber's depth, and the box's real inside dimensions (s3).
-- Whether the flashlight's ESP32 has its own cord on the arm's plug or is
-  powered through the Jetson's USB strip (s7).
+- Whether the USB hub powered from the arm's plug is the Jetson's strip,
+  the one the flashlight's ESP32 and the lidar plug into (s7).
 - What the camera plug's "USB strip" is, if it is not the cameras' hub (s7).
 - The door's and the lid's locks: what kind, and whether anything should
   ever read them (s4, s5).
