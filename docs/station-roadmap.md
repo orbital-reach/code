@@ -4218,9 +4218,9 @@ manual". Branch `manual-parts-tags`.
   the page the manual's own Manual icon opens, else the website, and the
   message strip says it needs internet (`arm_station/manual.py`,
   `test_manual.py`)
-- [ ] Each part's PDF read back by the real detector as its number at its
-  size: written (`test_each_part_seeds_tag_pdf_is_its_own_number_at_its_own_size`),
-  SKIPPED on the dev laptop, which has no `pdftoppm`
+- [x] Each part's PDF read back by the real detector as its number at its
+  size (`test_each_part_seeds_tag_pdf_is_its_own_number_at_its_own_size`):
+  passed on the dev laptop once `poppler-utils` was installed, 2026-12-01
 - [ ] Print the tags, stick them on, and scan each on the station
 - [ ] The manual line clicked on the station host: run only offscreen, with
   `xdg-open` faked. Whether the browser comes up over a full-screen
