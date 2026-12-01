@@ -4673,6 +4673,91 @@ hand does not save the fingerprint, so the next start builds again (about
 7 s). Not covered: the Power Switches icon and `panel_keeper` source
 `install/` without this, and `run_robot.sh` and `run_sim.sh` too.
 
+### Lessons from SET HOME anywhere (2026-11-30, D-044 amended)
+
+The operator: once the real arm's floor went up 70 mm, SET HOME refused
+every home, "and it never hit the floor before". PARK now plans its way down
+when its straight line from HOME would dip lower than the rest pose, and
+neither SET checks that line (D-044, `b6fb376`).
+
+**"It never hit the floor before" was true, and proved nothing.** The check
+had never fired because it compared against a floor 70 mm too low: until
+the floor went up, PARK's line was held to 0.010 m in `base_link`, 60 mm
+under the real floor (0.070, ESTIMATED). Against the arm's meshes, with the magnet's
+rest pose, 51 of the 71 lines it then refused (of 300 random homes inside
+the walls) take the arm itself under the real floor, and the median of the
+71 goes 17 mm under it. Switching the check off, the fix the report points
+at, would have sent PARK there. When a safety check starts refusing after
+its limits move, measure whether it is right before loosening it.
+
+**The collision boxes are not the arm.** Teleop's checks use the URDF's
+boxes, which are bigger than the arm: at the magnet's rest pose the lowest
+box corner is at 0.0790 m and the lowest point of the meshes at 0.0846 m,
+link4 both. Whether a path really reaches the floor is a question for the
+meshes. `scripts/park_way_survey.py` places every link's visual mesh by FK
+(its convex hull) and answers it, read-only, on a private domain, with
+teleop's own `_advance_park_plan` for the planned way. It checks itself
+first: link1's mesh bottom (0.0674 m, as `enclosure.yaml` has it) and its
+tool point against KDL's (0.000 mm off). Committed after the fix, it gave
+the first run's numbers again: 625 drawn, 71, 51, -17.0 mm, 30 of 30
+planned, +14.6 mm. `--home j1 .. j6` does one home: the shipped HOME's line
+dips 3.0 mm by the boxes and stays 10.9 mm over the floor by the meshes,
+14.5 s at SLOW, where the planned way takes 27.8 s.
+
+**Said to the user: the station's logs "were in `/tmp` and were lost when
+this machine rebooted".** This laptop, `orbitalreach-latitude`, flies no real
+arm: its `ros.env` holds only `ROS_DOMAIN_ID`, and SET HOME is greyed on
+the screen arm. The refusals came from the machine that flies the real arm,
+which this reboot did not touch; its stack's output is in
+`${TMPDIR:-/tmp}/arm_station_stack.log` there (`arm_stack.sh`), and ROS's
+copy under `~/.ros/log`. The session had said so itself earlier ("the
+refusal logs are on the station host, not here"), and the closing summary,
+written from memory, contradicted it. Corrected to the user the next turn.
+Before saying a report's evidence is gone, name the machine it came from.
+
+**`ament_flake8 <file> | tail -3` hid its own findings.** A lint loop over
+the changed files read `Checked files:` and `* test/test_floor_height.py`,
+the list `ament_flake8` prints LAST, and the `No problems found` under it
+was the next command's, `ament_pep257`'s. The two import-order findings
+were above the cut, and the exit status, 1, went unread:
+
+```
+./test/test_floor_height.py:33:1: I100 Import statements are in the wrong order. 'from test_park import Arm, TICKS' should be before 'import xacro'
+```
+
+The package's `test_flake8` failed the whole suite on them. The first
+explanation, that one file is linted without the package's settings, was a
+guess: on a scratch copy with the old order, `ament_flake8` on the one file
+exits 1 and prints both. A linter's findings come first: read its exit
+status, and never cut its output from the end (the trap table's `| head`
+row, from the other end).
+
+**pytest's summary line can lose its whole message.** Written to a file,
+pytest 7.4.4 fits its `FAILED` lines to 80 columns, and when a test's name
+alone is longer it adds no message at all: the 24 launcher failures in the worktree (no
+`install/`) showed no reason at all, and `grep -c 'install is missing'` over
+those lines read 0. With `install` linked to `~/arm_ws/install`, the same
+file passed 103 of 103. Reproduced with a throwaway test: a short name's line,
+80 characters, ends `- AssertionError: install is missing...`; a long
+name's, 94, ends at the name; `COLUMNS=300` gives both whole. `--tb=line` named the missing install on 16
+of the 24; the run with `install` linked settled all of them. The same cut
+as "A shortened line on your screen is not a shortened error", above, on
+`FAILED` lines.
+
+**A hash with one digit too many.** `git merge --no-edit 89f8eab8
+>/dev/null 2>&1` exited 1, and the redirect hid why: no such commit. It read
+for a moment as the conflict expected, until `git status` was clean and
+`MERGE_HEAD` absent. Take a hash from `git rev-parse`, never retyped, and
+do not send a merge's words to `/dev/null`.
+
+**The fast-forward gate held.** `main` moved from `f25a9c6` to `f3c7238`
+while the branch was being committed, and to `89f8eab` between the merged
+commit's tests and the fast-forward; `test "$(git rev-parse main)" =
+<the commit merged in>` refused. The second merge met a conflict, both
+sides' new roadmap sections in one place, resolved by keeping both and
+checked against each parent with `diff` (no line of either lost), then
+tested again before the fast-forward.
+
 ## 5. What the Pi actually has
 
 ```

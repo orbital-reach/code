@@ -4095,6 +4095,9 @@ D-044 has the measurements and the change.
   longer promise "straight down"
 - [x] Tests, and four breaks on a copy each caught (D-044); the arm_teleop
   suite: 1102 passed, 1 skipped, 4 xfailed
+- [x] `scripts/park_way_survey.py`: the measurement, by the meshes, re-runnable
+  (`--home j1 .. j6` for one home); `station-gui-testing.md` s4, "Lessons
+  from SET HOME anywhere"
 - [ ] On the real arm: SET HOME somewhere new with the magnet, then GO TO
   REST POSE, watching the way down (with the magnet, 27.8 s from the
   shipped HOME, where the line took 14.5 s)

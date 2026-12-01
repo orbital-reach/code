@@ -2694,7 +2694,8 @@ turned from the shipped one was refused by the same 3.0 mm. With the floor
 at z 0 the line was held to 0.010 m, and cleared it by 66 mm.
 
 The check was mostly right. Measured 2026-11-30 with the arm's visual meshes
-(a scratch reader, checked against link1's 0.0674 m and KDL's tool point),
+(`scripts/park_way_survey.py`, which checks itself against link1's 0.0674 m
+and KDL's tool point, and gives these numbers again),
 the magnet rest pose and the real floor (0.070 m, ESTIMATED), over 300
 random homes inside the walls: 71 were refused, and on 51 of those 71 lines
 the arm's own shape goes under the floor (the median of the 71, 17 mm
