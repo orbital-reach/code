@@ -136,3 +136,7 @@ objects and from the simulation's things: do not link them. Since
 2026-12-01 most parts have a seed object in the station too, a copy of
 its name and words with its own picture and tag, and no file shared: a
 part renamed here is renamed there by hand, if at all.
+
+Both were written from the team's 3D Model Catalog (2026-11-16), kept
+here at `additional cad/3D_Model_Catalog.docx`: each part's size,
+material, source and pictures, and the Moon floor's laying steps.
