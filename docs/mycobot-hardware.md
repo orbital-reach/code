@@ -25,6 +25,9 @@
 > which did not fire: joint 2 had gone unreadable (D-036). Why it goes
 > unreadable is a HYPOTHESIS, marked as such. Contact detection is
 > switched OFF since 2026-10-13, the operator's decision.
+>
+> Section 15 (2026-12-01) is FORWARD-LOOKING: `scripts/new_arm_setup.py`,
+> which sets up a replacement arm, tested against a fake arm only.
 
 The real arm, and the one machine in this project we did not build. Everything
 before it — the URDF, the controllers, `cartesian_teleop`, the station GUI — was
@@ -232,6 +235,7 @@ change is made.** A change with no row is a change we cannot promise to reverse.
 | 19 | **the gripper's servo (id 7), not the Jetson:** its acceleration, register 41, from 20 to 50 and then 100, for one watched trial of whether the jaws answer sooner (`docs/gripper-handoff.md`, "The servo's motion profile"). ASSUMED, not checked: 41 is in the servo's RAM (the usual Feetech STS layout puts 40 onward there), so it would not survive a power cut; and Elephant's firmware may rewrite it on every gripper command, which the trial reads back to find out | ~~PLANNED 2026-10-13, written before the change~~ **MADE AND UNDONE 2026-10-13 23:00**, on the operator's pasted go-ahead. Written 50, read back 50 - and the next gripper command put it back to 20: **Elephant's firmware writes 20 with every gripper command**, so it cannot be set once. Then written 20 ms AFTER each command (50 twice, 100 three times): it held for the whole move and the jaws answered sooner (`gripper-handoff.md`). Restored: written 20, read back 20. The arm's log shows only register 41 of servo 7 written, values 50, 100, 20 | `set_servo_data(7, 41, 20)` through the relay, then read register 41 back as 20 and compare servo 7's registers 16-47 with the read of 2026-10-13 22:50 (P 32, D 8, I 0, acceleration 20, goal speed 1000, goal time 300). Undo by **writing**; if it reads 20 after a power cycle that only confirms the RAM assumption |
 | 20 | **the gripper's servo (id 7), by the station - and KEPT:** `mycobot_bridge` writes register 41 (acceleration) = 100 about 20-40 ms after EVERY gripper command, because Elephant's firmware writes 20 with each one (row 19). Nothing persists that the firmware does not overwrite itself: the next gripper command puts 20 back, and the register is RAM by the usual STS layout (ASSUMED) | **MADE 2026-10-13**: built into install (`ee42145`, `124961b`) after a watched A/B on the arm through the station's path (71 writes, all answered) and the operator's "do what you think is best". Written before the install | On a running station: `ros2 param set /mycobot_bridge gripper_acceleration 0` (the writes stop; the next gripper command puts 20 back). For good: `GRIPPER_ACCELERATION = 0` in `mycobot_bridge.py`, or revert `ee42145`. To put 20 back at once: `set_servo_data(7, 41, 20)` through the relay, read back 20 |
 | 21 | **the Jetson itself:** user `er` added to the `dialout` group, so the electromagnet's relay (`arm_hardware/magnet_relay.py`, piped in over ssh, writes nothing) can open the ESP32 on the base USB port as `/dev/ttyUSB0`, which udev gives to `dialout` (`50-udev-default.rules`). `er` was in `tty`, `uucp` and `sudo`, not `dialout` (read-only check, 2026-10-13). D-037, `docs/electromagnet.md` | ~~PLANNED~~ **MADE 2026-10-13**, on the operator's pasted OK, after this row was committed (`876fa83`): `sudo -n usermod -aG dialout er`, exit 0; a fresh login then listed `dialout`, and `getent group dialout` read `dialout:x:20:er` | `sudo gpasswd -d er dialout` on the Jetson; takes effect at the next login, which every ssh session is |
+| 22 | **a REPLACEMENT arm's Jetson, by `scripts/new_arm_setup.py`** (section 15): rows 1 and 21 made again on the new arm (the station's key in `authorized_keys`, `er` in `dialout`); a NetworkManager profile `laptop-direct`, manual `192.168.50.2/24`, IPv6 off, autoconnect priority 100, on its wired device, as this arm's group-member profile (section 2); and, only if its image does not let `er` run `sudo -n shutdown -h now`, `/etc/sudoers.d/orbital-reach-shutdown` allowing that one command | **PLANNED 2026-12-01**, written before the script has run on any arm. Each item is done only when missing; the script's log in `~/.local/share/arm_station/new_arm_setup/` says which were | on the new arm: `sudo nmcli connection delete laptop-direct` (the arm then takes the router's DHCP address, and the station no longer finds it at `192.168.50.2`), `sudo rm /etc/sudoers.d/orbital-reach-shutdown` if the log says it was added, `sudo gpasswd -d er dialout`, and the line ending in the station's name deleted from `~/.ssh/authorized_keys` |
 
 **A row's number is taken by committing it**, as a decision number is
 (CLAUDE.md). On 2026-10-13 an approval text quoted row 20 while a peer
@@ -4440,3 +4444,139 @@ size of the gap from zero. A push that lifts a joint against gravity has
 to cancel that first. And a summary taken from each rest's first read
 (1.49 deg at most) did not show what the replay of every read did; label
 an event by when it fired, not by when its stretch began.
+
+---
+
+## 15. Replacing the arm: `scripts/new_arm_setup.py` (2026-12-01)
+
+> **STATUS: FORWARD-LOOKING.** The script was written on the dev laptop and
+> tested there against a fake arm (`src/arm_station/test/test_new_arm_setup.py`,
+> 24 tests; nine breaks of a copy, each caught, the unbroken copy passing).
+> **It has not been run against a real arm, old or new.** The first run should
+> be `--check` on the old arm with the station closed: it changes nothing, and
+> every line should pass. Then this banner gets that run's date.
+
+The user, 2026-12-01: the arm's servos may wear out one day, and a new arm
+would be bought and swapped in, by someone who may be inexperienced, with no
+internet and only the trailer's network. So: one script on the station
+computer that puts on a new arm what the station needs, and checks it. The
+teachers' manual has the step by step ("Replace the arm", in Fix & maintain),
+the cords ("The arm's cords") and the printed end ("The arm's printed end").
+
+### What the station needs from an arm
+
+A new myCobot 280 JN arrives with Elephant's image and nothing of ours. What
+this arm had that a factory one does not:
+
+| | Why the station needs it | Where it was recorded |
+|---|---|---|
+| the station's SSH key in `er`'s `authorized_keys` | every station program reaches the arm by ssh with `BatchMode=yes`, which never asks for a password | undo row 1 |
+| `er` in `dialout` | the flashlight's board and the lidar's adapter are `/dev/ttyUSB*`, group `dialout` | undo row 21 |
+| `192.168.50.2/24` on its wired port, in a saved manual profile | `MYCOBOT_HOST` in `ros.env`, and `arm_power`'s and Power Switches' defaults, name it; a factory arm takes what the router's DHCP gives | section 2, 2026-10-07: a group member's `laptop-direct` profile |
+| `sudo -n shutdown -h now` | SHUT DOWN halts the Jetson before cutting its plug (D-024) | section 3: Elephant's image gives `er` passwordless sudo for everything |
+
+And what Elephant's image provides, which the script checks but cannot
+supply: `~/pymycobot/demo/Server_280.py` with `MycobotServer(host, port,
+serial_num, baud)`, which `scripts/jetson_relay.py` imports (section 4);
+`/usr/bin/python3` with pyserial; and the desktop's automatic login, whose
+autostart unlocks `/dev/ttyTHS1` (section 13).
+
+**On the station computer**, the arm's address keeps its old host key in
+`~/.ssh/known_hosts`, and ssh then refuses the new arm outright (`Host key
+verification failed`, under `BatchMode`). Every other computer that reaches
+the arm by ssh (a laptop used for these notes, say) needs `ssh-keygen -R
+192.168.50.2` and `ssh-copy-id er@192.168.50.2` by hand; the script fixes
+only the computer it runs on.
+
+### What the script does
+
+Six steps, each item checked first and done only when missing, so a second
+run after a failure picks up where the first stopped:
+
+1. **This computer**: the station closed (`ps -C` on its programs' names), an
+   SSH key (made with `ssh-keygen` if there is none), and an address on the
+   arm's network (`192.168.50.220`, on the router's adapter since
+   2026-11-30, `control-panel.md` s11).
+2. **Find the arm.** If the station's key already opens an arm at
+   `MYCOBOT_HOST`, that one, after a search of the same networks for a
+   second arm: **an arm already set up plus another one stops the run**,
+   because that is the old arm still connected, and moving the new one to
+   its address would put two machines on it. Otherwise a search of every
+   network on that interface no bigger than a /24 (the router's
+   `192.168.0.0/24` and `192.168.50.0/24`): a host that answers ssh and
+   has an NVIDIA MAC prefix (`00:04:4b`, `3c:6d:66`, `48:b0:2d`; this arm's
+   is `3c:6d:66`), or answers VNC with an Ubuntu ssh banner (section 2's
+   signals). `--address` skips the search.
+3. **Log in** with `er`'s password, typed once (`getpass`; handed to ssh by
+   an askpass helper, never logged), against a throwaway `known_hosts`.
+   The station's key goes into `authorized_keys`, and a key login is tried
+   before anything else.
+4. **Set it up**: read its facts (one read-only bash script); `usermod -aG
+   dialout er`; the sudoers line, only if `sudo -n -l shutdown -h now`
+   fails, checked with `visudo -cf` before it is installed; then the
+   address. The address change cuts the ssh session that asks for it, so
+   it runs detached on the arm (`setsid nohup`, two seconds later), as
+   `nmcli connection add type ethernet ifname <the wired device> con-name
+   laptop-direct ipv4.method manual ipv4.addresses 192.168.50.2/24
+   ipv6.method disabled connection.autoconnect yes
+   connection.autoconnect-priority 100`, then `nmcli connection up`. The
+   script then logs in at `192.168.50.2` with the host keys it read in the
+   facts pinned, so the machine that answers there is proved to be the one
+   it set up. Then the station's `known_hosts` (the path `ssh -G` gives)
+   loses the address's old key (`ssh-keygen -R`) and gets the new ones.
+   The priority 100 is the one difference from the old arm's profile: so
+   that any saved profile on a new image loses to it at boot.
+5. **Restart**, asked first: `shutdown -r now`, wait for ssh to go and come
+   back, and require `/proc/uptime` shorter than the time since the
+   command. This is the only proof the address survives a boot.
+6. **Check**, read only: the relay's file and its constructor's arguments
+   (imported with `python3 -B`, so no `.pyc` is left); the motor port ready
+   (`nvgetty` finished and the port readable and writable, section 13,
+   waiting up to 180 s); then a short Python 3.8 script straight down
+   `/dev/ttyTHS1`, as `mycobot_probe.py` does on the arm, calling only
+   `is_power_on`, `get_system_version`, `get_atom_version`,
+   `get_error_information`, `get_angles` and `get_servo_voltages`. The
+   versions are compared with this arm's (Ubuntu 20.04.6, Python 3.8.10,
+   pyserial 3.4, pymycobot 4.0.4b5, firmware 7.3); a difference is a
+   warning to tell the team, not a failure. Then the USB things: each
+   `host: jetson` camera in `cameras.yaml` at its port path, with any
+   camera found elsewhere named by its `by-id` product name and port; the
+   flashlight's board as `flashlight.toml` names it; the lidar's CP2102N.
+
+Every run writes a log to `~/.local/share/arm_station/new_arm_setup/`.
+Exit 0 ready, 1 problems found, 2 stopped before the end.
+
+**Nothing is commanded to move**: `test_the_motor_check_only_reads` holds
+the motor script to getters, reached by name.
+
+### What the script cannot carry over
+
+These were measured on this arm, and a new one's servos may differ:
+
+- **Zero positions.** Saved HOME and rest poses (`rest_poses.yaml`, the
+  operator's saved HOMEs) and every PARK pose are joint angles. A new arm,
+  calibrated at Elephant's factory, should put the same angles close to the
+  same place; how close is not known. **Watch the first GO HOME and PARK
+  with a hand near STOP**, and look at the plate against the arm and the
+  table in PARK (`arm-end.md` s4 already finds it close).
+- **The bridge's lead and dead-zone sizes** (section 12) and **joint 1's gap
+  limits** (D-066), sized from this arm's servos at their factory gains.
+- **The flexible gripper's calibration** (undo row 18) is in the gripper's
+  own servo and moves with the gripper. A new gripper needs its own.
+
+### Not known yet
+
+- Whether a new arm from Elephant ships the same image. The tables in
+  section 1 list three; a newer `pymycobot` or `Server_280.py` may change
+  what `jetson_relay.py`'s replacement `read()` relies on. The script says
+  which versions differ.
+- Elephant's default password for `er` is not recorded in these notes.
+- Which of the arm's USB sockets the strip goes into: the cameras' port
+  paths say `usb-0:2.3`, the onboard hub's port 3, and which socket on the
+  base that is was never written down. The script's camera lines are the
+  test: move the strip until both cameras are found.
+- **Noticed, not checked:** `jetson_relay.py` is started as `python3 -`,
+  without `-B`, and imports `Server_280` from `~/pymycobot/demo`, so Python
+  may have written `~/pymycobot/demo/__pycache__/Server_280.cpython-38.pyc`
+  on the arm the first time, unless the directory was not writable or one
+  was there already. Not looked at on the arm.
