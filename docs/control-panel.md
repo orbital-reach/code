@@ -2400,8 +2400,8 @@ the OptiPlex's clock by `/proc/uptime` read over SSH (to within 0.7 s).
 - **The OptiPlex woke before any packet went.** Its first journal line is
   21:00:02 and `eno1: NIC Link is Up` 21:00:10; the Pi's link at 20:59:38
   is very likely its firmware starting. So something else switched it on,
-  very likely its power button, as the instructions said after about two
-  minutes (inferred, not asked).
+  its power button, as the instructions said after about two minutes
+  (the user, asked afterwards).
 - **So with the OptiPlex off, `eno1` had no power**: a port armed for
   Wake-on-LAN keeps its link. `Wake-on: g` and NetworkManager's `magic`
   are the operating system's half; whether the port is powered while off
@@ -2409,6 +2409,20 @@ the OptiPlex's clock by `/proc/uptime` read over SSH (to within 0.7 s).
   settings: not read here, inferred). The check after a change: the Pi's
   `dhcpcd ... eth0: carrier acquired` while the OptiPlex is off, or the
   port's light.
+- **The BIOS, read and changed from Linux (21:12).** The OptiPlex's BIOS
+  settings are files under
+  `/sys/class/firmware-attributes/dell-wmi-sysman/attributes/`, each
+  `current_value` readable by root only, and no BIOS admin password is
+  set (`authentication/Admin/is_enabled` 0). The user, with `sudo`, read
+  `WakeOnLan=Disabled`, `DeepSleepCtrl=S4AndS5` and `EmbNic1=Enabled`,
+  then wrote `LanOnly` and `Disabled` into the first two;
+  `pending_reboot` read 1, so they apply at the next boot. To read them:
+
+  ```bash
+  sudo sh -c 'cd /sys/class/firmware-attributes/dell-wmi-sysman/attributes; for a in WakeOnLan DeepSleepCtrl EmbNic1; do echo "$a=$(cat $a/current_value)"; done'
+  ```
+
+  Reboot once, read them again, then switch 1 off and on. Not yet done.
 - **Automatic login worked**: 21:00:07, `gdm-autologin ... session opened
   for user orbitalreach`, with `gkr-pam: couldn't unlock the login
   keyring` (no password at an automatic login: anything that wants the
@@ -2436,7 +2450,8 @@ the OptiPlex's clock by `/proc/uptime` read over SSH (to within 0.7 s).
   evening:** the user flew the screen arm from the panel through the
   station opened from the icon, and switch 2 opened and closed it (above).
 - Waking the OptiPlex from off: its port had no power (above, "Switch 1
-  end to end"). The BIOS, then the test again.
+  end to end"). The BIOS is changed, pending a reboot (above); then the
+  test again.
 - The Pi's lights: the sender drives none until the 595 pins are checked.
 - FORCE SHUT DOWN and SHUT DOWN ANYWAY from the panel: the PIN is typed.
   An on-screen keypad the sticks can press is waiting on the user's
