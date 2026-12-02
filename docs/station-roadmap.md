@@ -4286,6 +4286,45 @@ manual". Branch `manual-parts-tags`.
 - [ ] A station whose teachers already used one of 479-496 skips that seed
   for good, as for Sound Hunt's; no station's objects folder was looked at
 
+## The TOOL dropdown without the real arm · `BUILT 2026-12-01` (D-083), not yet run from the icon
+
+The user, on a laptop with no real arm: "i want to be able to change the
+end effector in sim too ya know. dont need real arm for that". The
+dropdown is shown once a tool is said, and only `arm_power` said one,
+which starts only where the real arm and its plug are configured.
+
+- `power/screen_tool.py`, entry point `screen_tool`: says the screen arm's
+  tool on `/station/arm/tool` and `/station/arm/fitted_tool`, and answers
+  `/station/arm/tool_request` by saving it and running `arm_stack.sh mock`
+  with it, only while `arm_stack.sh status` says mock. Never a word on
+  `/station/arm/power`.
+- `run_station.sh`: started as an `elif` on `arm_power`'s start, where
+  `ARM_CONFIGURED` is mock and the station runs its own stack; its log is
+  `$TMPDIR/arm_station_screen_tool.log`. `lib_sim_procs.sh`: in the
+  teardown's list.
+- `ui/views.py`: `TOOL_CONFIRM_SCREEN`, without "Only do this with that tool
+  fitted", where `ARM_STATION_REAL_ARM` is false (`station_app.py`).
+
+**Evidence, on `orbitalreach-latitude` (the laptop) 2026-12-01**, branch
+`sim-tool`, domain 212 with `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, snap
+env stripped, from the worktree's `src/arm_station`: `test_screen_tool.py`
+17 passed, one of them the node itself on that domain against a stand-in
+`arm_stack.sh` (the tool said latched, a request answered with `mock lidar`,
+the choice saved in a scratch config, no publisher on
+`/station/arm/power`). Nine broken copies, the unbroken copy first (17
+passed), each caught by its own test: no `WITH_STACK` check, `else` for
+the `elif`, the tool passed when none was set, no stack-mode check, a
+power publisher, no publish before the swap, no save, the old confirmation
+always, and the teardown without it. The whole suite: 3675 passed, 1
+skipped, 24 failed, all `test_station_launcher.py`'s `sim-tool/install is
+missing` (a worktree has no `install/`); with `install` linked to
+`~/arm_ws/install` for that run alone, `test_station_launcher.py` and
+`test_screen_tool.py` 126 passed.
+
+- [ ] Opened from the icon on a machine with no real arm, and a tool
+  picked: the dropdown, the arm on the screen and the twin all follow
+- [ ] Block code's "use the" on such a machine (still refused, D-057)
+
 ## Switches flipped at any moment · `BUILT 2026-12-01` (D-084), not yet run on the panel
 
 The user: "we cant assumeth switch wont be flipped multiple times at in

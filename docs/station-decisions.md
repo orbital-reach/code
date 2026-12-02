@@ -5200,6 +5200,73 @@ nothing is put right, and the refusal stands as before); a plug that says
 OFF again after a confirmed ON, with its computer still answering; or the
 reverse lie seen.
 
+### D-083 · The TOOL dropdown on a station without the real arm
+*2026-12-01. On branch `sim-tool`; tested by unit tests, a node test on a
+private domain against a stand-in `arm_stack.sh`, and broken copies. Not yet
+run from the icon, nor seen on a screen.*
+
+The user, with the station open on `orbitalreach-latitude`, which has no
+real arm: "i started gui and i dont see any options to change end effector.
+this is on laptop not connected to system -- could that be why?" Then, to
+the answer that the tool could be set in `ros.env` before a start: "not
+good. no like choose at startup. i want to be able to change the end
+effector in sim too ya know. dont need real arm for that".
+
+Why it was missing: nobody chose it. D-031 made `arm_power` the dropdown's
+answerer, because it already did every stack swap; `run_station.sh` starts
+`arm_power` (D-024) only where ros.env names the real arm and its plug; and
+the dropdown is hidden until a tool is said. D-057 recorded the result for block code
+("Where no arm_power runs, nothing can restart the stack with a tool")
+without giving a reason for it.
+
+- **A node of its own, `screen_tool`, not `arm_power` without a plug.**
+  Every state `arm_power` has is a report on `/station/arm/power`, and the
+  GUI reads any report there as `arm_power` being present: the arm's power
+  button is shown from the first one, and reads TURN ARM ON once one says
+  OFF (`control_panel.py`, `_draw_arm_power`).
+  `screen_tool` says only the tool, on `/station/arm/tool` and
+  `/station/arm/fitted_tool` alike (the arm on the screen is the only arm),
+  and answers `/station/arm/tool_request` by saving the choice, as
+  `arm_power` does, and running `arm_stack.sh mock` with it.
+- **Started where ros.env configures no real arm** (`ARM_CONFIGURED` mock)
+  **and the station runs its own stack**: an `elif` on `arm_power`'s
+  start in `run_station.sh`. Not where the real arm is configured with no
+  plug: that station connects the real arm at launch (D-039), and a mock
+  swap would take it down.
+- **It swaps only a stack `arm_stack.sh status` calls mock**, read before
+  each swap. Anything else (a real stack, or none under `--no-stack`)
+  changes nothing.
+- **The choice is saved** in `~/.config/arm_station/tool`, as D-031's is,
+  so the next start opens with it. On a machine with no real arm that file
+  describes only the screen arm.
+- **The PIN stays** (D-032 names the dropdown); nothing here argued for an
+  exception. **The confirmation's words differ:** without the real arm it
+  does not say "Only do this with that tool fitted"
+  (`TOOL_CONFIRM_SCREEN`, chosen from run_station.sh's
+  `ARM_STATION_REAL_ARM`).
+- **Not greyed while it restarts.** The GUI greys the dropdown from
+  `arm_power`'s BUSY states, and `screen_tool` reports none. A request that
+  arrives during a swap is kept, and the last one is done after it.
+- **With no tool said** (no saved choice, no `ARM_END_EFFECTOR`), the stack
+  carries `robot.launch.xml`'s own default, and `screen_tool` says that,
+  `adaptive_gripper`; `test_screen_tool.py` reads the launch file and holds
+  the two together. The first change starts the screen arm the way the
+  station host's screen arm starts (`arm_stack.sh`'s `select_arm`, mock):
+  with the real arm's HOME and PARK, its rest poses read-only, the flange
+  camera's frames, and no wrist bracket.
+
+**Not built:** block code's "use the" on these machines, which still says
+at once that the station cannot change the tool (D-057); and the dropdown
+greyed during a swap.
+
+**Rejected:** setting the tool in ros.env before a start (what the user
+turned down); `arm_power` started everywhere (the GUI would show TURN ARM
+ON on every laptop).
+
+**What would overturn it:** the GUI telling an `arm_power` with no real arm
+apart from one with it, which would let one node serve both; or a machine
+whose screen arm must not keep its tool between starts.
+
 ### D-084 · The startup switches end where they are left, however a child flips them
 *2026-12-01. On branch `switch-flips`; tested offscreen only, never yet
 run on the panel, its Pi or the OptiPlex. The windows, before and after,

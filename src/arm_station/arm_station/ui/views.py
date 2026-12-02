@@ -246,6 +246,11 @@ TOOL_SCREEN_TOOLTIP = ('The real arm has: {fitted}. Block code has given the '
 TOOL_CONFIRM = ('Change what is on the arm to: {name}?\n\n'
                 'The station restarts the arm\'s controls with it. The arm '
                 'stays where it is. Only do this with that tool fitted.')
+# Where no real arm is configured (D-083) the arm on the screen is the only
+# arm, and nothing has to be fitted by hand.
+TOOL_CONFIRM_SCREEN = ('Change what the arm on the screen has to: {name}?\n\n'
+                       'The station restarts the arm\'s controls with it. '
+                       'The arm stays where it is.')
 # The arm's poses for the tool fitted, its home and its rest, in one menu
 # (D-044): four buttons did not fit the ARM VIEW's title row beside the
 # others. GO HOME is offered on either arm, once the controls are; the rest
@@ -407,8 +412,9 @@ class OpsView(QWidget):
     # Asks the lidar's cloud_builder to start over. Only asks: the cloud in
     # the ARM VIEW emptying is the answer.
     lidar_clear_requested = pyqtSignal()
-    # Asks arm_power to restart with another tool on the flange (D-031).
-    # Only asks: the dropdown moves when arm_power says the tool did.
+    # Asks arm_power to restart with another tool on the flange (D-031), or
+    # screen_tool where no real arm is configured (D-083). Only asks: the
+    # dropdown moves when the node says the tool did.
     tool_requested = pyqtSignal(str)
     # Manual, Semi-auto or Automatic scanning (lidar_mode.SCAN_MODES): the
     # operator's choice, saved by station_app (D-054).
@@ -441,9 +447,13 @@ class OpsView(QWidget):
         self.arm_panel = ArmViewDrawer(self.arm_body, side=arm_view_side)
         # Shown only while a lidar cloud exists: with no lidar it would be a
         # button that does nothing, which is worse than no button.
-        # TOOL: hidden until arm_power says what is fitted - with no
-        # arm_power there is nobody to ask.
+        # TOOL: hidden until arm_power says what is fitted, or, where no
+        # real arm is configured, screen_tool says what the arm on the
+        # screen has (D-083). With neither there is nobody to ask.
         self._tool = None
+        # Whether this machine can have the real arm (run_station.sh's
+        # ARM_STATION_REAL_ARM, set by station_app): the confirmation's words.
+        self.real_arm_possible = True
         # What the real arm has (D-057), when arm_power says; None until then,
         # and the dropdown follows the tool flown, as before it said.
         self._fitted = None
@@ -732,8 +742,9 @@ class OpsView(QWidget):
 
     def _confirm_tool(self, tool) -> bool:
         name = dict((t, n) for n, t in TOOL_CHOICES).get(tool, tool)
+        text = TOOL_CONFIRM if self.real_arm_possible else TOOL_CONFIRM_SCREEN
         answer = QMessageBox.question(
-            self, 'Change the tool', TOOL_CONFIRM.format(name=name),
+            self, 'Change the tool', text.format(name=name),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         return answer == QMessageBox.Yes
 

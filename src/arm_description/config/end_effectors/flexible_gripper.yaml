@@ -60,7 +60,17 @@ flexible_gripper:
   boss_box_min: [-0.02714, -0.03585, 0.01873]
   boss_box_max: [0.01275, -0.01406, 0.04083]
 
-  finger_mass: 0.015       # ESTIMATED, each
+  # Which fingers are fitted. 'fin': Elephant's fin-ray fingers, with their
+  # red pads. 'half_digger': the team's printed clamshell scoop, one half on
+  # each jaw in the fins' place (the user, 2026-12-01: "we placed the
+  # original fingers of the flexible gripper with these for scooping
+  # rocks"). Its meshes come from the team's SolidWorks part, by
+  # scripts/half_digger_from_solidworks.py, which says how each half is
+  # placed: ESTIMATED, the CAD does not say how its tab meets the linkage.
+  # The pivots, the stroke and the brackets are the gripper's either way.
+  fingers: half_digger
+
+  finger_mass: 0.015       # ESTIMATED, each, fin or half digger
 
   # Each jaw, in its own frame at its pivot, stored CLOSED.
   #   pivot     CAD fit - the joint origin in gripper_base. The real drive is a
@@ -73,6 +83,11 @@ flexible_gripper:
   #   bracket   visual only - the white bracket plate under the fin. The STEP
   #             fuses it into the linkage, so it is a box of ESTIMATED height.
   #   pad       visual only - the red rubber pad along the gripping face.
+  #             Its inner face is also where the half digger's open side
+  #             is put, so closed, the two halves meet where the pads did.
+  #   digger_box  collision with the half digger fitted: the digger plus its
+  #             bracket. CAD, printed by half_digger_from_solidworks.py
+  #             --report; the test checks it contains the mesh.
   # The two jaws differ by about a millimetre. That is the CAD, not noise from
   # the fit; they are kept as drawn rather than forced symmetric.
   left:                    # the +x jaw, driven by gripper_joint
@@ -83,6 +98,8 @@ flexible_gripper:
     bracket_max: [0.02149, 0.01395, 0.03641]
     pad_min: [-0.00310, -0.00685, 0.04141]
     pad_max: [0.00290, 0.01195, 0.10631]
+    digger_box_min: [-0.00311, -0.01828, 0.02843]
+    digger_box_max: [0.02740, 0.02338, 0.10543]
   right:                   # the -x jaw, gripper_mirror_joint (mimic)
     pivot: [-0.00350, 0.00000, 0.03265]
     box_min: [-0.02088, -0.00835, 0.02935]
@@ -91,6 +108,8 @@ flexible_gripper:
     bracket_max: [0.00356, 0.01445, 0.03737]
     pad_min: [-0.00244, -0.00635, 0.04237]
     pad_max: [0.00356, 0.01245, 0.10713]
+    digger_box_min: [-0.02694, -0.01778, 0.02935]
+    digger_box_max: [0.00357, 0.02388, 0.10639]
 
   # CAD: each fin's gripping face leans exactly 45 deg in the STEP's open
   # pose, and stands vertical closed. Joint 0 = closed, this = open.

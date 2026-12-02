@@ -22,26 +22,45 @@
   <xacro:property name="fg_open_angle" value="${fg['open_angle']}"/>
   <xacro:property name="fg_mesh_dir" value="package://arm_description/meshes/flexible_gripper"/>
 
+  <!-- fingers in the YAML says which are fitted: Elephant's fins, or the
+       team's half digger (scripts/half_digger_from_solidworks.py). Anything
+       else stops the build rather than draw a jaw with nothing on it. -->
+  <xacro:property name="fg_fingers" value="${fg['fingers']}"/>
+  <xacro:property name="fg_box" value="${'box' if fg_fingers == 'fin' else 'digger_box'}"/>
+
   <xacro:macro name="flexible_gripper_jaw" params="name key">
     <xacro:property name="j" value="${fg[key]}"/>
+    <xacro:if value="${fg_fingers not in ('fin', 'half_digger')}">
+      <link name="${flexible_gripper_fingers_must_be_fin_or_half_digger}"/>
+    </xacro:if>
     <link name="${name}">
-      <visual>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry><mesh filename="${fg_mesh_dir}/finger_${key}.stl"/></geometry>
-        <material name="gripper_cyan"><color rgba="0.30 0.76 0.82 1.0"/></material>
-      </visual>
-      <visual>
-        <xacro:corner_box lo="${j['pad_min']}" hi="${j['pad_max']}"/>
-        <material name="gripper_red"><color rgba="0.85 0.12 0.16 1.0"/></material>
-      </visual>
+      <xacro:if value="${fg_fingers == 'fin'}">
+        <visual>
+          <origin xyz="0 0 0" rpy="0 0 0"/>
+          <geometry><mesh filename="${fg_mesh_dir}/finger_${key}.stl"/></geometry>
+          <material name="gripper_cyan"><color rgba="0.30 0.76 0.82 1.0"/></material>
+        </visual>
+        <visual>
+          <xacro:corner_box lo="${j['pad_min']}" hi="${j['pad_max']}"/>
+          <material name="gripper_red"><color rgba="0.85 0.12 0.16 1.0"/></material>
+        </visual>
+      </xacro:if>
+      <xacro:if value="${fg_fingers == 'half_digger'}">
+        <visual>
+          <origin xyz="0 0 0" rpy="0 0 0"/>
+          <geometry><mesh filename="${fg_mesh_dir}/half_digger_${key}.stl"/></geometry>
+          <material name="digger_grey"><color rgba="0.55 0.63 0.72 1.0"/></material>
+        </visual>
+      </xacro:if>
       <visual>
         <xacro:corner_box lo="${j['bracket_min']}" hi="${j['bracket_max']}"/>
         <material name="gripper_white"><color rgba="0.95 0.95 0.94 1.0"/></material>
       </visual>
       <collision>
-        <xacro:corner_box lo="${j['box_min']}" hi="${j['box_max']}"/>
+        <xacro:corner_box lo="${j[fg_box + '_min']}" hi="${j[fg_box + '_max']}"/>
       </collision>
-      <xacro:corner_box_inertial mass="${fg['finger_mass']}" lo="${j['box_min']}" hi="${j['box_max']}"/>
+      <xacro:corner_box_inertial mass="${fg['finger_mass']}"
+        lo="${j[fg_box + '_min']}" hi="${j[fg_box + '_max']}"/>
     </link>
   </xacro:macro>
 
