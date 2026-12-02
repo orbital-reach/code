@@ -2642,6 +2642,88 @@ ends it.
   to its parent watch; with that watch broken in a copy, it stayed (an
   offscreen one, stopped by its PID). It now starts none.
 
+### A keeper restarted under a running station (2026-12-01)
+
+To make the loading screen live without a reboot, the user asked for the
+keeper to be restarted. At 22:33:04 the old keeper (PID 1843) was stopped
+by its PID and a new one started with the recipe below (`systemd-run
+--user`), with the station of 22:31 open. The new keeper's first line:
+
+```
+start_station: /home/orbitalreach/arm_ws/scripts/run_station.sh --splash
+```
+
+**It started a second station beside the first.** Its check for a
+running station was the lights topic's publishers, or a process named
+`run_station.sh`. The topic was not yet discovered, 39 ms after it
+connected to the panel, and no process has that name: the launcher
+begins `#!/usr/bin/env bash`, so env execs bash last, and `ps` named the
+station's own launcher (PID 62254) `bash`. Since the keeper was built
+(2026-11-18) the name check has never found the real launcher; its tests
+used fake `/proc` entries named `run_station.sh` and a real probe with
+`#!/bin/sh`, which does keep its own name.
+
+**Stopped, by PID only.** The second launcher (69297) was frozen with
+SIGSTOP at 22:33:57, by when it had reached `starting the station...`.
+Its two sessions, 69297 (the launcher, its nodes, a second `station` and
+its RViz) and 70638 (that station's Gazebo twin), were then listed by
+session ID: 49 processes. The launcher got SIGKILL, so its cleanup never
+ran (`kill_sim.sh` sweeps by name and would have closed the first station
+too); the rest SIGTERM, and two still there 10 s later (one a
+`gzserver`) SIGKILL. No second control stack had started. The first
+station's processes, all in session 62254 and its stack's, were there
+after, and `/station/ready` read `true`. What the second one disturbed in
+its 1.5 minutes is not known: it wrote the same log files from the start
+(`/tmp/arm_station_arm_power.log` held 4 lines after), it ran a second
+`jetson_cameras` and `flashlight_driver` beside the first's, and
+`/station/arm/power` read `UNKNOWN` afterwards. The arm-power log's last
+line, at 22:34:39, was `no answer to read 2 of 4`, from which of the two
+nodes is not known, and nothing says what it read before.
+
+**The fix** (`panel/node.py`): `station_here()`, read from `/proc`,
+which answers at once: the launcher by its arguments (a shell whose first
+argument is exactly a `run_station.sh`; `bash -c '... run_station.sh'`
+has `-c` there and is not it), or by its name for a direct shebang, or the
+GUI by its name, `station`; a zombie is none of them. The keeper's check
+is the lights topic or `station_here()`.
+
+- On this OptiPlex with the station open, from the branch's code
+  (read-only): the old `script_running()` False, `launcher_running()`
+  True, `station` True, `station_here()` True.
+- `test_startup_switches.py`, 10 new: the launcher by its arguments; five
+  command lines that only name it (`bash -c`, a `.orig`, `python3`, a
+  bare `bash`, `vim`); a zombie launcher; the GUI alone; the keeper's call;
+  and a real script in `tmp_path` whose first line is the launcher's own,
+  read from `run_station.sh`: named `bash`, missed by the old check, found
+  by the new one, and not found once killed.
+- Negative controls on scratch copies, the unbroken copy first (one
+  failure there, `test_the_pis_service_matches_the_light_map`, the same in
+  every copy and passing in the worktree): `launcher_running` out of
+  `station_here`; any argument containing the name; zombies counted; the
+  GUI check out; the keeper back on `script_running()`. Each failed its
+  own tests.
+- The whole `arm_station` suite, worktree, domain 97: 3724 passed.
+
+**Live** once `arm_station` is built and the keeper started after that,
+as for the loading screen. Until then the keeper running now (22:33:04,
+the install of 22:30) has the old check: restarting it again with a
+station open would start a second station again.
+
+**Lessons.**
+
+- **Ask the program what it is called.** The check was written for a
+  name, and tested on fakes and a probe given that name. `ps -p <pid> -o
+  comm=` on the real launcher, once, would have shown `bash`.
+- **Before restarting something that acts on the state it finds, work
+  out what it will find.** "Switch 2 found on when this starts: the
+  station, unless it is running" was in `keeper.py`'s own docstring; the
+  restart was done without asking whether "unless it is running" would
+  hold in its first 40 ms.
+- **A launcher's cleanup can be the danger.** SIGTERM to the second
+  launcher would have run `cleanup()`, whose `kill_sim.sh` sweeps every
+  station process by name, the operator's included. SIGSTOP first, then
+  SIGKILL for the launcher and PIDs by session for the rest.
+
 ### Not done
 
 - The board-flex fault, above, and the sliders' offset.

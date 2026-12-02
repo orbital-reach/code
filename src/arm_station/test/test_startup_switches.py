@@ -1360,6 +1360,79 @@ def test_a_real_zombie_is_not_running(tmp_path):
         child.wait()
 
 
+# A keeper restarted while a station ran started a second one beside it
+# (2026-12-01, control-panel.md s14): the launcher's comm is `bash`, and the
+# station's topics were not yet discovered. The fake /proc above modelled the
+# launcher as a process named run_station.sh, which it never is.
+
+
+def fake_args(root, pid, *args, comm='bash', state='S'):
+    fake_proc(root, pid, comm, state)
+    (root / pid / 'cmdline').write_bytes(b'\0'.join(a.encode() for a in args) + b'\0')
+
+
+def test_the_launcher_is_found_by_its_arguments(tmp_path):
+    fake_args(tmp_path, '40', 'bash', '/home/x/arm_ws/scripts/run_station.sh', '--splash')
+    assert panel_node.launcher_running(proc=tmp_path)
+    assert panel_node.station_here(proc=tmp_path)
+
+
+@pytest.mark.parametrize('args', [
+    ('bash', '-c', 'cd ~/arm_ws && scripts/run_station.sh --check'),
+    ('bash', '/home/x/arm_ws/scripts/run_station.sh.orig'),
+    ('python3', '/home/x/arm_ws/scripts/run_station.sh'),
+    ('bash',),
+    ('vim', 'scripts/run_station.sh'),
+])
+def test_a_command_line_that_only_names_the_launcher_is_not_it(tmp_path, args):
+    fake_args(tmp_path, '41', *args)
+    assert not panel_node.launcher_running(proc=tmp_path)
+    assert not panel_node.station_here(proc=tmp_path)
+
+
+def test_a_launcher_that_has_exited_unreaped_is_not_running(tmp_path):
+    fake_args(tmp_path, '42', 'bash', '/x/scripts/run_station.sh', state='Z')
+    assert not panel_node.station_here(proc=tmp_path)
+
+
+def test_the_gui_alone_is_a_station_here(tmp_path):
+    """A station whose launcher is gone, or one started by `ros2 run`."""
+    fake_proc(tmp_path, '43', 'station_supervi')
+    assert not panel_node.station_here(proc=tmp_path)
+    fake_proc(tmp_path, '44', 'station')
+    assert panel_node.station_here(proc=tmp_path)
+
+
+def test_a_real_env_bash_script_is_named_bash_and_found_by_its_arguments(tmp_path):
+    """What the real run_station.sh does, with a name nothing else has: its
+    first line is the launcher's own."""
+    import subprocess
+    import time
+    launcher = Path(__file__).resolve().parents[3] / 'scripts' / 'run_station.sh'
+    first = launcher.read_text(encoding='utf-8').splitlines()[0]
+    script = tmp_path / 'zz_keeper_probe.sh'
+    script.write_text(first + '\nsleep 30\n')
+    script.chmod(0o755)
+    child = subprocess.Popen([str(script), '--splash'])
+    try:
+        deadline = time.monotonic() + 5
+        comm = Path(f'/proc/{child.pid}/comm')
+        while comm.read_text().strip() != 'bash' and time.monotonic() < deadline:
+            time.sleep(0.05)       # env, then bash
+        assert comm.read_text().strip() == 'bash'
+        assert not panel_node.script_running(name='zz_keeper_probe.sh')
+        assert panel_node.launcher_running(script='zz_keeper_probe.sh')
+    finally:
+        child.kill()
+        child.wait()
+    assert not panel_node.launcher_running(script='zz_keeper_probe.sh')
+
+
+def test_the_keeper_asks_station_here():
+    text = (Path(panel_node.__file__)).read_text(encoding='utf-8')
+    assert text.count('or station_here())') == 1
+
+
 def test_the_stations_close_does_not_sweep_the_keeper_away():
     """kill_sim.sh sweeps by lib_sim_procs.sh's SIM_ALL_PY: panel_driver is
     in it, and panel_keeper must not be, or closing the station would end

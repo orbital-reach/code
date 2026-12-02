@@ -93,6 +93,8 @@ KEEPER_DEFAULTS = {
 # How often panel_keeper asks whether the station runs.
 STATION_CHECK_S = 1.0
 STATION_SCRIPT_NAME = 'run_station.sh'
+# The station's GUI, by its entry point's name (`ps -C station`).
+STATION_PROCESS = 'station'
 
 
 def panel_path() -> Path:
@@ -147,13 +149,56 @@ def script_running(name=STATION_SCRIPT_NAME, proc=Path('/proc')) -> bool:
         try:
             if comm.read_text().strip() != name[:15]:
                 continue
-            stat = (comm.parent / 'stat').read_text()
         except OSError:
             continue
-        # "pid (comm) state ...": the comm may hold spaces and brackets.
-        if stat.rsplit(')', 1)[-1].split()[:1] != ['Z']:
+        if _not_a_zombie(comm.parent):
             return True
     return False
+
+
+def _not_a_zombie(pid_dir: Path) -> bool:
+    try:
+        stat = (pid_dir / 'stat').read_text()
+    except OSError:
+        return False
+    # "pid (comm) state ...": the comm may hold spaces and brackets.
+    return stat.rsplit(')', 1)[-1].split()[:1] != ['Z']
+
+
+SHELLS = ('bash', 'sh', 'dash')
+
+
+def launcher_running(script=STATION_SCRIPT_NAME, proc=Path('/proc')) -> bool:
+    """Whether run_station.sh runs, by its arguments: `bash <path>/run_station.sh ...`.
+
+    Its comm is `bash`, not its own name: its `#!/usr/bin/env bash` has
+    env exec bash last, and a process is named after the last program it
+    exec'd (ps on the OptiPlex, 2026-12-01). script_running never found
+    it, and a keeper restarted under a running station, before the
+    station's topics were discovered, started a second station beside
+    it (control-panel.md s14). The script must be the shell's first
+    argument exactly, never a pattern: a shell whose own command line
+    only names the script (`bash -c '... run_station.sh'`) has `-c` there.
+    """
+    for cmdline in proc.glob('[0-9]*/cmdline'):
+        try:
+            args = cmdline.read_bytes().split(b'\0')
+        except OSError:
+            continue
+        if (len(args) >= 2 and Path(os.fsdecode(args[0])).name in SHELLS
+                and Path(os.fsdecode(args[1])).name == script
+                and _not_a_zombie(cmdline.parent)):
+            return True
+    return False
+
+
+def station_here(proc=Path('/proc')) -> bool:
+    """Whether a station runs on this computer, whatever started it:
+    its launcher, by its arguments or (a direct shebang) its name, or the
+    GUI itself. From /proc, so it answers at once, where the station's
+    topics take a moment to be discovered after this starts."""
+    return (launcher_running(proc=proc) or script_running(proc=proc)
+            or script_running(STATION_PROCESS, proc))
 
 
 class LineCounter:
@@ -291,7 +336,7 @@ def main(args=None, keeper=False):
                 # Reap what this started, so a closed station is not a zombie.
                 started[:] = [child for child in started if child.poll() is None]
                 station['running'] = (node.count_publishers(startup.LIGHTS_TOPIC) > 0
-                                      or script_running())
+                                      or station_here())
             return station['running']
 
     def outgoing():
