@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "tag": 496,
+  "name": "Cygnus cargo ship",
+  "kind": "A cargo spaceship with no crew",
+  "facts": [
+    "Cygnus is a cargo spaceship. Nobody rides in it.",
+    "It carries thousands of kilograms of supplies up to the International Space Station.",
+    "When it arrives, astronauts use the Station's robot arm, Canadarm2, to catch it and fix it to the Station. That is called a cosmic catch!",
+    "It is built by the company Northrop Grumman."
+  ],
+  "picture": "picture.jpg",
+  "printed_mm": 30.0,
+  "bar_mm": null,
+  "size_mm": 30.0,
+  "model_file": "",
+  "model_units": "mm",
+  "model_size_mm": [],
+  "model_centre_mm": [],
+  "tag_face": "top",
+  "tag_up": "",
+  "tag_offset_mm": [
+    0.0,
+    0.0
+  ],
+  "sound": "",
+  "sound_near": true,
+  "created": "2026-12-01T00:00:00+00:00",
+  "modified": "2026-12-01T00:00:00+00:00"
+}

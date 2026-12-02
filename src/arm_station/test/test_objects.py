@@ -279,6 +279,50 @@ def test_the_printed_tag_reads_back_as_its_number_at_its_size(tmp_path, vision):
     assert seen.side_px / 300 * 25.4 == pytest.approx(30.0, abs=0.3)
 
 
+# --- the seeds for the manual's printed parts (2026-12-01) ----------------------------
+
+PART_TAGS = tuple(range(479, 497))
+
+
+def shipped_parts():
+    from arm_station.objects.store import SEED_DIR
+    found = []
+    for tag in PART_TAGS:
+        folder = SEED_DIR / f'tag_{tag:03d}'
+        data = json.loads((folder / 'object.json').read_text(encoding='utf-8'))
+        found.append((folder, model.from_dict(data)))
+    return found
+
+
+def test_the_part_seeds_are_whole_objects_a_teacher_could_have_saved(qapp, vision):
+    parts = shipped_parts()
+    assert [obj.tag for _f, obj in parts] == list(PART_TAGS)
+    names = [obj.name for _f, obj in parts]
+    assert len(set(names)) == len(names), names
+    for folder, obj in parts:
+        assert model.validate(obj) == [], (obj.tag, model.validate(obj))
+        assert obj.facts and obj.kind, obj.tag
+        if obj.picture:
+            assert not QImage(str(folder / obj.picture)).isNull(), obj.tag
+        # The tag.pdf SAVE TAG AS would write for it, so a reprint matches.
+        assert (folder / 'tag.pdf').read_bytes() == printing.tag_pdf(obj), obj.tag
+
+
+@pytest.mark.skipif(shutil.which('pdftoppm') is None, reason='needs pdftoppm')
+def test_each_part_seeds_tag_pdf_is_its_own_number_at_its_own_size(tmp_path, vision):
+    import cv2
+    for folder, obj in shipped_parts():
+        pdf = folder / 'tag.pdf'
+        out = tmp_path / str(obj.tag)
+        subprocess.run(['pdftoppm', '-r', '300', '-gray', '-png', str(pdf), str(out)],
+                       check=True)
+        (page,) = tmp_path.glob(f'{obj.tag}*.png')
+        gray = cv2.imread(str(page), cv2.IMREAD_GRAYSCALE)
+        (seen,) = vision.tags.Finder(printing.FAMILY).find(gray)
+        assert seen.id == obj.tag
+        assert seen.side_px / 300 * 25.4 == pytest.approx(obj.printed_mm, abs=0.3), obj.tag
+
+
 # --- the library: names for the tiles, objects for the cards --------------------------
 
 def test_a_teachers_name_is_used_over_tags_yaml(store, tmp_path):

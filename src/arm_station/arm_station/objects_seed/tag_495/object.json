@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "tag": 495,
+  "name": "Soyuz spaceship",
+  "kind": "A spaceship that carries astronauts",
+  "facts": [
+    "Soyuz is the Russian spaceship that flies astronauts to the International Space Station and back home.",
+    "Soyuz means \"union\" in Russian.",
+    "It carries two or three people.",
+    "While it is docked, it is also the lifeboat: the crew can ride it home in an emergency.",
+    "Each Soyuz flies home only once."
+  ],
+  "picture": "picture.jpg",
+  "printed_mm": 40.0,
+  "bar_mm": null,
+  "size_mm": 40.0,
+  "model_file": "",
+  "model_units": "mm",
+  "model_size_mm": [],
+  "model_centre_mm": [],
+  "tag_face": "top",
+  "tag_up": "",
+  "tag_offset_mm": [
+    0.0,
+    0.0
+  ],
+  "sound": "",
+  "sound_near": true,
+  "created": "2026-12-01T00:00:00+00:00",
+  "modified": "2026-12-01T00:00:00+00:00"
+}

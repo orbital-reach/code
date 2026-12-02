@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "tag": 489,
+  "name": "Asteroid Kleopatra",
+  "kind": "A dog-bone-shaped asteroid",
+  "facts": [
+    "Kleopatra is about 120 kilometres long, and shaped like a dog bone.",
+    "It has a lot of metal in it.",
+    "It has two tiny moons, called Alexhelios and Cleoselene.",
+    "It was found in 1880 and named after Queen Cleopatra."
+  ],
+  "picture": "picture.png",
+  "printed_mm": 20.0,
+  "bar_mm": null,
+  "size_mm": 20.0,
+  "model_file": "",
+  "model_units": "mm",
+  "model_size_mm": [],
+  "model_centre_mm": [],
+  "tag_face": "top",
+  "tag_up": "",
+  "tag_offset_mm": [
+    0.0,
+    0.0
+  ],
+  "sound": "",
+  "sound_near": true,
+  "created": "2026-12-01T00:00:00+00:00",
+  "modified": "2026-12-01T00:00:00+00:00"
+}

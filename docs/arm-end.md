@@ -150,6 +150,22 @@ python3 lite/tools/expand_urdf.py && python3 lite/tools/reduce_meshes.py
 ```
 
 The meshes are placed by the YAMLs' frames, so the YAMLs go first.
+
+**The manual's drawings** (2026-12-01: "The arm's printed end", in
+Hardware) come from the same files, by `scripts/arm_end_drawings.py`, which
+draws with matplotlib and the parts as this script places them:
+
+```bash
+python3 scripts/arm_end_drawings.py ~/arm_manual/docs/hardware/images/arm-end
+```
+
+The manual's names for the parts are its `NAMES`: the camera plate
+(`camera-mount_v4`), the flashlight strap (`camera-mount-bottom_v1`), the
+cable guard (`cable-reinforce-top_v1`), the guard clamp bars
+(`cable-reinforce-bottom_v1`, two bodies in one file), the tool adapter
+(`intermediate-mnt_v1`). Those names, and the order of assembly the manual
+gives, were read off the drawings, not given by the operator: the manual
+marks them to check.
 `test_arm_end_meshes.py` fails if a mesh and its frame disagree by more than
 0.5 mm, or a drawn part leaves its link's boxes. A v2 of an assembly with a
 new file name needs the names at the top of the script.

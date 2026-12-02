@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "tag": 481,
+  "name": "Wall platform",
+  "kind": "A shelf on the wall",
+  "facts": [
+    "This platform hangs on the wall.",
+    "Payloads can start or finish their trip here."
+  ],
+  "picture": "picture.png",
+  "printed_mm": 40.0,
+  "bar_mm": null,
+  "size_mm": 40.0,
+  "model_file": "",
+  "model_units": "mm",
+  "model_size_mm": [],
+  "model_centre_mm": [],
+  "tag_face": "top",
+  "tag_up": "",
+  "tag_offset_mm": [
+    0.0,
+    0.0
+  ],
+  "sound": "",
+  "sound_near": true,
+  "created": "2026-12-01T00:00:00+00:00",
+  "modified": "2026-12-01T00:00:00+00:00"
+}
