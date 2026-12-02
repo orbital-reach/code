@@ -8,6 +8,7 @@ arm - it switches the arm off where it is (D-043).
 """
 
 import math
+import os
 
 import pytest
 from rclpy.qos import DurabilityPolicy
@@ -993,6 +994,8 @@ def _bare_power(tmp_path, monkeypatch, tool='flexible_gripper', screen=False):
     node._screen = screen
     node._code_on = screen
     node._link = types.SimpleNamespace(park=None, screen_tool=None)
+    node._state = None
+    _lane_attributes(node)
     node.published, node.ran, node.fitted = [], [], []
     node._tool_pub = types.SimpleNamespace(publish=lambda m: node.published.append(m.data))
     node._fitted_pub = types.SimpleNamespace(publish=lambda m: node.fitted.append(m.data))
@@ -1004,6 +1007,20 @@ def _bare_power(tmp_path, monkeypatch, tool='flexible_gripper', screen=False):
 
 TELEOP_YAML = (__import__('pathlib').Path(__file__).resolve().parents[2]
                / 'arm_hardware' / 'config' / 'mycobot_teleop.yaml')
+
+
+def _lane_attributes(node):
+    """What __init__ sets for a tool taken beside the start-up check."""
+    import threading
+    node._waking = False
+    node._lane_busy = False
+    node._lane_guard = threading.Lock()
+    node._swap_lock = threading.Lock()
+    node._tool_open = None
+    node._open_lock = threading.Lock()
+    node.tool_open = []
+    node._tool_open_pub = type(
+        'Pub', (), {'publish': lambda _, msg: node.tool_open.append(msg.data)})()
 
 
 def test_changing_to_the_lidar_saves_it_takes_its_park_and_restarts(tmp_path, monkeypatch):
@@ -1326,6 +1343,7 @@ def bare_node(monkeypatch, power_on_start):
     node.states = []
     node._pub = type('Pub', (), {'publish': lambda _, msg: node.states.append(msg.data)})()
     node._link = InterruptibleLink(node._interrupt)
+    _lane_attributes(node)
     return node
 
 
@@ -1391,6 +1409,182 @@ def test_stopping_the_node_is_not_taken_for_a_forced_off(monkeypatch):
     assert wait_until(lambda: node._state == seq.STARTING)
     node.stop()
     assert not worker.is_alive() and forced == []
+
+
+# --- a tool picked during the start-up check (2026-12-02) -------------------
+# The user: "it wont swtich end effectors for the stim arm while it is
+# checkng that the real arm is on". On 2026-12-02 the check read a plug that
+# never answered for 8 minutes, and two TOOL picks sat queued until it ended.
+
+
+class SwappingLink(InterruptibleLink):
+    """The loop's link, with a stack swap that waits to be let go."""
+
+    def __init__(self, interrupt):
+        import threading
+        super().__init__(interrupt)
+        self.park = None
+        self.tool = None
+        self.swaps = []
+        self.release = threading.Event()
+        self.events = []
+
+    def swap_stack(self, mode):
+        self.swaps.append((mode, os.environ.get('ARM_END_EFFECTOR')))
+        self.events.append('swap')
+        self.release.wait(5)
+        self.events.append('swapped')
+        return 0
+
+
+def tool_node(monkeypatch, tmp_path, slow_wake):
+    """A node in its start-up check, with a tool to change from."""
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    monkeypatch.setenv('ARM_END_EFFECTOR', 'flexible_gripper')
+    monkeypatch.setattr(seq, 'wake', slow_wake)
+    node = bare_node(monkeypatch, power_on_start=True)
+    node._link = SwappingLink(node._interrupt)
+    node._teleop_config = str(TELEOP_YAML)
+    node._rest_store = str(tmp_path / 'arm_station' / 'rest_poses.yaml')
+    node._tool = 'flexible_gripper'
+    node.published, node.fitted = [], []
+    node._tool_pub = type('Pub', (), {'publish': lambda _, m: node.published.append(m.data)})()
+    node._fitted_pub = type('Pub', (), {'publish': lambda _, m: node.fitted.append(m.data)})()
+    return node
+
+
+def start(node):
+    import threading
+    node._worker = threading.Thread(target=node._run, daemon=True)
+    node._worker.start()
+    return node._worker
+
+
+def tool_msg(tool):
+    return type('Msg', (), {'data': tool})()
+
+
+def reading_the_plug(io, report):
+    """wake while it reads a plug that does not answer: it says nothing."""
+    io.sleep(1000)
+
+
+def test_a_tool_picked_while_the_plug_is_read_is_taken_at_once(monkeypatch, tmp_path):
+    from arm_station.power import tool as tools
+    node = tool_node(monkeypatch, tmp_path, reading_the_plug)
+    node._link.release.set()
+    worker = start(node)
+    try:
+        assert wait_until(lambda: node._waking)
+        node._on_tool_request(tool_msg('lidar'))
+        assert wait_until(lambda: node._link.swaps), 'the pick waited for the check'
+        assert node._link.swaps == [('mock', 'lidar')]
+        assert wait_until(lambda: not node._lane_busy)
+        assert tools.read_tool() == 'lidar' and node.published[-1] == 'lidar'
+        assert node._waking, 'the check ended'
+        # The power state is the check's: the change says nothing there.
+        assert node.states == []
+        assert node._wanted is None
+    finally:
+        node.stop()
+    assert not worker.is_alive()
+
+
+def test_the_dropdown_is_open_through_the_check_and_shut_while_it_swaps(
+        monkeypatch, tmp_path):
+    def booting(io, report):
+        report(seq.STARTING)            # the plug was off: the arm boots
+        io.sleep(1000)
+
+    node = tool_node(monkeypatch, tmp_path, booting)
+    worker = start(node)
+    try:
+        assert wait_until(lambda: node._state == seq.STARTING)
+        assert node.tool_open == [True], 'STARTING shut the dropdown'
+        node._on_tool_request(tool_msg('lidar'))
+        assert wait_until(lambda: node._link.swaps)
+        assert node.tool_open == [True, False]
+        node._link.release.set()
+        assert wait_until(lambda: node.tool_open == [True, False, True])
+    finally:
+        node.stop()
+    assert not worker.is_alive()
+
+
+def test_a_second_pick_while_the_first_swaps_is_ignored(monkeypatch, tmp_path):
+    node = tool_node(monkeypatch, tmp_path, reading_the_plug)
+    worker = start(node)
+    try:
+        assert wait_until(lambda: node._waking)
+        node._on_tool_request(tool_msg('lidar'))
+        assert wait_until(lambda: node._link.swaps)
+        node._on_tool_request(tool_msg('none'))
+        node._link.release.set()
+        assert wait_until(lambda: not node._lane_busy)
+        assert node._link.swaps == [('mock', 'lidar')]
+        assert node._tool == 'lidar'
+    finally:
+        node.stop()
+    assert not worker.is_alive()
+
+
+def test_after_the_check_a_busy_state_shuts_the_dropdown_again(monkeypatch, tmp_path):
+    node = tool_node(monkeypatch, tmp_path, lambda io, report: report(seq.ON_SCREEN))
+    node._report(seq.CHANGING_TOOL)
+    assert node.tool_open == [False]
+    node._report(seq.ON_SCREEN)
+    assert node.tool_open == [False, True]
+    node._waking = True
+    node._report(seq.STARTING)
+    assert node.tool_open == [False, True]
+    node._waking = False
+    node._report(seq.CHECKING)
+    assert node.tool_open == [False, True, False]
+
+
+def test_other_requests_during_the_check_wait_as_before(monkeypatch, tmp_path):
+    node = tool_node(monkeypatch, tmp_path, reading_the_plug)
+    worker = start(node)
+    try:
+        assert wait_until(lambda: node._waking)
+        node._on_request(tool_msg(True))
+        assert node._wanted == ('power', True)
+        assert node._link.swaps == []
+    finally:
+        node.stop()
+    assert not worker.is_alive()
+
+
+def test_the_loop_waits_for_a_swap_begun_beside_the_check(monkeypatch, tmp_path):
+    import threading
+    done_waking = threading.Event()
+
+    def short_check(io, report):
+        done_waking.wait(5)
+        return report(seq.ON_SCREEN)
+
+    node = tool_node(monkeypatch, tmp_path, short_check)
+
+    def turn_on(io, report):
+        node._link.events.append('turn_on')
+        return report(seq.ON)
+
+    monkeypatch.setattr(seq, 'turn_on', turn_on)
+    worker = start(node)
+    try:
+        assert wait_until(lambda: node._waking)
+        node._on_tool_request(tool_msg('lidar'))
+        assert wait_until(lambda: node._link.swaps)
+        done_waking.set()                   # the check ends mid-swap
+        assert wait_until(lambda: not node._waking)
+        node._on_request(tool_msg(True))    # TURN ARM ON, right after
+        assert not wait_until(lambda: 'turn_on' in node._link.events, timeout=0.5)
+        node._link.release.set()
+        assert wait_until(lambda: 'turn_on' in node._link.events)
+        assert node._link.events == ['swap', 'swapped', 'turn_on']
+    finally:
+        node.stop()
+    assert not worker.is_alive()
 
 
 # --- a plug that says OFF with its power on (sequence.read_plug, D-082) ---
