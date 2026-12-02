@@ -1,0 +1,354 @@
+"""The loading screen switch 2 puts up before the station (2026-12-01).
+
+The station's windows open last in run_station.sh, after any build and the
+stack's 20 s, so switch 2 showed nothing for that long. `--splash` starts
+ui/early_splash.py first; the station ends it once its windows are up, and
+it ends itself when its run_station.sh has gone. These hold each of those,
+and the script's own block run as a real process.
+"""
+
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import time
+
+from PyQt5.QtCore import QRect
+import pytest
+
+from arm_station.panel import keeper as panel_keeper
+from arm_station.ui import early_splash
+from arm_station.ui.splash import SplashScreen
+
+WS_ROOT = Path(__file__).resolve().parents[3]
+LAUNCHER = WS_ROOT / 'scripts' / 'run_station.sh'
+
+
+# --- the windows -----------------------------------------------------------
+
+
+class FakeScreen:
+    def __init__(self, x, y=0, w=1920, h=1080):
+        self._rect = QRect(x, y, w, h)
+
+    def geometry(self):
+        return self._rect
+
+    def availableGeometry(self):
+        return self._rect
+
+
+def test_it_is_the_stations_own_splash(qapp):
+    window, stations = early_splash.SplashWindow(), SplashScreen()
+    labels = {label.text() for label in window.splash.findChildren(type(window.splash._message))}
+    assert isinstance(window.splash, SplashScreen)
+    assert {'ARM STATION', 'PLEASE WAIT', stations._message.text()} <= labels
+
+
+def test_one_window_on_each_monitor_left_to_right(qapp):
+    windows = early_splash.show_on([FakeScreen(1920), FakeScreen(0), FakeScreen(3840)])
+    try:
+        assert len(windows) == 3
+        xs = [w.pos().x() for w in windows]
+        assert xs == sorted(xs) and xs[0] < 1920 <= xs[1] < 3840 <= xs[2], xs
+        assert all(w.isVisible() for w in windows)
+    finally:
+        for w in windows:
+            w.close()
+
+
+def test_its_parent_gone_is_a_new_parent_pid():
+    assert not early_splash.parent_gone(41, getppid=lambda: 41)
+    assert early_splash.parent_gone(41, getppid=lambda: 1)
+
+
+def test_it_ends_when_its_script_has_gone():
+    ppid = [41]
+    watch = early_splash.Watch(41, getppid=lambda: ppid[0], station_running=lambda: False)
+    assert watch.tick() is None
+    ppid[0] = 1
+    assert 'run_station.sh has gone' in watch.tick()
+
+
+def test_a_station_that_never_hands_over_still_ends_it():
+    """An older station, from a build that could not finish, has no
+    hand_over: the splash goes STATION_GRACE_S after it appears."""
+    clock, running = [0.0], [False]
+    watch = early_splash.Watch(41, getppid=lambda: 41, station_running=lambda: running[0],
+                               clock=lambda: clock[0])
+    clock[0] = 100.0
+    assert watch.tick() is None          # a build: no station for minutes
+    clock[0] += 600.0
+    assert watch.tick() is None
+    running[0] = True
+    assert watch.tick() is None          # appears now
+    clock[0] += early_splash.STATION_GRACE_S - 0.01
+    assert watch.tick() is None
+    clock[0] += 0.01
+    assert 'station has run' in watch.tick()
+
+
+def proc_entry(root, pid, comm, state):
+    (root / str(pid)).mkdir()
+    (root / str(pid) / 'comm').write_text(comm + '\n')
+    (root / str(pid) / 'stat').write_text(f'{pid} ({comm}) {state} 1 1')
+
+
+def test_the_station_is_found_by_its_process_name_and_not_as_a_zombie(tmp_path):
+    proc_entry(tmp_path, 10, 'station_supervi', 'S')
+    proc_entry(tmp_path, 11, 'station', 'Z')
+    assert not early_splash.process_running('station', tmp_path)
+    proc_entry(tmp_path, 12, 'station', 'S')
+    assert early_splash.process_running('station', tmp_path)
+
+
+# --- the station ending it -------------------------------------------------
+
+
+def fake_proc(tmp_path, pid, *args):
+    (tmp_path / str(pid)).mkdir()
+    (tmp_path / str(pid) / 'cmdline').write_bytes(b'\0'.join(a.encode() for a in args) + b'\0')
+    return tmp_path
+
+
+SPLASH_ARGS = ('python3', '-P', '-m', early_splash.MODULE, '--parent', '7')
+
+
+def test_the_station_ends_the_splash_by_its_pid(tmp_path):
+    proc = fake_proc(tmp_path, 4242, *SPLASH_ARGS)
+    sent = []
+    assert early_splash.end({early_splash.ENV_PID: '4242'}, proc=proc,
+                            kill=lambda pid, sig: sent.append((pid, sig)))
+    assert sent == [(4242, signal.SIGTERM)]
+
+
+@pytest.mark.parametrize('environ, args', [
+    ({}, SPLASH_ARGS),
+    ({early_splash.ENV_PID: ''}, SPLASH_ARGS),
+    ({early_splash.ENV_PID: 'x'}, SPLASH_ARGS),
+    ({early_splash.ENV_PID: '4242'}, ('bash', '-c', early_splash.MODULE + ' is only a word here')),
+    ({early_splash.ENV_PID: '4242'}, ('/usr/bin/gnome-terminal',)),
+    ({early_splash.ENV_PID: '4243'}, SPLASH_ARGS),   # no such process
+])
+def test_a_pid_that_is_not_the_splash_is_never_signalled(tmp_path, environ, args):
+    proc = fake_proc(tmp_path, 4242, *args)
+    sent = []
+    assert not early_splash.end(environ, proc=proc, kill=lambda pid, sig: sent.append(pid))
+    assert sent == []
+
+
+class FakeHandle:
+    def __init__(self, exposed):
+        self.exposed = exposed
+
+    def isExposed(self):
+        return self.exposed
+
+
+class FakeWindow:
+    def __init__(self, visible=True, exposed=True):
+        self.visible, self.handle = visible, FakeHandle(exposed)
+
+    def isVisible(self):
+        return self.visible
+
+    def windowHandle(self):
+        return self.handle
+
+
+class Clock:
+    def __init__(self):
+        self.now = 100.0
+
+    def __call__(self):
+        return self.now
+
+
+def test_it_waits_for_every_window_then_settles():
+    clock, ended = Clock(), []
+    windows = [FakeWindow(), FakeWindow(exposed=False)]
+    handover = early_splash.Handover(windows, lambda: ended.append(clock.now), clock=clock)
+    assert not handover.tick()
+    clock.now += 3.0
+    assert not handover.tick()          # one window not on the screen yet
+    windows[1].handle.exposed = True
+    assert not handover.tick()          # up from now
+    clock.now += early_splash.HANDOVER_SETTLE_S - 0.01
+    assert not handover.tick()
+    clock.now += 0.01
+    assert handover.tick()
+    assert ended == [clock.now]
+    clock.now += 5
+    assert handover.tick() and len(ended) == 1
+
+
+def test_windows_never_up_still_end_it_at_the_cap():
+    clock, ended = Clock(), []
+    handover = early_splash.Handover([FakeWindow(visible=False)], lambda: ended.append(1),
+                                     clock=clock)
+    handover.tick()
+    clock.now += early_splash.HANDOVER_CAP_S - 0.01
+    assert not handover.tick() and not ended
+    clock.now += 0.01
+    assert handover.tick() and ended == [1]
+
+
+def test_no_splash_started_means_no_handover(qapp):
+    assert early_splash.hand_over([FakeWindow()], {}) is None
+    timer = early_splash.hand_over([FakeWindow()], {early_splash.ENV_PID: '4242'})
+    try:
+        assert timer is not None and timer.isActive()
+    finally:
+        timer.stop()
+
+
+def test_station_app_hands_over_its_own_windows():
+    """The call is there, on the shell's windows, and its timer is kept."""
+    text = (WS_ROOT / 'src/arm_station/arm_station/station_app.py').read_text(encoding='utf-8')
+    calls = re.findall(r'^    handover = early_splash\.hand_over\(shell\.windows\)$', text, re.M)
+    assert len(calls) == 1, calls
+    assert re.search(r'^        timers\.append\(handover\)$', text, re.M)
+    assert text.index('shell.show_all()') < text.index('early_splash.hand_over(')
+
+
+# --- switch 2 asks for it ----------------------------------------------------
+
+
+def test_switch_2_starts_the_station_with_its_loading_screen():
+    assert panel_keeper.station_command('/ws/scripts/run_station.sh') == [
+        '/ws/scripts/run_station.sh', '--splash']
+    assert panel_keeper.station_command('') is None
+
+
+# --- run_station.sh's block, as real processes --------------------------------
+
+# Snap variables VS Code leaks: Qt in a child would die on them
+# (station-gui-testing.md s4), and this test would read that as a splash gone.
+SNAP_VARS = ('GDK_PIXBUF_MODULE_FILE', 'GDK_PIXBUF_MODULEDIR', 'GTK_PATH', 'GTK_EXE_PREFIX',
+             'GIO_MODULE_DIR', 'LOCPATH', 'GSETTINGS_SCHEMA_DIR', 'GTK_IM_MODULE_FILE')
+
+
+def splash_block(tmp_path, body, splash=1):
+    """run_station.sh's end_splash and its loading-screen block, then body,
+    as a script of its own, offscreen."""
+    text = LAUNCHER.read_text(encoding='utf-8')
+    end = re.search(r'^end_splash\(\) \{$.*?^\}$', text, re.M | re.S).group(0)
+    block = re.search(r'^if \[ "\$SPLASH" -eq 1 \].*?^fi$', text, re.M | re.S).group(0)
+    script = tmp_path / 'start.sh'
+    script.write_text('\n'.join([
+        'set -eu', f'WS_ROOT="{WS_ROOT}"', f'SPLASH={splash}', 'CHECK_ONLY=0', 'SPLASH_PID=',
+        end, block, body, '']))
+    env = {k: v for k, v in os.environ.items() if k not in SNAP_VARS}
+    env.update(QT_QPA_PLATFORM='offscreen', TMPDIR=str(tmp_path))
+    env.pop('PYTHONPATH', None)
+    return subprocess.run(['bash', str(script)], env=env, capture_output=True, text=True,
+                          timeout=30)
+
+
+def alive(pid):
+    try:
+        stat = Path(f'/proc/{pid}/stat').read_text()
+    except OSError:
+        return False
+    return stat.rsplit(')', 1)[1].split()[0] != 'Z'
+
+
+def wait_until(predicate, timeout):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.05)
+    return predicate()
+
+
+def wait_for_splash(log):
+    """A shell loop that waits, 10 s at most, for the splash to say it is up."""
+    return (f'for _ in $(seq 100); do grep -q "early_splash: on" "{log}" 2>/dev/null'
+            ' && break; sleep 0.1; done')
+
+
+def splash_up(log):
+    return log.exists() and 'early_splash: on' in log.read_text()
+
+
+def test_the_block_starts_it_from_src_and_end_splash_ends_it(tmp_path):
+    """The splash comes up, the station's variable names it, and
+    end_splash (cleanup's first step) takes it down."""
+    log = tmp_path / 'arm_station_splash.log'
+    done = splash_block(tmp_path, '\n'.join([
+        'echo "pid $SPLASH_PID env $ARM_STATION_SPLASH_PID"',
+        wait_for_splash(log),
+        'tr "\\0" " " < "/proc/$SPLASH_PID/cmdline"; echo',
+        'end_splash',
+        'echo "after [$SPLASH_PID]"',
+    ]))
+    assert done.returncode == 0, done.stderr
+    pid, env_pid = re.search(r'pid (\d+) env (\d+)', done.stdout).groups()
+    assert pid == env_pid
+    assert splash_up(log), log.read_text() if log.exists() else 'no log'
+    assert f'{early_splash.MODULE} --parent' in done.stdout
+    assert 'after []' in done.stdout
+    assert wait_until(lambda: not alive(int(pid)), 5), 'end_splash left it running'
+
+
+def test_it_ends_itself_when_its_script_has_gone(tmp_path):
+    """A start that failed past cleanup, or a cleanup never reached."""
+    log = tmp_path / 'arm_station_splash.log'
+    done = splash_block(tmp_path, '\n'.join([
+        wait_for_splash(log),
+        'echo "pid $SPLASH_PID"',
+    ]))
+    assert done.returncode == 0, done.stderr
+    pid = int(re.search(r'pid (\d+)', done.stdout).group(1))
+    assert splash_up(log)
+    try:
+        assert wait_until(lambda: not alive(pid), 5), 'still up with its script gone'
+        assert 'its run_station.sh has gone' in log.read_text()
+    finally:
+        if alive(pid):
+            os.kill(pid, signal.SIGTERM)
+
+
+def test_end_splash_leaves_a_pid_that_is_no_longer_it(tmp_path):
+    """The station ended it hours ago, and the PID is now someone else's."""
+    other = subprocess.Popen(['sleep', '30'])
+    try:
+        done = splash_block(tmp_path, f'SPLASH_PID={other.pid}\nend_splash\necho ended',
+                            splash=0)
+        assert done.returncode == 0, done.stderr
+        assert 'ended' in done.stdout
+        time.sleep(0.2)
+        assert other.poll() is None, 'end_splash signalled a process that was not the splash'
+    finally:
+        other.kill()
+        other.wait()
+
+
+def test_the_check_starts_no_splash(tmp_path):
+    env = {'HOME': str(tmp_path), 'PATH': '/usr/bin:/bin', 'TMPDIR': str(tmp_path),
+           'ROS_DISTRO_SETUP': '/nonexistent/setup.bash'}
+    done = subprocess.run(['bash', str(LAUNCHER), '--check', '--splash'], env=env,
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+    assert 'unknown argument' not in done.stderr
+    assert not (tmp_path / 'arm_station_splash.log').exists()
+
+
+def test_a_failed_start_takes_its_splash_down_at_once(tmp_path):
+    """No ROS: die, before the trap is even set. The splash goes with
+    hold_window's first step, not half a second later by its own watch."""
+    env = {k: v for k, v in os.environ.items() if k not in SNAP_VARS}
+    env.update(QT_QPA_PLATFORM='offscreen', TMPDIR=str(tmp_path),
+               ROS_DISTRO_SETUP='/nonexistent/setup.bash')
+    env.pop('PYTHONPATH', None)
+    done = subprocess.run(['bash', str(LAUNCHER), '--splash'], env=env,
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+    assert done.returncode == 1
+    assert '/nonexistent/setup.bash not found' in done.stderr
+    log = tmp_path / 'arm_station_splash.log'
+    assert log.exists(), 'the splash was never started'
+    # Left to its own watch, it would come up and then say its script had
+    # gone, within PARENT_CHECK_MS of its loop starting.
+    time.sleep(3)
+    assert 'has gone' not in log.read_text(), log.read_text()

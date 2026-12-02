@@ -273,7 +273,7 @@ def cleanup_on_a_terminal(tmp_path, body):
     """run_station.sh's cleanup() with nothing to reap, then body, on a pty."""
     text = LAUNCHER.read_text(encoding='utf-8')
     parts = [re.search(rf'^{name}\(\) \{{$.*?^\}}$', text, re.M | re.S).group(0)
-             for name in ('hold_window', 'cleanup')]
+             for name in ('end_splash', 'hold_window', 'cleanup')]
     (tmp_path / 'kill_sim.sh').write_text('#!/bin/sh\n')
     (tmp_path / 'kill_sim.sh').chmod(0o755)
     script = tmp_path / 'session.sh'
@@ -630,8 +630,9 @@ def reaps_when_its_terminal_closes(launcher_text, workdir, gap=0.05):
     cleanup = re.search(r'^cleanup\(\) \{$.*?^\}$', launcher_text, re.M | re.S)
     trap = re.search(r'^trap cleanup .*$', launcher_text, re.M)
     hold = re.search(r'^hold_window\(\) \{$.*?^\}$', launcher_text, re.M | re.S)
-    assert cleanup and trap and hold, (
-        'run_station.sh has lost its cleanup(), its trap or hold_window()')
+    end_splash = re.search(r'^end_splash\(\) \{$.*?^\}$', launcher_text, re.M | re.S)
+    assert cleanup and trap and hold and end_splash, (
+        'run_station.sh has lost its cleanup(), its trap, hold_window() or end_splash()')
 
     reaper = workdir / 'kill_sim.sh'
     reaper.write_text(SLOW_REAPER)
@@ -639,7 +640,8 @@ def reaps_when_its_terminal_closes(launcher_text, workdir, gap=0.05):
     session = workdir / 'session.sh'
     session.write_text('\n'.join([
         '#!/usr/bin/env bash', 'set -eu', f'SCRIPT_DIR="{workdir}"', 'CHECK_ONLY=0',
-        hold.group(0), cleanup.group(0), trap.group(0), GUI_STAND_IN, '']))
+        end_splash.group(0), hold.group(0), cleanup.group(0), trap.group(0), GUI_STAND_IN,
+        '']))
     session.chmod(0o755)
 
     # `setsid --ctty` makes the pty the new session's controlling terminal, as

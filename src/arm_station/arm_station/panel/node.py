@@ -264,7 +264,7 @@ def main(args=None, keeper=False):
         commands = read_keeper(path, defaults)
         station_script = node.declare_parameter('station_script', '').value
         if station_script:
-            commands['start_station'] = [station_script]
+            commands['start_station'] = panel_keeper.station_command(station_script)
         else:
             log.warning('station_script is not set: switch 2 will not start the station')
         run_log = Path(os.environ.get('TMPDIR', '/tmp')) / 'arm_station_keeper_runs.log'

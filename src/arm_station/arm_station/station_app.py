@@ -42,6 +42,7 @@ from arm_station.sound import library as sound_library
 from arm_station.sound import object_sounds
 from arm_station.sound import volume as station_volume
 from arm_station.sound.director import SoundDirector
+from arm_station.ui import early_splash
 from arm_station.ui.object_card import ObjectCard
 from arm_station.ui.objects_editor import ObjectsEditor
 from arm_station.ui.shell import ShellController
@@ -307,6 +308,11 @@ def main(argv=None) -> int:
     twin = None
     joy_timer = None
     timers = [signal_timer]
+    # The loading screen switch 2 put up before these windows opened
+    # (run_station.sh --splash, ui/early_splash.py): ended once they are up.
+    handover = early_splash.hand_over(shell.windows)
+    if handover is not None:
+        timers.append(handover)
     if not args.no_ros:
         from arm_station.ros.bridge import StationBridge
         bridge = StationBridge(cameras=cameras)
