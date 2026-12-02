@@ -63,6 +63,10 @@ got there:
 - **A station this starts is told so** (STARTED_ENV), and counts a switch
   it first sees off as a turn to off: one turned off while it was still
   starting (`panel/startup.py`).
+
+**It stops when the desktop session that started it ends** (`ParentWatch`):
+a logout leaves no keeper behind to take the panel's one connection from
+the next login's (control-panel.md s18).
 """
 
 import os
@@ -109,6 +113,26 @@ def closed_by_switch_path(uid=None, run_base='/run/user') -> Path:
     if base.is_dir():
         return base / CLOSED_BY_SWITCH
     return Path(tempfile.gettempdir()) / f'{CLOSED_BY_SWITCH}_{uid}'
+
+
+class ParentWatch:
+    """Whether the program that started this one has gone.
+
+    panel_keeper's parent is the desktop session (gnome-session runs the
+    autostart entry, and run_panel_keeper.sh execs the keeper). On
+    2026-12-02 a keeper outlived the user's logout, its parent then the
+    user's systemd, and it and the next login's keeper took the panel's
+    one connection from each other every 2 s (control-panel.md s18). A
+    keeper started by something that stays (`systemd-run --user`) never
+    sees it go.
+    """
+
+    def __init__(self, getppid=os.getppid):
+        self._getppid = getppid
+        self.parent = getppid()
+
+    def gone(self) -> bool:
+        return self._getppid() != self.parent
 
 
 # run_station.sh's flag for the loading screen at once, before the

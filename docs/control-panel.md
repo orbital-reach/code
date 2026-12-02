@@ -13,7 +13,10 @@
 > the GUI, overtaking section 11's switches 1 and 2 where they differ.
 > Never run on the panel or the monitors.** **Section 17 (2026-12-02):
 > the loading screen comes up over every window, and a click sends it
-> behind, overtaking section 14's bottom layer.**
+> behind, overtaking section 14's bottom layer.** **Section 18
+> (2026-12-02): a logout left the old `panel_keeper` running beside the
+> next login's (EMPIRICAL); the keeper now stops with its desktop session
+> (BUILT, tested offscreen, never through a real logout).**
 > **Section 13 (D-079, built 2026-11-22) is BUILT, tested offscreen, and
 > in `main`, so live at the station's next start: switch 6 is SCREEN MODE,
 > overtaking section 11's switch 6. Never run with the panel, and never
@@ -2985,7 +2988,8 @@ lines, with no `asked` read as 0. So:
    found. The station open at the merge, and the keeper, ran the 22:30
    copy.
 2. Then restart `panel_keeper` on the OptiPlex: log out and in, or the
-   `systemd-run` recipe at the end of s14. Until then it runs the code it
+   `systemd-run` recipe at the end of s14. (**Superseded 2026-12-02:** a
+   logout does not stop the old keeper, s18.) Until then it runs the code it
    started with. **With a station open, only a keeper that has
    `station_here` (`4be42e0`, in the same build) may be started**: an
    older one finds switch 2 on, does not see the station, and starts a
@@ -3245,8 +3249,9 @@ switch 1 off -> the GUI: SHUT DOWN -> the station closes -> the loading screen e
 
 As s14's loading screen: `arm_station` is installed here as a copy, so
 the icon's next start builds it (D-081), and `panel_keeper` takes the new
-code at its next start after that build (log out and in, or switch 1 off
-and on). Until then the old keeper starts the station with `--splash` and
+code at its next start after that build (switch 1 off and on; **not a
+logout**, which leaves the old keeper running beside the new one, s18).
+Until then the old keeper starts the station with `--splash` and
 no PID, and `run_station.sh` puts up its own loading screen, as on
 2026-12-01. A keeper restarted under a running station starts no second
 one (`station_here`, s14).
@@ -3340,3 +3345,140 @@ or keep on top.
 it, so for that one at the next switch 2 after the merge. The keeper's
 own standing one (D-085) runs from the install, so after the build and
 the keeper's restart that D-085 needs anyway (s16, "When it is live").
+
+## 18. A logout left the old keeper running; the keeper now stops with its session (BUILT 2026-12-02)
+
+**Status: what the logout left is EMPIRICAL, from the OptiPlex's logs of
+2026-12-02. The fix is built and tested offscreen on branch
+`keeper-session-end`; it has never been through a real logout.**
+
+The user, 2026-12-02, after logging out and in to restart `panel_keeper`
+on an assistant's advice (s16's "When it is live" said so too): "when i
+logged out and back in, all i see is loading screen". Two causes, below.
+
+### Two keepers
+
+The symptom, in `/tmp/arm_station_keeper.log`: this, and `connected`, in
+turn every 2 s, from two keepers writing to the same file:
+
+```
+[INFO] [1796225549.747523137] [panel_keeper]: control panel at 192.168.0.73:9200: not reachable (101 lines, 0 lost, 0 not understood so far)
+```
+
+- gnome-session's service stopped at 10:32:18.96, and GNOME Terminal's
+  server with it; logind logged session 1 out at 10:32:19.32.
+- **The keeper of 08:42 (PID 1912) was not stopped.** Its parent,
+  gnome-session (1631), went, and it was handed to the user's systemd
+  (1359). logind's `KillUserProcesses` is `no` here (the default; the
+  line is commented out in `logind.conf`), and gnome-session does not
+  stop what its autostart entries started.
+- The login started a new keeper (151862) at 10:32:26
+  (`app-gnome-arm\x2dpanel\x2dkeeper-151862.scope`). The panel's Pi takes
+  one client, and a new one replaces the old (`panel/link.py`), so each
+  keeper, put off, connected again 2 s later (`RETRY_S`) and put the
+  other off. Each kept its own count in the log: the new one's from 101
+  lines, the old one's past 332,000.
+- Two keepers would each act on a switch, and the old one had s16's
+  "before": the screens off at switch 2 off. Not tried: the user was
+  asked to leave switch 2 alone until the old one had gone.
+- Stopped by its PID at 10:38:56, with the user's OK (the permission
+  check had refused it twice without). From then to 10:39:10, when it
+  was looked at, no `not reachable` in the log.
+
+### The station not started again
+
+- The logout closed switch 2's station (started 10:26:38), and its
+  launcher was still in its cleanup when the new keeper read its first
+  line: its terminal's scope ended at 10:32:28.107, and the keeper's
+  first action, `monitors_on`, is logged at 10:32:27.752.
+- So, inferred: `station_here()` found that launcher, and the keeper
+  took switch 2, already on, for a station already running, and started
+  none. Its next look (`STATION_CHECK_S`, 1 s) found none, and it put up
+  the loading screen (`show_splash` at 10:32:28.808). A station that
+  closes without a switch's marker stays closed (s15), so the loading
+  screen stood. Read a few minutes after 10:35, switches 1 and 2 were on
+  in every one of 448 `/station/panel/joy` messages over 12 s (buttons
+  26 and 0).
+- Two keepers do not explain it on their own: the new one read the
+  panel about half the time, and would have started the station at its
+  first line with switch 2 on and no station found.
+- Switch 2 off for 2 s and on again should start it (`Keeper.step`;
+  not yet seen).
+- **Not fixed.** It needs a station closing as a keeper starts: a logout
+  and login, or a keeper restarted by hand. Switch 1's power-off and the
+  boot after it leave no station closing. Telling a station that is
+  closing from one that runs, or a logout's close from a person's, is a
+  question for the user.
+
+### What was built
+
+- **`keeper.ParentWatch`** notes the keeper's parent as it starts, and
+  `gone()` says whether the parent is now another: the keeper has been
+  handed on, its session gone. `panel/node.py` makes it at the top of
+  `main()`, before rclpy, and the link's `keep_going()` asks it at each
+  read from the panel and between the 0.1 s steps of a retry wait. When
+  it says gone, the keeper logs this and stops as for a SIGTERM:
+
+```
+the desktop session that started this has ended (its parent, PID <n>, has gone): stopping, so the next login's keeper has the panel to itself
+```
+
+- Its loading screen goes with it (`early_splash --parent`, s16).
+- Only `panel_keeper`. `panel_driver`, which run_station.sh starts, is
+  unchanged.
+
+### Not covered
+
+- **A keeper started by `systemd-run --user`** (s14's recipe for an
+  assistant) has the user's systemd for its parent, which stays: such a
+  keeper still outlives a logout.
+- **A logout while `run_panel_keeper.sh` waits for the wired address**
+  (up to two minutes after a login, s14): the script would exec the
+  keeper after its session had gone, with the user's systemd already its
+  parent, and it would stay. Not tried.
+- Never through a real logout.
+- **The two stations the user saw "for a brief moment", before the logout.**
+  The logs show every station that day one after another (08:42, 09:09,
+  09:20, 10:24 from the icon, 10:26:38 from switch 2), each terminal's
+  scope ended before the next began, and one station's two windows at
+  10:27:49. What showed twice was not found.
+
+### Evidence (2026-12-02, the OptiPlex, offscreen, the branch's worktree)
+
+- `test_startup_switches.py`, 4 new: the watch with a parent that goes
+  and with one that stays; the watch made before rclpy and handed to the
+  link; and a real `panel_keeper` started by a stand-in session, against
+  a fake panel that takes the connection and sends no line, so the keeper
+  never steps, its commands `true` besides, domain 88. It runs while the
+  stand-in lasts, is gone within the test's 10 s of the stand-in's exit,
+  and has logged the line above and no traceback.
+- Two breaks, each on a scratch copy whose unbroken run passed the 4:
+  the link not asking the watch (1 failed: the real keeper ran on), and
+  `gone()` never true (2 failed). No test keeper was left running after
+  (read from `/proc`).
+- The whole `arm_station` suite, on the branch from `main` (`b441733`),
+  `~/arm_ws/install` linked into the worktree, domain 97: 3826 passed. A
+  first run without the link failed 24, all in `test_station_launcher.py`
+  (`install is missing`).
+
+### When it is live
+
+As s16: `arm_station` is a copy on the OptiPlex, so the icon's next
+start builds it (D-081), and the keeper runs the new code from its next
+start after that build. **The keeper running now (151862, started
+10:32:26) has the old code, so a logout will leave it running too.**
+After the build, restart the computer (switch 1 off and on) rather than
+log out; or log out and in, and stop the old keeper by its PID.
+
+### Lessons (2026-12-02)
+
+- **"Log out and back in" was offered as a restart and never checked.**
+  A program the session's autostart started outlives a logout on this
+  computer. s14's
+  lesson, "Before restarting something that acts on the state it finds,
+  work out what it will find", has another side: work out what the old
+  copy does through the restart.
+- **A symptom can have two causes, and the first one found may not
+  explain it.** Two keepers were found first; that the station never
+  started needed the keeper's first action set against the closing
+  station's last moment.

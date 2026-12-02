@@ -242,6 +242,10 @@ def main(args=None, keeper=False):
         print(f'panel_driver: {error}', file=sys.stderr)
         return 1
 
+    # Before anything slow: a session that ended first would leave this
+    # watching the program it was handed to (keeper.ParentWatch).
+    session = panel_keeper.ParentWatch() if keeper else None
+
     # A signal only asks the link to stop, at its next line. Under rclpy's
     # own handlers the SIGTERM kill_sim.sh sends shut the context down, the
     # next line's publish() failed, and every station close ended this log
@@ -458,10 +462,18 @@ def main(args=None, keeper=False):
         else:
             log.info(f'control panel at {host}:{port}: not reachable ({counter} so far)')
 
+    def keep_going():
+        if not stopping and session is not None and session.gone():
+            log.info(f'the desktop session that started this has ended (its parent, '
+                     f'PID {session.parent}, has gone): stopping, so the next '
+                     "login's keeper has the panel to itself")
+            stopping.append('session')
+        return not stopping and rclpy.ok()
+
     log.info(f'reading the control panel at {host}:{port}, publishing {TOPIC}')
     try:
         link.run(host, port, on_line, on_state,
-                 keep_going=lambda: not stopping and rclpy.ok(), hello=hello,
+                 keep_going=keep_going, hello=hello,
                  on_retry=starter.poke if starter is not None else None,
                  outgoing=outgoing)
     finally:

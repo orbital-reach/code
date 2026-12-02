@@ -2221,3 +2221,121 @@ def test_the_keeper_goes_at_once_with_the_address_or_no_profile(tmp_path, profil
     """The address there, or no profile named: no wait, whatever the clock."""
     assert _keeper_wait(tmp_path, profile=profile, address_up=address_up, uptime=5,
                         devices='ethernet:connecting (getting IP configuration)\n') == 0
+
+
+# --- the keeper stops with its desktop session (control-panel.md s18) ----------------------------
+
+
+def test_the_parent_watch_sees_its_parent_go():
+    parents = [1631]
+    watch = kp.ParentWatch(getppid=lambda: parents[-1])
+    assert watch.parent == 1631 and not watch.gone()
+    parents.append(1359)        # handed to the user's systemd, as at the logout
+    assert watch.gone()
+
+
+def test_a_keeper_started_by_something_that_stays_never_sees_it_go():
+    watch = kp.ParentWatch(getppid=lambda: 1359)
+    assert not any(watch.gone() for _ in range(3))
+
+
+def test_the_watch_is_made_before_rclpy_and_asked_by_the_link():
+    text = Path(panel_node.__file__).read_text(encoding='utf-8')
+    assert text.count('session = panel_keeper.ParentWatch() if keeper else None') == 1
+    assert text.index('panel_keeper.ParentWatch()') < text.index('rclpy.init(args=args')
+    assert text.count('keep_going=keep_going') == 1
+
+
+# The desktop session's stand-in: it starts panel_keeper, says its PID, and
+# lasts until its stdin closes.
+SESSION = """
+import subprocess, sys
+keeper = subprocess.Popen(
+    [sys.executable, '-c',
+     'import sys; from arm_station.panel import node; sys.exit(node.keeper_main())'],
+    stdout=open(sys.argv[1], 'w'), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+print(keeper.pid, flush=True)
+sys.stdin.read()
+"""
+
+
+def _alive(pid):
+    """Running, by /proc: gone or a zombie is not."""
+    try:
+        stat = Path(f'/proc/{pid}/stat').read_text()
+    except OSError:
+        return False
+    return stat.rsplit(')', 1)[-1].split()[:1] != ['Z']
+
+
+def test_a_real_keeper_stops_when_the_session_that_started_it_ends(tmp_path):
+    """
+    The logout of 2026-12-02, with a stand-in for the desktop session.
+
+    The stand-in starts panel_keeper; the fake panel takes its connection
+    and sends no line, so the keeper never steps (no screens, no station,
+    no power-off), and its commands are `true` besides. While the stand-in
+    lasts the keeper runs; once it has gone, the keeper stops by itself
+    and says why. Private domain, as the driver's test.
+    """
+    import os
+    import signal
+    import socket
+    import subprocess
+    import sys
+    import threading
+    import time
+
+    server = socket.socket()
+    server.bind(('127.0.0.1', 0))
+    server.listen(5)
+    server.settimeout(0.2)
+    accepted, done, held = threading.Event(), threading.Event(), []
+
+    def serve():
+        while not done.is_set():
+            try:
+                held.append(server.accept()[0])
+                accepted.set()
+            except OSError:
+                pass
+    threading.Thread(target=serve, daemon=True).start()
+
+    (tmp_path / 'arm_station').mkdir()
+    (tmp_path / 'arm_station' / 'panel.toml').write_text(
+        f'host = "127.0.0.1"\nport = {server.getsockname()[1]}\n\n[keeper]\n'
+        'monitors_on = "true"\nmonitors_off = "true"\npower_off = "true"\n',
+        encoding='utf-8')
+    log = tmp_path / 'keeper.log'
+    env = dict(os.environ, XDG_CONFIG_HOME=str(tmp_path), TMPDIR=str(tmp_path),
+               ROS_DOMAIN_ID='88', ROS_AUTOMATIC_DISCOVERY_RANGE='LOCALHOST')
+    env.pop('FASTRTPS_DEFAULT_PROFILES_FILE', None)
+    import arm_station
+    session = subprocess.Popen(
+        [sys.executable, '-c', SESSION, str(log)],
+        cwd=Path(arm_station.__file__).resolve().parents[1], env=env,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    pid = None
+    try:
+        pid = int(session.stdout.readline())
+        assert accepted.wait(20), 'the keeper never connected'
+        time.sleep(1.5)
+        assert _alive(pid), log.read_text()       # the session lasts: so does it
+        session.stdin.close()
+        session.wait(timeout=5)
+        deadline = time.monotonic() + 10
+        while _alive(pid) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert not _alive(pid), log.read_text()
+    finally:
+        done.set()
+        if pid is not None and _alive(pid):
+            os.kill(pid, signal.SIGKILL)
+        if session.poll() is None:
+            session.kill()
+        for conn in held:
+            conn.close()
+        server.close()
+    text = log.read_text()
+    assert 'the desktop session that started this has ended' in text, text
+    assert 'Traceback' not in text, text
