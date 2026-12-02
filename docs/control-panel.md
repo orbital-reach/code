@@ -2635,3 +2635,108 @@ on". The boot of 21:20, on the OptiPlex's clock:
   stopping it leaves the station it started. Asking `CanPowerOff` the
   same way (`systemd-run --user --wait --pipe busctl call ...`) says what
   it may do.
+
+## 15. Switches flipped at any moment (D-083, BUILT 2026-12-01)
+
+**Status: built and tested offscreen, on branch `switch-flips`. Nothing
+here has been run on the panel, its Pi or the OptiPlex, and the Pi still
+runs the sender from before it (s14).** What was run is under "Evidence".
+
+The user asked whether switch 1 turned back on before the Pi had finished
+shutting down was bad, then: "i dont think we can garantee that a kid wont
+flick switches a bunch when they shouldnt, so we cant assumeth switch wont
+be flipped multiple times at in opportune moments. we have to account for
+all".
+
+**The rule: where the switches end up decides, not how they got there.**
+No switch cuts power partway: each path either finishes a clean shutdown
+or calls it off. The master switch is the exception, below.
+
+### Every window, before and now
+
+"Before" was read from the code, not run.
+
+| Window | Before | Now |
+|---|---|---|
+| Switch 1 or 2 off and back on within 2 s | SHUT DOWN at once, and it cannot be called back | Nothing. A turn to off counts once it has held `OFF_HOLD_S` (2 s, ESTIMATED as long enough for a flick), in `panel_keeper` and the GUI alike |
+| Switch 1 or 2 off for 2 s, back on before SHUT DOWN ends | The station closed and stayed closed, the OptiPlex and the screens on | The GUI leaves `/run/user/<uid>/arm_station_closed_by_switch` as it closes, and `panel_keeper` starts the station again once it has closed, if both switches are on. Closed on the screen, or forced on the page, it leaves none and stays closed |
+| Switch 1 or 2 off while the station is still starting | The GUI saw it off first and did nothing; the keeper waited for a close that never came, and the Pi halted after 15 minutes under a running station | `panel_keeper` starts the station with `ARM_STATION_FROM_SWITCHES=1`, and the GUI counts a switch it first sees off as turned off |
+| Switch 1 back on after the OptiPlex began powering off, before the Pi halts | The Pi calls its halt off and sends a wake every 10 s for 10 minutes | The same. Not tried in this order |
+| Switch 1 on, then off while the OptiPlex boots | The Pi halted on its pings or its 20 s grace; the OptiPlex came up, saw switch 1 off first, and stayed on with the panel dark | The Pi's lines say `asked=1`, and it waits up to 300 s for the computer it woke rather than halting. The keeper counts switch 1 found off with `asked=1` as turned off, and powers off |
+| Switch 2 on with switch 1 off (the OptiPlex started by its own button), then switch 1 on | Nothing started | Both on: the screens, then the station |
+| Switch 1 back on after the Pi has begun halting | The halt finishes. **Whether a Pi 3 B+ halted with GPIO 3 already low wakes is not known** | The same: to measure, below |
+| Switch 3 or 4 flicked | Every camera view (since `c9b829c`) or the room's lights flashed as fast as the switch was flicked | Each move counts once it has stayed put `SWITCH_SETTLE_S` (0.5 s), from the panel or the screen's page: at most two changes a second, one flash, under the three a second that can trigger seizures |
+| Switch 5 flicked | While arm_power is busy, the last position is acted on once it settles. Not busy, each move is acted on: a flick on with the arm off turned it on | The same settle: a flick turns nothing on. Off has never cut the arm's power, before or now |
+| Switch 6 flicked | The arm frozen and let go; nothing moves | The same |
+| The master switch | Cuts the Pi's power: the one switch that can harm its card | The same. Open: guard or hide it, or a read-only card on the Pi (not decided) |
+
+**Still left alone: the maintenance route** (s3, the user 2026-10-15). The
+OptiPlex started by its own button with switch 1 off all along: the Pi
+never saw switch 1 on, says `asked=0`, and the keeper powers nothing off.
+
+### `asked`, on the Pi
+
+`panel_sender.py`'s `Asked`: 1 from switch 1 being on with no computer
+connected, until a connected computer has seen it on, or a computer has
+been connected `ASKED_SEEN_S` (2 s) and gone, or `ASKED_FOR_S` (300 s)
+pass with nobody connecting. A connection shorter than 2 s does not clear
+it, for the OptiPlex's link dropping four times in 32 s as it booted
+(s14). While it is 1 with switch 1 off and nobody connected, the Pi does
+not halt. 300 s is ESTIMATED from one boot: 2 min 9 s from the OptiPlex's
+first journal line to the keeper's connection (s14), about two minutes of
+it the wait `28f271f` removed.
+
+### Before it goes live: the order
+
+A keeper on the code before this refuses a line with `asked=` in it, as
+not a line its wiring understands; this keeper reads the old sender's
+lines, with no `asked` read as 0. So:
+
+1. Merge into `main`. The station and the keeper run `src/` (s13,
+   Lessons), so the next station start has it.
+2. Restart `panel_keeper` on the OptiPlex: log out and in, or the
+   `systemd-run` recipe at the end of s14. Until then it runs the code it
+   started with.
+3. Then the sender: copy `scripts/panel_sender.py` to
+   `/home/pi/arm_panel/` on the Pi, check its md5 against the repo, and
+   `sudo systemctl restart panel-sender`. The Pi is the teammate's: with
+   the user's OK, as on 2026-12-01.
+
+### Not known: the halt with switch 1 on
+
+The one window this does not settle. To measure, with someone at the
+panel and switch 1 left on: `ssh pi@192.168.0.73 'sudo -n shutdown -h
+now'`, then watch whether the Pi boots again (its green light, or ping)
+within a minute. If it does, nothing more is needed. If it stays dark, the
+fix would be a `systemd-shutdown` hook on the Pi that reboots instead of
+halting when GPIO 3 reads low at the last moment; not written until this
+says it is needed. Either way, switch 1 off and on again wakes it, as on
+2026-12-01.
+
+### Evidence (2026-12-01, the OptiPlex, offscreen, the branch's worktree)
+
+- `test_startup_switches.py`, `test_station_shutdown.py`, `test_panel.py`
+  and `test_control_panel.py`: 540 passed. The whole `arm_station` suite,
+  on the branch with `main` (`c9b829c`) merged in and `~/arm_ws/install`
+  linked into the worktree for `test_station_launcher.py`: 3723 passed.
+- Thirteen breaks, each on a copy whose unbroken run passed (296, then 301
+  with the settle's tests), each failed its own test: the hold at 0; no
+  reopen; `asked` ignored by the keeper; a start on switch 2 alone;
+  `from_switches` ignored; a run under way not counted; a forced run's
+  file kept; the Pi halting while it waits; any connection clearing
+  `asked`; `asked` never lapsing; the settle bypassed; the tick not acting
+  on a settled switch; switch 5 not settled.
+
+### Lessons (2026-12-01)
+
+- **A settle of 0 is not off.** The first control for the settle set
+  `SWITCH_SETTLE_S` to 0, and the panel flick test passed: a zero settle
+  still waits for two equal readings, and the test changed position on
+  every line, which no hand does. The control became the settle bypassed,
+  and the test now holds each position a flick's length at the panel's 50
+  lines a second (`_flick`). The 2026-11-10 lesson in CLAUDE.md's
+  wrong-tool row, met again: an off must be a value the measure cannot
+  reach.
+- **Ten count assertions stopped edit scripts before they wrote**, every
+  one the expectation's fault: plain miscounts, and a `def _flick(` line
+  holding the text it was counting. `git diff --stat` was read after each.

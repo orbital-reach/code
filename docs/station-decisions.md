@@ -5199,3 +5199,59 @@ plug's one evening.
 nothing is put right, and the refusal stands as before); a plug that says
 OFF again after a confirmed ON, with its computer still answering; or the
 reverse lie seen.
+
+### D-083 · The startup switches end where they are left, however a child flips them
+*2026-12-01. On branch `switch-flips`; tested offscreen only, never yet
+run on the panel, its Pi or the OptiPlex. The windows, before and after,
+are `control-panel.md` s15.*
+
+The user, told that switch 1 turned back on part way through a shutdown
+was harmless at worst: "i dont think we can garantee that a kid wont flick
+switches a bunch when they shouldnt, so we cant assumeth switch wont be
+flipped multiple times at in opportune moments. we have to account for
+all".
+
+- **A turn to off of switch 1 or 2 counts once it has held 2 s**
+  (`keeper.OFF_HOLD_S`), in `panel_keeper` and the GUI alike.
+- **A station a switch closed opens again** if both switches are on once
+  it has closed. The GUI leaves `/run/user/<uid>/arm_station_closed_by_switch`
+  as it closes after a SHUT DOWN a switch asked for, or one under way when
+  a switch went off; the keeper reads it at the close.
+- **A station the keeper starts is told so** (`ARM_STATION_FROM_SWITCHES=1`)
+  and counts switch 1 or 2 first seen off as turned off.
+- **A turn to off the OptiPlex could not see counts.** The Pi's lines say
+  `asked=1` while switch 1 has been on with no computer connected and
+  none has seen it on since; the keeper counts switch 1 found off with it
+  as turned off, and the Pi waits up to 300 s for that computer rather
+  than halting.
+- **Switches 1 and 2 both on start the station**, whichever came last.
+- **Switches 3, 4 and 5 act once they have stayed put 0.5 s**
+  (`startup.SWITCH_SETTLE_S`), from the panel or the screen, so the views
+  and the room's lights change at most twice a second.
+
+**Rejected:**
+- *Calling SHUT DOWN back when the switch comes on again*: it switches the
+  arm, the cameras and the lights off one at a time through their plugs,
+  and part way some are off. A close and a fresh start is the path every
+  cold start already takes.
+- *The keeper starting the station on any close with both switches on*: a
+  station closed on the screen would reopen, against D-072's "never the
+  station started again by itself", and one that fails at its start
+  would be started again and again.
+- *The keeper working out "closed by a switch" from having seen one go
+  off*: with the real arm standing, a switch off puts up a box and starts
+  nothing; turned back on, the box goes, and a later close on the screen
+  would then reopen. Only the GUI knows whether SHUT DOWN began.
+- *Powering off whenever the keeper first sees switch 1 off*: it ends the
+  maintenance route, an OptiPlex started by its own button with switch 1
+  off (the user, 2026-10-15).
+- *No settle for switches 3 and 4*: flicked, every camera view and the
+  room's lights flash as fast as a hand goes, past the three a second
+  `MOST_FLASHES_PER_S` keeps the panel's own lights under.
+
+**What would overturn it:** children (or the user) finding 2 s too slow
+for a deliberate switch-off, or 0.5 s too slow for the feed, lights or arm
+switch: both numbers are ESTIMATED, not tried by anyone at the panel. And
+the halt with switch 1 on (`control-panel.md` s15, "Not known"): if a
+halted Pi 3 B+ does not wake with GPIO 3 already low, that window needs a
+hook on the Pi.

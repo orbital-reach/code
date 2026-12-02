@@ -4286,6 +4286,23 @@ manual". Branch `manual-parts-tags`.
 - [ ] A station whose teachers already used one of 479-496 skips that seed
   for good, as for Sound Hunt's; no station's objects folder was looked at
 
+## Switches flipped at any moment · `BUILT 2026-12-01` (D-083), not yet run on the panel
+
+The user: "we cant assumeth switch wont be flipped multiple times at in
+opportune moments. we have to account for all". Every window is in
+`control-panel.md` s15: a turn to off of switch 1 or 2 counts once held
+2 s; a station a switch closed opens again if both are on by then; a
+switch off while the station starts counts; switch 1 on and off while the
+OptiPlex boots powers it off again (the Pi's `asked=1`); switches 3-5 act
+once settled 0.5 s, so the views and the room's lights never flash.
+
+- [ ] Restart `panel_keeper`, then copy the sender to the Pi, in that order
+  (s15, "Before it goes live"); the Pi with the user's OK
+- [ ] Halt the Pi with switch 1 on, and see whether it boots again (s15,
+  "Not known"); a hook on the Pi only if it does not
+- [ ] Flip the switches at the panel through each window of s15's table
+- [ ] The master switch: guard it, hide it, or a read-only card on the Pi
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN
