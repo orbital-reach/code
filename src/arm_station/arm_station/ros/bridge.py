@@ -158,7 +158,7 @@ ATTENTION_TOPIC = '/station/attention'
 # StationBridge.connect_latched. State only: a report that is an event (a
 # rest_result, a home_result) must never be handed over twice.
 KEPT_SIGNALS = ('arm_power_changed', 'tool_changed', 'fitted_tool_changed',
-                'camera_pi_power_changed', 'rest_pose_known')
+                'tool_open_changed', 'camera_pi_power_changed', 'rest_pose_known')
 
 
 class StationBridge(QObject):
@@ -207,6 +207,9 @@ class StationBridge(QObject):
     tool_changed = pyqtSignal(str)
     # The tool on the real arm's flange, the TOOL dropdown's (D-057).
     fitted_tool_changed = pyqtSignal(str)
+    # Whether arm_power takes a tool request now: the dropdown greys from
+    # it, not from the power state (2026-12-02).
+    tool_open_changed = pyqtSignal(bool)
     # What the magnet's driver says it is (/magnet/state), and whether the
     # lidar's cloud is recording: what lights CLOSE for each (D-059).
     magnet_changed = pyqtSignal(bool)
@@ -372,6 +375,9 @@ class StationBridge(QObject):
         self._node.create_subscription(
             String, '/station/arm/fitted_tool',
             lambda msg: self._keep('fitted_tool_changed', str(msg.data)), LATCHED)
+        self._node.create_subscription(
+            Bool, '/station/arm/tool_open',
+            lambda msg: self._keep('tool_open_changed', bool(msg.data)), LATCHED)
         # Both latched by their nodes, the arm flown's (D-059).
         self._node.create_subscription(
             Bool, '/magnet/state',

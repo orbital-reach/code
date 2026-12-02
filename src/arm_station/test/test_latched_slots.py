@@ -13,7 +13,7 @@ import time
 import pytest
 import rclpy
 from rclpy.node import Node
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 
 from arm_station.ros.bridge import KEPT_SIGNALS, LATCHED, StationBridge
 
@@ -101,3 +101,38 @@ def test_no_kept_signal_is_plainly_connected_after_start():
     plain = re.findall(r'bridge\.(\w+)\.connect\(', after)
     assert not set(plain) & set(KEPT_SIGNALS), plain
     assert re.search(r"bridge\.connect_latched\(\s*'arm_power_changed'", after)
+
+
+def test_arm_powers_tool_open_reaches_the_dropdowns_slot(qapp, ros_context):
+    """/station/arm/tool_open (2026-12-02): the dropdown greys from it."""
+    publisher_node = Node('arm_power_tool_open_test')
+    publisher = publisher_node.create_publisher(Bool, '/station/arm/tool_open', LATCHED)
+    publisher.publish(Bool(data=False))
+    bridge = StationBridge(node_name='station_gui_tool_open_test')
+    heard = []
+    try:
+        bridge.start()
+        deadline = time.time() + 10.0
+        while (time.time() < deadline
+               and 'tool_open_changed' not in bridge._latest):
+            rclpy.spin_once(publisher_node, timeout_sec=0.05)
+            qapp.processEvents()
+        bridge.connect_latched('tool_open_changed', heard.append)
+        qapp.processEvents()
+    finally:
+        bridge.stop()
+        publisher_node.destroy_node()
+    assert heard == [False], heard
+
+
+def test_the_tool_dropdown_greys_from_tool_open_not_from_the_power_state():
+    """
+    STARTING greyed it through the start-up check's boot (2026-12-02).
+
+    arm_power says when it takes a tool; the power state cannot, since the
+    check's STARTING and TURN ARM ON's look the same.
+    """
+    text = (PACKAGE / 'station_app.py').read_text(encoding='utf-8')
+    assert re.search(r"connect_latched\(\s*'tool_open_changed',\s*"
+                     r"lambda taken: shell\.ops_view\.set_tool_busy\(not taken\)\)", text)
+    assert len(re.findall(r'set_tool_busy\(', text)) == 1

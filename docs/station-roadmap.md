@@ -4377,9 +4377,24 @@ off): kept, as the user did not say.
 - [ ] The user: should switch 2 off leave the hardware on until switch 1,
   and should the loading screen say anything else while switch 2 is off?
 
+## A TOOL pick taken during the start-up check · `BUILT 2026-12-02`, not yet seen from the icon
+
+The user: "also it wont swtich end effectors for the stim arm while it is
+checkng that the real arm is on". The pick sat queued behind the check's
+plug read, 8 minutes with a plug that does not answer. Now the arm on the
+screen gets it at once, and the dropdown greys from
+`/station/arm/tool_open` instead of the power state
+(`station-gui-testing.md` s4, "A TOOL pick held behind the start-up
+check").
+
+- [ ] Seen from the icon: a TOOL pick in the first minutes after opening
+- [ ] Why no plug has answered since 2026-12-01 (19 checks, all
+  `FAILED_NO_PLUG`): not looked into
+
 ## Switch 6 flipped: SCREEN MODE is OFF · `BUILT 2026-12-02` (D-079, amended), not yet run on the panel
 
-The user: "can we swtich swtich 6 from on to off funcitonarilty wise?". `flipped: [switch_6]` in `panel.yaml`'s wiring:
+The user: "can we swtich swtich 6 from on to off funcitonarilty wise?".
+`flipped: [switch_6]` in `panel.yaml`'s wiring:
 switch 6 off is SCREEN MODE, on flies the arm (`control-panel.md` s13,
 "Switch 6 flipped"). `test_panel.py`: 145 passed; 73 failed on a copy
 without the line.
