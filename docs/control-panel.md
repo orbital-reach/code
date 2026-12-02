@@ -2799,9 +2799,13 @@ A keeper on the code before this refuses a line with `asked=` in it, as
 not a line its wiring understands; this keeper reads the old sender's
 lines, with no `asked` read as 0. So:
 
-1. Merge into `main`. The station and the keeper run `src/` (s13,
-   Lessons), so the next station start has it.
-2. Restart `panel_keeper` on the OptiPlex: log out and in, or the
+1. Merged into `main` (`a19f01f`). It is live once built: the icon
+   builds at its next start, `src/` having changed (D-081), and its build
+   installs `arm_station` as a copy (`log/build_2026-12-01_22-30-48`:
+   `symlink_install=False`), not the link to `src/` that s13's Lessons
+   found. The station open at the merge, and the keeper, ran the 22:30
+   copy.
+2. Then restart `panel_keeper` on the OptiPlex: log out and in, or the
    `systemd-run` recipe at the end of s14. Until then it runs the code it
    started with.
 3. Then the sender: copy `scripts/panel_sender.py` to
