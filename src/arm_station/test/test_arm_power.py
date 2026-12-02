@@ -13,6 +13,7 @@ import pytest
 from rclpy.qos import DurabilityPolicy
 
 from arm_station.power import arm_sequence as seq
+from arm_station.power import sequence
 from arm_station.power.arm_power import (ArmLink, MAGNET_OFF_WAIT_S,
                                          monitored_state, PORT_CHECK,
                                          read_park_pose, REQUEST,
@@ -36,7 +37,14 @@ class FakeArm:
                  parked_at_start=False, refuses=False,
                  halts_after=12.0, comes_back_after=None, boots_after=45.0,
                  port_after=40.0, swap_codes=None, ready_after=15.0,
-                 failing_switches=0, at_park_when_on=True, network_after=0.0):
+                 failing_switches=0, at_park_when_on=True, network_after=0.0,
+                 stale_off=False, plug_up=None, computer_up=None):
+        # As FakePi's (test_camera_pi_power): the plug says OFF with its
+        # power on until next switched; the uptimes at the start, None unread.
+        self.stale_off = stale_off
+        self.plug_up = plug_up
+        self.computer_up = computer_up
+        self.uptime_reads = []
         self.t = 0.0
         # When the station's own address is back (back_on, D-080), and the
         # calls made before back_on first found it so.
@@ -87,13 +95,26 @@ class FakeArm:
 
     def plug_is_on(self):
         self.calls.append('read')
-        return self.plug_on if self.plug_reads else None
+        if not self.plug_reads:
+            return None
+        return False if self.stale_off else self.plug_on
+
+    def plug_up_s(self):
+        self.uptime_reads.append('plug')
+        return None if self.plug_up is None else self.plug_up + self.t
+
+    def computer_up_s(self):
+        self.uptime_reads.append('computer')
+        if self.computer_up is None or not self.answers():
+            return None
+        return self.computer_up + self.t
 
     def set_plug(self, on):
         self.calls.append('on' if on else 'off')
         if self.failing_switches:
             self.failing_switches -= 1
             return False
+        self.stale_off = False
         if not on:
             if self.answers():
                 self.cut_while_up = True
@@ -461,9 +482,12 @@ def test_wake_reports_a_plug_that_will_not_switch_on():
 
 # --- an arm that answers after the opening (came_up, 2026-10-31) ---------------------------
 
-def came_up(arm):
+def came_up(arm, puts_plug_right=False):
+    """came_up, and that it switched nothing: but for read_plug's one ON to a
+    plug that said OFF under the arm it powers, when `puts_plug_right`."""
     last = seq.came_up(arm, arm.report)
-    assert 'on' not in arm.calls and 'off' not in arm.calls, 'came_up switched the plug'
+    assert 'off' not in arm.calls, 'came_up cut the plug'
+    assert arm.calls.count('on') == int(puts_plug_right), 'came_up switched the plug on'
     assert not [c for c in arm.calls if c.startswith('swap:')], 'came_up swapped the stack'
     return last
 
@@ -1367,3 +1391,60 @@ def test_stopping_the_node_is_not_taken_for_a_forced_off(monkeypatch):
     assert wait_until(lambda: node._state == seq.STARTING)
     node.stop()
     assert not worker.is_alive() and forced == []
+
+
+# --- a plug that says OFF with its power on (sequence.read_plug, D-082) ---
+# Seen on the camera Pi's plug after a power cut. The arm's plug is the same
+# model and firmware (Leedarson "Smart Plug" 1.00.00, read 2026-11-30), so its
+# OFF, forced off and late answer put it right the same way.
+
+PLUG_UP, ARM_UP = 5000.0, 4990.0
+
+
+def stale_arm(**kw):
+    return FakeArm(plug_on=True, stale_off=True, plug_up=PLUG_UP,
+                   computer_up=ARM_UP, **kw)
+
+
+def test_off_puts_a_stale_plug_right_then_switches_the_arm_off():
+    arm = stale_arm()
+    assert off(arm) == seq.OFF
+    assert arm.states == [seq.CHECKING, seq.STOPPING, seq.OFF]
+    assert arm.calls == ['read', 'on', 'read', 'swap:mock', 'shutdown', 'off']
+    assert arm.uptime_reads == ['plug', 'computer']
+
+
+def test_the_forced_off_and_a_late_answer_put_it_right_too():
+    arm = stale_arm()
+    assert forced(arm) == seq.OFF
+    assert arm.calls == ['read', 'on', 'read', 'shutdown', 'off']
+    arm = stale_arm(stack='mock')
+    assert came_up(arm, puts_plug_right=True) == seq.ON_SCREEN
+    assert arm.calls == ['read', 'on', 'read']
+
+
+@pytest.mark.parametrize('plug_up, arm_up', [
+    (None, ARM_UP),
+    (PLUG_UP, None),
+    (100.0, 100.0 + sequence.UPTIME_SKEW_S + 1.0),
+    (PLUG_UP, PLUG_UP - sequence.CAME_UP_WITHIN_S - 1.0),
+], ids=['plug uptime unread', 'arm uptime unread', 'arm older than its plug',
+        'arm started long after its plug'])
+def test_an_off_plug_under_an_arm_that_did_not_come_up_on_it_is_left(plug_up, arm_up):
+    """Plugged in somewhere else, as far as anything here can tell."""
+    for run_it, refused in ((off, seq.FAILED_NO_PLUG), (forced, seq.FAILED_NO_PLUG),
+                            (came_up, None)):
+        arm = FakeArm(plug_on=False, plug_up=plug_up, computer_up=arm_up, stack='mock')
+        assert run_it(arm) == refused, run_it.__name__
+        assert arm.calls == ['read'], run_it.__name__
+        assert arm.uptime_reads == ['plug', 'computer']
+        assert arm.answers()
+
+
+def test_the_arms_uptimes_are_read_only_for_an_off_plug_under_an_arm_that_answers():
+    for run_it in (off, forced, came_up):
+        for kw in ({}, {'up': False}, {'up': False, 'plug_on': False},
+                   {'plug_reads': False}):
+            arm = FakeArm(plug_up=PLUG_UP, computer_up=ARM_UP, stack='mock', **kw)
+            run_it(arm)
+            assert arm.uptime_reads == [], (run_it.__name__, kw)

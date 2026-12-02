@@ -80,6 +80,7 @@ from arm_station.health.assessment import DEFAULT_REQUIRED_CONTROLLERS
 from arm_station.power import arm_sequence as seq
 from arm_station.power import tool as tools
 from arm_station.power import rest_pose
+from arm_station.power import uptime
 from arm_station.power.plug import MatterPlug
 
 LATCHED = QoSProfile(depth=1,
@@ -278,6 +279,9 @@ class ArmLink:
     def set_plug(self, on) -> bool:
         return self.plug.switch(on)
 
+    def plug_up_s(self):
+        return self.plug.up_s()
+
     # --- the arm's computer ---------------------------------------------------
 
     def answers(self) -> bool:
@@ -285,6 +289,9 @@ class ArmLink:
                                 stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL, check=False)
         return result.returncode == 0
+
+    def computer_up_s(self):
+        return uptime.over_ssh(self.ssh_target, self._log)
 
     def _ssh(self, command, timeout=30):
         return subprocess.run(

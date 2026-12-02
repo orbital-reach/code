@@ -45,6 +45,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Empty, String
 
 from arm_station.power import sequence
+from arm_station.power import uptime
 # read_on_off and command_succeeded are re-exported: test_camera_pi_power.py
 # reads them from here.
 from arm_station.power.plug import (command_succeeded, MatterPlug,  # noqa: F401
@@ -131,6 +132,12 @@ class PiLink:
 
     def set_plug(self, on) -> bool:
         return self.plug.switch(on)
+
+    def plug_up_s(self):
+        return self.plug.up_s()
+
+    def computer_up_s(self):
+        return uptime.over_ssh(self.ssh_target, self._log)
 
 
 class CameraPiPower(Node):

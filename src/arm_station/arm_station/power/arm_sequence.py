@@ -54,8 +54,8 @@ screen connects nothing: no real stack is commanding the arm, so it shuts
 down at once.
 """
 
+from arm_station.power.sequence import read_plug, try_halt
 from arm_station.power.sequence import ShutdownRefused, Stopped  # noqa: F401
-from arm_station.power.sequence import try_halt
 
 # The states this reports, which are also what /station/arm/power carries.
 # Stable codes, never words: the GUI looks up what to say (contracts s3).
@@ -178,7 +178,8 @@ def turn_off(io, report) -> str:
 
     `io` provides plug_is_on(), set_plug(on), answers(), shutdown(),
     stack_mode() ('real', 'mock' or 'none'), swap_stack(mode) (an exit code),
-    release_tool(), now() and sleep(seconds). sleep() may raise `Stopped`.
+    release_tool(), plug_up_s() and computer_up_s() (sequence.read_plug's),
+    now() and sleep(seconds). sleep() may raise `Stopped`.
 
     release_tool() lets go of whatever the tool holds while the stack that
     owns the tool still runs, so only from the real stack: the magnet
@@ -191,7 +192,7 @@ def turn_off(io, report) -> str:
         return state
 
     say(CHECKING)
-    plug_on = io.plug_is_on()
+    plug_on = read_plug(io)
     if plug_on is None:
         return say(FAILED_NO_PLUG)
     if not io.answers():
@@ -201,8 +202,9 @@ def turn_off(io, report) -> str:
         io.swap_stack('mock')
         return say(OFF)
     if not plug_on:
-        # The arm's computer answers with its plug OFF: it is plugged in
-        # somewhere else, and cutting this plug would do nothing.
+        # The arm's computer answers with its plug OFF, and did not come up
+        # on it (sequence.read_plug): it is plugged in somewhere else, and
+        # cutting this plug would do nothing.
         return say(FAILED_NO_PLUG)
 
     stack = io.stack_mode()
@@ -251,7 +253,7 @@ def force_off(io, report) -> str:
         return state
 
     say(STOPPING)
-    plug_on = io.plug_is_on()
+    plug_on = read_plug(io)
     if plug_on is None:
         return say(FAILED_NO_PLUG)
     if not plug_on:
@@ -328,9 +330,11 @@ def came_up(io, report):
     DOWN, which skips what is off, left the arm and its plug on.
 
     It ends where wake ends: the port waited for, then ON_SCREEN. The plug
-    is read but never switched. One that reads OFF while the computer
-    answers is not this arm's plug (turn_off's FAILED_NO_PLUG), and one that
-    cannot be read cannot be cut either: for both the monitor's OFF stands.
+    is read, and switched only by read_plug: ON, to put right a plug that
+    says OFF under a computer that came up on it (D-082). One that
+    still reads OFF while the computer answers is not this arm's plug
+    (turn_off's FAILED_NO_PLUG), and one that cannot be read cannot be cut
+    either: for both the monitor's OFF stands.
     Returns the last state said, or None when it said nothing. `io` as for
     wake; the caller has just seen the computer answer beside a mock stack.
     """
@@ -338,7 +342,7 @@ def came_up(io, report):
         report(state)
         return state
 
-    if io.plug_is_on() is not True:
+    if read_plug(io) is not True:
         return None
     if not io.port_ready():
         say(STARTING)

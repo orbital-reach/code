@@ -1,9 +1,10 @@
-# The physical control panel (D-040, D-047): the teammate's Raspberry Pi 1,
-# read by panel_driver, which publishes it on /station/panel/joy.
+# The physical control panel (D-040, D-047): the teammate's Raspberry Pi (a
+# 3 B+ since 2026-12-01, a Pi 1 B+ before), read by panel_driver, which
+# publishes it on /station/panel/joy.
 #
 # Two halves, read by two programs:
 #   - `wiring:` is which chip pin each control is on. Only panel_driver reads
-#     it. MEASURED 2026-10-23 (docs/control-panel.md section 9) and held by
+#     it. MEASURED 2026-12-01 (docs/control-panel.md section 14) and held by
 #     test_panel.py. **The panel gets rewired, and inputs move by accident
 #     when it does**: after any rewiring run scripts/panel_input_check.py
 #     again and correct this section from what it logs.
@@ -17,7 +18,8 @@
 #   a button          its own name
 #   a 3-way knob K    K_left, K_middle, K_right, exactly one held at a time
 #   a stick S         S_x (left reads +1, the /joy contract's way) and S_y (up +1)
-#   a slider P        P, 0 at the bottom to 1 at the top (of 3.3 V)
+#   a slider P        P, 0 at the bottom to 1 at the top (of 3.3 V, or of
+#                     the ends `wiring.pots` gives it)
 #   a band B of N     B_1 .. B_N, the slider's position in N steps, one held
 #   a turning knob E  E_cw, E_ccw, each held for a moment after a click
 #
@@ -103,6 +105,17 @@ screen:
   click: a4                # Open gripper: press; held, drags
   back: a2                 # Close gripper: back, or shut a box
 
+# The sliders that are not on /joy (control-panel.md s14, 2026-12-01): each
+# moves its on-screen slider in CONTROLS, as a finger on it does, once it
+# has moved a little (control/gamepad.py's LEVEL_STEP) or reached an end.
+# Arm speed is `bands:`, below.
+levels:
+  pot_1: volume
+  pot_3: flashlight
+# Volume works in SCREEN MODE too (the user, 2026-12-01: "regardless" of
+# switch 6); the Flashlight's slider waits until switch 6 is off.
+screen_levels: [volume]
+
 modes:
   # Point the head: the plan's three sticks, Move, Aim, and Tilt and turn,
   # with Move on J3 (far right) and Tilt and turn on J1 (far left): the
@@ -139,9 +152,10 @@ modes:
       head_left: heading_lock_down        # Downward
       head_middle: heading_lock_free      # Free
       head_right: heading_lock_horizontal # Horizontal
-      # The mode knob (sw2): left One joint, middle here, right Assisted,
-      # which does not exist yet and so does nothing.
+      # The mode knob (sw2): left One joint, middle here, right Assisted
+      # (since 2026-12-01, below).
       mode_left: mode JOINT_EDIT
+      mode_right: mode ASSIST
       # The speed slider (P2), in three bands.
       speed_1: speed_slow
       speed_2: speed_normal
@@ -164,6 +178,33 @@ modes:
       square_3: go_home
       square_2: park
       mode_middle: mode HEAD
+      mode_right: mode ASSIST
+      speed_1: speed_slow
+      speed_2: speed_normal
+      speed_3: speed_fast
+
+  # Assisted mode (D-053), the mode knob's right (the user, 2026-12-01:
+  # "knob does not turn on assisted mode"). The on-screen controls' own
+  # (schemes/default.yaml), as the F310's: Move on the far right stick,
+  # Forward and back along the path on the Forward and Backward buttons,
+  # the jaws, and the previous and next waypoint on Swing left and right.
+  ASSIST:
+    sticks:
+      none:
+        j3_x: linear_y           # Local move: left and right
+        j3_y: linear_z           #       up and down
+    hold:
+      forward: {assist_along: 1}
+      backward: {assist_along: -1}
+      a4: {gripper: 1}
+      a2: {gripper: -1}
+    press:
+      a3: assist_prev            # Swing left: the previous waypoint
+      a1: assist_next            # Swing right: the next one
+      square_3: go_home
+      square_2: park
+      mode_left: mode JOINT_EDIT
+      mode_middle: mode HEAD
       speed_1: speed_slow
       speed_2: speed_normal
       speed_3: speed_fast
@@ -183,57 +224,60 @@ wiring:
   pressed: low
 
   buttons:
-    # The five toggles measured 2026-10-23, top of the left column first,
-    # are startup switches 2-6, and switch 1 is new, on the Pi's wake pin
-    # (the user, 2026-11-18). The bottom one was switch 5, the panel's
-    # on/off, and is switch 6, so it keeps its job. When switch 1 is wired,
-    # run scripts/panel_input_check.py and correct these from what it logs.
+    # Every pin below MEASURED 2026-12-01 (docs/control-panel.md s14): the
+    # panel as rewired since 2026-11-21, on its Pi 3 B+, the user working
+    # each control while scripts/panel_input_check.py logged. Free: IR1.A,
+    # IR1.D, IR2.E-H, and IR4.E, which s12 says to leave unused.
     switch_1: WAKE       # the Pi's GPIO 3 (D-072); read with --wake-pin 3
-    switch_2: IR4.H
-    switch_3: IR4.D
-    switch_4: IR4.C
-    switch_5: IR4.B
-    switch_6: IR4.A
-    square_1: IR2.B
-    square_2: IR2.C
-    square_3: IR2.D
-    big: IR2.H           # the big round button
-    a1: IR3.C            # top left of the knob
-    a2: IR3.B            # top right
-    a3: IR3.H            # bottom left
-    a4: IR3.D            # bottom right
-    # Added 2026-10-24 on the spare chip, measured the same day. The user
-    # wired them to "inputs 39 and 40", the teammate's numbering; the
-    # diagram's printed IN labels for pins E-H run the other way.
-    forward: IR1.E
-    backward: IR1.F
+    switch_2: IR5.H      # SCREENS
+    switch_3: IR5.E      # CAMERA FEED
+    switch_4: IR5.G      # LIGHTS
+    switch_5: IR5.F      # REAL ARM
+    switch_6: IR4.H      # SCREEN MODE (it was PANEL)
+    square_1: IR3.H      # Switch joint
+    square_2: IR3.F      # Go to rest
+    square_3: IR3.G      # Go home
+    big: IR3.E           # Help and freeze, the big round button
+    a1: IR4.F            # Swing right
+    a2: IR1.G            # Close the gripper
+    a3: IR4.G            # Swing left
+    a4: IR1.F            # Open the gripper
+    forward: IR1.H
+    backward: IR1.E
 
   # One pin at each end; neither is the middle.
   three_way:
-    head: {left: IR3.F, right: IR3.G}     # the left knob, S1
-    mode: {left: IR2.A, right: IR3.E}     # the right knob, S2
+    head: {left: IR5.B, right: IR5.C}     # the head knob
+    mode: {left: IR5.A, right: IR5.D}     # the mode knob
 
   sticks:
-    j1: {up: IR4.E, down: IR5.A, left: IR4.F, right: IR4.G}     # far left
-    j2: {up: IR5.D, down: IR5.H, left: IR5.C, right: IR5.B}     # middle
-    j3: {up: IR5.E, down: IR3.A, left: IR5.G, right: IR5.F}     # far right
+    j1: {up: IR3.D, down: IR3.C, left: IR3.B, right: IR3.A}     # Tilt and turn, far left
+    j2: {up: IR2.C, down: IR2.D, left: IR2.A, right: IR2.B}     # Aim, middle
+    j3: {up: IR4.D, down: IR4.C, left: IR4.B, right: IR4.A}     # Move, far right
 
-  # The ADS1115's channel for each slider.
+  # The ADS1115's channel for each slider, and what its two ends read.
+  # MEASURED 2026-12-01: each read 2.75-2.79 V at the bottom and -0.26 to
+  # -0.29 V at the top (-0.13 to -0.21 V resting there), so they are wired
+  # top to bottom, and about 0.28 V off the ADC's own ground (s14; not
+  # traced). The ends below sit at least 130 mV inside those (since 2026-12-01;
+  # they were 2700 and -100), so that each stop reads exactly 0 and 1 with
+  # that offset drifting a little. Measure again after rewiring them, or
+  # once that offset is found.
   pots:
-    pot_1: 2             # P1
-    pot_2: 1             # P2
-    pot_3: 0             # P3
+    pot_1: {channel: 2, bottom_mv: 2600, top_mv: 0}    # Volume
+    pot_2: {channel: 0, bottom_mv: 2600, top_mv: 0}    # Arm speed
+    pot_3: {channel: 1, bottom_mv: 2600, top_mv: 0}    # Flashlight
 
   bands:
     speed: {pot: pot_2, count: 3}
 
   # The knob, counted on the Pi (panel_sender.py), which hears these two pins
-  # from panel_driver on connecting. It has no push switch. steps_per_click
-  # is ESTIMATED: at rest it has read both high and both low, which fits two
-  # steps a click. `clockwise` is which way the count goes turning it
-  # clockwise: a GUESS until someone turns it and says.
+  # from panel_driver on connecting. It has no push switch. MEASURED
+  # 2026-12-01: each click moves both pins (both high or both low at rest),
+  # so two steps a click, and turned clockwise IR1.B changes first, which
+  # with `a` on IR1.C counts up.
   encoders:
-    knob: {a: IR2.G, b: IR2.F, steps_per_click: 2, clockwise: up}
+    knob: {a: IR1.C, b: IR1.B, steps_per_click: 2, clockwise: up}
 
   # The lights (D-049, D-072): 74HC595s chained from the Pi's GPIO 17, OR1
   # first, each driving a ULN2803. PLANNED 2026-11-18, nothing wired or

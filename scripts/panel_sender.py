@@ -46,9 +46,10 @@ Each is off unless asked for, so the station's own start over SSH (D-048,
 
 - `--wake-pin 3`: switch 1 is on GPIO 3, the pin that wakes a halted Pi,
   pulled up by the Pi itself, so on is LOW. Every line then carries
-  `wake=0` (on) or `wake=1`. GPIO 3 is the ADC's I2C clock until the ADC
-  moves to GPIO 20 and 21 (docs/control-panel.md s10): give `--i2c-bus`
-  the new bus then, and never `--wake-pin 3` before.
+  `wake=0` (on) or `wake=1`. The ADC has moved off GPIO 3, to GPIO 20 and
+  21 as I2C bus 3 (the teammate's `i2c-gpio` overlay, docs/control-panel.md
+  s12), and `--i2c-bus` defaults to 3 since 2026-12-01: on bus 1 the
+  sliders read 0 with no error (s12).
 - `--outputs 24`: the lights, on 74HC595s chained from GPIO 17 (data), 27
   (clock) and 22 (latch), with their enable on GPIO 18; 8 outputs a chip.
   The station sends `LIGHTS out=1s0b...`, one character per output, OR1's
@@ -250,10 +251,38 @@ def magic_packet(mac):
     return b'\xff' * 6 + raw * 16
 
 
-def send_wake(mac):
+def broadcast_addresses(ip_output=None):
+    """Where a Wake-on-LAN packet goes: each IPv4 broadcast address this
+    machine's interfaces have, then the limited broadcast. On the panel's
+    direct cable the Pi has no default route, and 255.255.255.255 alone was
+    `[Errno 101] Network is unreachable` (2026-12-01); the cable's own
+    192.168.0.255 goes."""
+    if ip_output is None:
+        try:
+            ip_output = subprocess.run(['ip', '-4', '-o', 'addr'], capture_output=True,
+                                       text=True, timeout=5).stdout
+        except (OSError, subprocess.SubprocessError):
+            ip_output = ''
+    found = re.findall(r'\bbrd (\d+\.\d+\.\d+\.\d+)', ip_output)
+    return list(dict.fromkeys([*found, '255.255.255.255']))
+
+
+def send_wake(mac, addresses=None):
+    """The packet to every address that takes it: where it went. Raises
+    only if none did."""
+    packet = magic_packet(mac)
+    went, error = [], None
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
         udp.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        udp.sendto(magic_packet(mac), ('255.255.255.255', 9))
+        for address in broadcast_addresses() if addresses is None else addresses:
+            try:
+                udp.sendto(packet, (address, 9))
+                went.append(address)
+            except OSError as failed:
+                error = failed
+    if not went:
+        raise error or OSError('no broadcast address to send to')
+    return went
 
 
 def answers_ping(host):
@@ -317,7 +346,7 @@ def main():
     parser = argparse.ArgumentParser(description='Serve the control panel over TCP')
     parser.add_argument('--port', type=int, default=9200)
     parser.add_argument('--rate', type=float, default=50.0, help='lines a second')
-    parser.add_argument('--i2c-bus', type=int, default=1, help="the ADC's I2C bus")
+    parser.add_argument('--i2c-bus', type=int, default=3, help="the ADC's I2C bus")
     parser.add_argument('--wake-pin', type=int, help='switch 1, on GPIO 3 (D-072)')
     parser.add_argument('--outputs', type=int, default=0,
                         help='light outputs: 8 per 74HC595 on GPIO 17, 27, 22, 18')
@@ -435,8 +464,9 @@ def main():
                     and now >= next_wol:
                 next_wol = now + WOL_EVERY_S
                 try:
-                    send_wake(args.wake_mac)
-                    print(f'wake-on-LAN sent to {args.wake_mac}', flush=True)
+                    went = send_wake(args.wake_mac)
+                    print(f'wake-on-LAN sent to {args.wake_mac} by {", ".join(went)}',
+                          flush=True)
                 except OSError as error:
                     print(f'wake-on-LAN not sent: {error}', flush=True)
 

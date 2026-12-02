@@ -6,7 +6,7 @@ widget did (a click counted, a tab chosen, a box shut), never by what the
 pointer meant to do. A fake clock drives the ticks.
 """
 
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import QPoint, Qt
 from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (QHBoxLayout, QMessageBox, QPushButton, QScrollArea, QSlider,
                              QStackedWidget, QTabBar, QVBoxLayout, QWidget)
@@ -236,6 +236,57 @@ def test_a_box_takes_the_ring_and_back_shuts_it_with_no(qapp, clock):
     assert pointer.ring_widget is b['missionGoButton']
 
 
+def standing_box(win):
+    """A box as ui/startup_link.py puts up "The arm is still standing": not
+    modal, deleted on close, its WAIT the default and the escape."""
+    box = QMessageBox(QMessageBox.Warning, 'The arm is still standing', 'Rest it first?',
+                      parent=win)
+    anyway = box.addButton('SHUT DOWN ANYWAY', QMessageBox.DestructiveRole)
+    wait = box.addButton('WAIT', QMessageBox.RejectRole)
+    box.setDefaultButton(wait)
+    box.setEscapeButton(wait)
+    box.setWindowModality(Qt.NonModal)
+    box.setAttribute(Qt.WA_DeleteOnClose)
+    pressed = []
+    anyway.clicked.connect(lambda: pressed.append('anyway'))
+    wait.clicked.connect(lambda: pressed.append('wait'))
+    return box, anyway, wait, pressed
+
+
+def test_a_box_that_is_not_modal_takes_the_ring_and_is_drawn_over(qapp, clock):
+    """The user, 2026-12-01: the standing arm's box could not be reached."""
+    win, b = page(qapp, [['A', 'missionGoButton']])
+    pointer = make(qapp, clock, [win])
+    box, anyway, wait, pressed = standing_box(win)
+    box.show()
+    settle(qapp)
+    hold(pointer, clock, qapp, ScreenState(), 0.15)
+    assert pointer.ring_widget in (anyway, wait)
+    overlay = pointer.overlay_for(box)
+    assert overlay is not None and overlay.isVisible()
+    for _ in range(3):
+        push(pointer, clock, qapp, jump=(-1.0, 0.0))
+        assert pointer.ring_widget in (anyway, wait)
+    pointer._put_ring(sp.Target(anyway))
+    press(pointer, qapp)
+    assert pressed == ['anyway']
+
+
+def test_back_shuts_a_box_that_is_not_modal_with_its_escape(qapp, clock):
+    win, b = page(qapp, [['A', 'missionGoButton']])
+    pointer = make(qapp, clock, [win])
+    box, anyway, wait, pressed = standing_box(win)
+    box.show()
+    settle(qapp)
+    hold(pointer, clock, qapp, ScreenState(), 0.15)
+    pointer.feed(ScreenState(back=True))
+    pointer.feed(ScreenState())
+    settle(qapp)
+    assert pressed == ['wait']
+    hold(pointer, clock, qapp, ScreenState(), 0.15)
+    assert pointer.ring_widget is b['missionGoButton']
+
+
 def test_a_box_is_answered_with_a_press_on_its_ringed_button(qapp, clock):
     win, _ = page(qapp, [['A']])
     pointer = make(qapp, clock, [win])
@@ -351,6 +402,49 @@ def test_the_ring_is_drawn_yellow_and_a_real_mouse_goes_through_it(qapp, clock):
     assert any(c.red() > 200 and c.green() > 180 and c.blue() < 80 for c in found)
     inside = win.mapFromGlobal(centre(b['B']))
     assert win.childAt(inside) is b['B']
+
+
+def _area(region):
+    return sum(r.width() * r.height() for r in region.rects())
+
+
+@pytest.mark.parametrize('native_page', [False, True])
+def test_the_overlay_is_there_only_where_it_draws(qapp, clock, native_page):
+    """On the real screen a native overlay takes every click inside it,
+    whatever WA_TransparentForMouseEvents says, and the Operations window's
+    is native: RViz's window makes the page native, and its siblings with it
+    (2026-12-01, control-panel.md s14). So its mask is the ring's band, the
+    pointer and the banner, and nothing else. `native_page` is that window's
+    case: a child made native first, as the adopted RViz makes one."""
+    win, b = page(qapp, [['A', 'B']])
+    if native_page:
+        b['B'].winId()
+    pointer = make(qapp, clock, [win])
+    pointer._put_ring(sp.Target(b['A']))
+    hold(pointer, clock, qapp, ScreenState(), 0.15)
+    overlay = pointer.overlay_for(win)
+    assert overlay.testAttribute(Qt.WA_NativeWindow) == native_page
+    mask = overlay.mask()
+    edge = overlay.mapFromGlobal(pointer.ring_rect().topLeft())
+    assert mask.contains(QPoint(edge.x() + 30, edge.y()))                 # the ring
+    assert mask.contains(overlay.mapFromGlobal(pointer.pointer_point()))  # the pointer
+    assert mask.contains(overlay.banner_rect().center())                 # the banner
+    inside_ring = b['A'].mapToGlobal(QPoint(20, 20))
+    elsewhere = b['B'].mapToGlobal(QPoint(10, 10))
+    assert pointer.pointer_point() not in (inside_ring, elsewhere)
+    for point in (inside_ring, elsewhere):
+        assert not mask.contains(overlay.mapFromGlobal(point))
+    assert _area(mask) < 0.2 * overlay.width() * overlay.height()
+
+
+def test_the_overlay_is_not_a_see_through_window(qapp, clock):
+    """WA_TranslucentBackground made the native overlay a 32-bit X window
+    the size of the page, which on the station showed none of its ring or
+    banner (2026-12-01)."""
+    win, b = page(qapp, [['A']])
+    b['A'].winId()
+    pointer = make(qapp, clock, [win])
+    assert not pointer.overlay_for(win).testAttribute(Qt.WA_TranslucentBackground)
 
 
 def test_off_or_paused_there_is_nothing_drawn_and_nothing_pressed(qapp, clock):

@@ -77,6 +77,11 @@ class GamepadInput:
             self._applied.update(changed)
         for semantic in out.presses:
             self.panel.press(semantic)
+        for target, level in out.station_levels.items():
+            # The on-screen slider's own call, as a finger on it makes.
+            control = getattr(self.panel, target, None)
+            if control is not None:
+                control.set_level(level)
         if out.mode is not None:
             self.panel.request_mode(out.mode)
             # request_mode released every control.

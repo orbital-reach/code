@@ -20,7 +20,10 @@ apply whether or not the station is running:
   (sequence.try_halt, with each device's own STOP_TIMEOUT_S and HALT_SETTLE_S);
 - a computer that refused the shutdown, or kept answering, is not cut;
 - a plug that cannot be read is not switched off;
-- a plug that reads OFF while its computer answers is not what powers it;
+- a plug that reads OFF while its computer answers is not what powers it,
+  unless that computer started just after the plug did: then it is sent ON,
+  which changes nothing at the socket and puts its answer right
+  (sequence.read_plug, D-082);
 - the arm's computer silent on a live plug is not cut: halted, hung or still
   booting, and nobody here can tell which (arm_sequence's FAILED_SILENT). A
   silent camera Pi is cut, as SHUT DOWN cuts it (sequence.shut_down).
@@ -45,8 +48,9 @@ import time
 from arm_station.power import arm_sequence
 from arm_station.power import plug as plugs
 from arm_station.power import sequence
+from arm_station.power import uptime
 from arm_station.power.plug import MatterPlug
-from arm_station.power.sequence import ShutdownRefused, Stopped, try_halt
+from arm_station.power.sequence import read_plug, ShutdownRefused, Stopped, try_halt
 # SHUT DOWN's device names and order (power/shutdown.py): the arm first,
 # because a person has to watch it; the lights last, so the room stays lit.
 from arm_station.power.shutdown import ARM, CAMERAS, LIGHTS, ORDER
@@ -203,11 +207,18 @@ def words(device, state) -> str:
 # `io` provides plug_is_on() (True, False, or None when the plug cannot be
 # read), set_plug(on) (True once the plug confirmed it), answers(),
 # shutdown() (raises ShutdownRefused only when it certainly was not done),
-# now() and sleep(seconds), which may raise Stopped. Link below is the real
+# plug_up_s() and computer_up_s() (sequence.read_plug's, for a device with a
+# computer), now() and sleep(seconds), which may raise Stopped. Link below is the real
 # one; the tests give fakes. Each job returns its last state.
 
 def _switch(io, on) -> bool:
     return any(io.set_plug(on) for _ in range(PLUG_TRIES))
+
+
+def _read(device, io):
+    """The plug's state, put right by read_plug where there is a computer
+    to disprove an OFF; a plain read for the lights."""
+    return read_plug(io) if device.has_computer else io.plug_is_on()
 
 
 def turn_off(device, io, report) -> str:
@@ -217,7 +228,7 @@ def turn_off(device, io, report) -> str:
         return state
 
     say(READING)
-    plug_on = io.plug_is_on()
+    plug_on = _read(device, io)
     if plug_on is None:
         return say(FAILED_READ)
     if device.has_computer:
@@ -244,7 +255,7 @@ def force_off(device, io, report) -> str:
         return state
 
     say(READING)
-    plug_on = io.plug_is_on()
+    plug_on = _read(device, io)
     if plug_on is None:
         return say(FAILED_READ)
     if not plug_on:
@@ -344,6 +355,12 @@ class Link:
 
     def set_plug(self, on) -> bool:
         return self.plug.switch(on)
+
+    def plug_up_s(self):
+        return self.plug.up_s()
+
+    def computer_up_s(self):
+        return uptime.over_ssh(self.device.ssh_target, self._log)
 
     def answers(self) -> bool:
         return self.device.has_computer and ping(self.device.host)

@@ -1,8 +1,9 @@
 """The physical control panel (D-040, D-047): its wiring, what each control
 does, and the link that brings it in.
 
-`MEASURED` below is docs/control-panel.md section 9's table, measured on
-2026-10-23 with the user working each control. The wiring in
+`MEASURED` below is docs/control-panel.md section 14's table, measured on
+2026-12-01 with the user working each control (section 9's, of 2026-10-23,
+before it). The wiring in
 `resources/gamepads/panel.yaml` must agree with it, so a typo there fails
 here, and a rewiring has to change both on purpose - after
 scripts/panel_input_check.py has said where everything went.
@@ -12,6 +13,7 @@ from chip-pin names by `line()`, the way the panel's Pi would send it.
 """
 
 import importlib.util
+import math
 import os
 from pathlib import Path
 import signal
@@ -45,31 +47,35 @@ JOINTS = ['joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'joint6']
 # out here, not taken from the YAML, so a wrong chain there is caught.
 CHAIN = ['IR5', 'IR4', 'IR3', 'IR2', 'IR1']
 
-# control-panel.md s9, 2026-10-23: which chip pin each control is on.
+# control-panel.md s14, 2026-12-01: which chip pin each control is on.
 MEASURED_BUTTONS = {
-    # The five toggles are startup switches 2-6 since D-072 (the user,
-    # 2026-11-18); measured as T1-T5, to measure again once switch 1 is wired.
-    'switch_2': 'IR4.H', 'switch_3': 'IR4.D', 'switch_4': 'IR4.C',
-    'switch_5': 'IR4.B', 'switch_6': 'IR4.A',
-    'square_1': 'IR2.B', 'square_2': 'IR2.C', 'square_3': 'IR2.D', 'big': 'IR2.H',
-    'a1': 'IR3.C', 'a2': 'IR3.B', 'a3': 'IR3.H', 'a4': 'IR3.D',
-    # Added on the spare chip and measured 2026-10-24.
-    'forward': 'IR1.E', 'backward': 'IR1.F',
+    # Startup switches 2-6 (D-072): SCREENS, CAMERA FEED, LIGHTS, REAL ARM,
+    # and SCREEN MODE (it was PANEL).
+    'switch_2': 'IR5.H', 'switch_3': 'IR5.E', 'switch_4': 'IR5.G',
+    'switch_5': 'IR5.F', 'switch_6': 'IR4.H',
+    'square_1': 'IR3.H', 'square_2': 'IR3.F', 'square_3': 'IR3.G', 'big': 'IR3.E',
+    'a1': 'IR4.F', 'a2': 'IR1.G', 'a3': 'IR4.G', 'a4': 'IR1.F',
+    'forward': 'IR1.H', 'backward': 'IR1.E',
 }
-# The spare chip's inputs with nothing wired read LOW (2026-10-24: the six
-# left after Forward and Backward went on E and F).
-SPARE_LOW = ('IR1.A', 'IR1.B', 'IR1.C', 'IR1.D', 'IR1.G', 'IR1.H')
+# Inputs with nothing on them that read LOW at rest: the spare chip's six on
+# 2026-10-24, and none on 2026-12-01.
+SPARE_LOW = ()
 MEASURED_KNOBS = {   # knob: (turned left, turned right)
-    'head': ('IR3.F', 'IR3.G'),     # S1, the left knob
-    'mode': ('IR2.A', 'IR3.E'),     # S2, the right knob
+    'head': ('IR5.B', 'IR5.C'),
+    'mode': ('IR5.A', 'IR5.D'),
 }
 MEASURED_STICKS = {  # stick: up, down, left, right
-    'j1': ('IR4.E', 'IR5.A', 'IR4.F', 'IR4.G'),     # far left
-    'j2': ('IR5.D', 'IR5.H', 'IR5.C', 'IR5.B'),     # middle
-    'j3': ('IR5.E', 'IR3.A', 'IR5.G', 'IR5.F'),     # far right
+    'j1': ('IR3.D', 'IR3.C', 'IR3.B', 'IR3.A'),     # Tilt and turn, far left
+    'j2': ('IR2.C', 'IR2.D', 'IR2.A', 'IR2.B'),     # Aim, middle
+    'j3': ('IR4.D', 'IR4.C', 'IR4.B', 'IR4.A'),     # Move, far right
 }
-MEASURED_POTS = {'pot_1': 2, 'pot_2': 1, 'pot_3': 0}   # P1-P3: ADC channel
-MEASURED_KNOB = ('IR2.G', 'IR2.F')                      # the encoder's CLK and DT
+# Each slider's ADC channel: Volume A2, Arm speed A0, Flashlight A1.
+MEASURED_POTS = {'pot_1': 2, 'pot_2': 0, 'pot_3': 1}
+# Every slider's ends in panel.yaml, in mV: at least 130 mV inside what was read
+# on 2026-12-01, 2.75-2.79 V at the bottom and -0.13 V resting at the top
+# (s14), so each stop is exactly 0 or 1 (they were 2700 and -100).
+BOTTOM_MV, TOP_MV = 2600, 0
+MEASURED_KNOB = ('IR1.C', 'IR1.B')   # the encoder's a and b; B changes first clockwise
 
 
 def position(pin):
@@ -77,9 +83,9 @@ def position(pin):
     return CHAIN.index(chip) * 8 + 'HGFEDCBA'.index(letter)
 
 
-def line(*pressed, adc=(400, 400, 400), seq=0, enc=None, encmiss=0):
+def line(*pressed, adc=(BOTTOM_MV,) * 3, seq=0, enc=None, encmiss=0):
     """A RAW line with these pins pressed. At rest every input reads high,
-    except the spare chip's unwired ones, which read LOW (s9)."""
+    but any in SPARE_LOW, and every slider is at its bottom."""
     bits = ['1'] * 40
     for pin in SPARE_LOW:
         bits[position(pin)] = '0'
@@ -123,8 +129,8 @@ def held(wired, axes, buttons):
     return on, moved
 
 
-# Knobs in the middle, and the speed slider at its measured rest (400 mV),
-# which is its first band. And switch 1: `line()` sends no wake= field, as a
+# Knobs in the middle, and the speed slider at its bottom, its first band.
+# And switch 1: `line()` sends no wake= field, as a
 # sender not reading the wake pin does, and a running Pi is one whose switch
 # 1 is on (D-072).
 AT_REST = {'head_middle', 'mode_middle', 'speed_1', 'switch_1'}
@@ -154,6 +160,7 @@ def test_the_wiring_is_the_measured_one(wired):
     assert w.sticks == {n: dict(zip(('up', 'down', 'left', 'right'), map(position, pins)))
                         for n, pins in MEASURED_STICKS.items()}
     assert w.pots == MEASURED_POTS
+    assert w.pot_ends == {n: (BOTTOM_MV, TOP_MV) for n in MEASURED_POTS}
     assert w.bands == {'speed': ('pot_2', 3)}
     knob = w.encoders['knob']
     assert (knob.a, knob.b) == tuple(map(position, MEASURED_KNOB))
@@ -161,7 +168,7 @@ def test_the_wiring_is_the_measured_one(wired):
 
 
 def test_at_rest_only_the_knobs_middles_and_a_speed_are_held(wired, reader):
-    """The spare chip's eight LOW inputs mean nothing."""
+    """Nothing pressed, every free input high, every slider at its bottom."""
     assert held(wired, *joy(reader)) == (AT_REST, {})
 
 
@@ -192,37 +199,65 @@ def test_each_stick_reads_the_joy_contracts_way_round(wired, reader, stick):
     assert held(wired, *joy(reader, up, left))[1] == {f'{stick}_x': 1.0, f'{stick}_y': 1.0}
 
 
-def test_the_sliders_are_their_channels_scaled_to_the_3v3_bus(wired, reader):
-    axes, _ = joy(reader, adc=(0, 1650, 3300))
+def mv_at(fraction):
+    """What a slider reads this far up its travel, by panel.yaml's ends."""
+    return round(BOTTOM_MV + fraction * (TOP_MV - BOTTOM_MV))
+
+
+def test_the_sliders_are_their_channels_scaled_to_their_measured_ends(wired, reader):
+    """Wired top to bottom and offset, so the bottom reads high (s14)."""
+    axes, _ = joy(reader, adc=(BOTTOM_MV, mv_at(0.5), TOP_MV))
     index = wired[1]
-    assert axes[index['pot_3']] == 0.0          # P3 is A0
-    assert axes[index['pot_2']] == 0.5          # P2 is A1
-    assert axes[index['pot_1']] == 1.0          # P1 is A2
-    axes, _ = joy(reader, adc=(-20, 1650, 4000))
-    assert axes[index['pot_3']] == 0.0 and axes[index['pot_1']] == 1.0
+    assert axes[index['pot_2']] == 0.0          # Arm speed is A0
+    assert axes[index['pot_3']] == 0.5          # Flashlight is A1
+    assert axes[index['pot_1']] == 1.0          # Volume is A2
+    axes, _ = joy(reader, adc=(2790, mv_at(0.5), -290))      # the ends as read
+    assert axes[index['pot_2']] == 0.0 and axes[index['pot_1']] == 1.0
+    axes, _ = joy(reader, adc=(2750, mv_at(0.5), -130))      # and at rest
+    assert axes[index['pot_2']] == 0.0 and axes[index['pot_1']] == 1.0
 
 
-def test_a_failed_slider_read_keeps_the_last_value(wired, reader):
-    joy(reader, adc=(0, 1650, 0))
-    axes, _ = joy(reader, adc=(0, None, 0))
+def test_a_slider_given_only_its_channel_reads_0_to_3v3(wired):
+    reader = pw.PanelReader(*pw.from_dict(panel_data(wiring__pots__pot_2=0)))
+    axes, _ = reader.joy(pw.parse_line(line(adc=(1650, 0, 0))))
     assert axes[wired[1]['pot_2']] == 0.5
 
 
+def test_slider_ends_too_close_or_missing_are_refused():
+    close = {'channel': 0, 'bottom_mv': 1000, 'top_mv': 1500}
+    assert 'at least 1000 apart' in bad_wiring(wiring__pots__pot_2=close)
+    assert 'bottom_mv and top_mv' in bad_wiring(
+        wiring__pots__pot_2={'channel': 0, 'bottom_mv': 2700})
+
+
+def test_a_failed_slider_read_keeps_the_last_value(wired, reader):
+    joy(reader, adc=(mv_at(0.5), 0, 0))
+    axes, _ = joy(reader, adc=(None, 0, 0))
+    assert axes[wired[1]['pot_2']] == 0.5
+
+
+def test_a_slider_not_yet_read_is_nan_not_the_bottom(wired, reader):
+    """0 would turn the volume or the flashlight down (`levels`)."""
+    axes, _ = joy(reader, adc=(None, None, 0))
+    assert math.isnan(axes[wired[1]['pot_2']]) and math.isnan(axes[wired[1]['pot_3']])
+    assert axes[wired[1]['pot_1']] == 1.0
+
+
 def speed(wired, reader, mv):
-    on = held(wired, *joy(reader, adc=(0, mv, 0)))[0]
+    on = held(wired, *joy(reader, adc=(mv, 0, 0)))[0]
     return sorted(n for n in on if n.startswith('speed_'))
 
 
 def test_the_speed_slider_is_three_bands_with_some_give(wired, reader):
-    third = pw.FULL_SCALE_MV / 3
-    give = pw.BAND_HYSTERESIS * pw.FULL_SCALE_MV
-    assert speed(wired, reader, 400) == ['speed_1']                     # its rest, measured
-    assert speed(wired, reader, int(third + give) - 5) == ['speed_1']   # not far enough
-    assert speed(wired, reader, int(third + give) + 5) == ['speed_2']
-    assert speed(wired, reader, int(third - give) + 5) == ['speed_2']   # back, not far enough
-    assert speed(wired, reader, int(third - give) - 5) == ['speed_1']
-    assert speed(wired, reader, 3300) == ['speed_3']
-    assert speed(wired, reader, 1650) == ['speed_2']
+    third, give = 1 / 3, pw.BAND_HYSTERESIS
+    nudge = 5 / abs(TOP_MV - BOTTOM_MV)                                     # 5 mV of its travel
+    assert speed(wired, reader, BOTTOM_MV) == ['speed_1']                   # at the bottom
+    assert speed(wired, reader, mv_at(third + give - nudge)) == ['speed_1']  # not far enough
+    assert speed(wired, reader, mv_at(third + give + nudge)) == ['speed_2']
+    assert speed(wired, reader, mv_at(third - give + nudge)) == ['speed_2']  # back, not far enough
+    assert speed(wired, reader, mv_at(third - give - nudge)) == ['speed_1']
+    assert speed(wired, reader, TOP_MV) == ['speed_3']
+    assert speed(wired, reader, mv_at(0.5)) == ['speed_2']
 
 
 def test_no_band_before_the_slider_is_read(wired, reader):
@@ -249,7 +284,7 @@ def test_a_raw_line_parses(reader):
 
 def test_the_driver_tells_the_pi_where_the_knob_is(wired):
     a, b = map(position, MEASURED_KNOB)
-    assert pw.hello(wired[0]) == f'ENCODER a={a} b={b}\n' == 'ENCODER a=25 b=26\n'
+    assert pw.hello(wired[0]) == f'ENCODER a={a} b={b}\n' == 'ENCODER a=37 b=38\n'
 
 
 def knob_held(wired, reader, enc, now):
@@ -260,7 +295,7 @@ def knob_held(wired, reader, enc, now):
 def test_a_click_holds_its_button_for_a_moment(wired, reader):
     assert knob_held(wired, reader, 0, 0.0) == []                # the first count is a baseline
     assert knob_held(wired, reader, 1, 1.0) == []                # one step is half a click
-    assert knob_held(wired, reader, 2, 1.1) == ['knob_cw']       # count up is clockwise, for now
+    assert knob_held(wired, reader, 2, 1.1) == ['knob_cw']       # count up is clockwise (s14)
     assert knob_held(wired, reader, 2, 1.1 + pw.KNOB_HOLD_S - 0.01) == ['knob_cw']
     assert knob_held(wired, reader, 2, 1.1 + pw.KNOB_HOLD_S + 0.01) == []
 
@@ -289,7 +324,8 @@ def test_no_count_means_no_turn(wired, reader):
     assert knob_held(wired, reader, 8, 1.1) == []                # a baseline again
 
 
-def bad_wiring(**changes):
+def panel_data(**changes):
+    """panel.yaml as data, with `a__b=value` set (or deleted, for None)."""
     data = yaml.safe_load((gp.GAMEPAD_DIR / 'panel.yaml').read_text(encoding='utf-8'))
     for key, value in changes.items():
         target = data
@@ -300,8 +336,12 @@ def bad_wiring(**changes):
             del target[last]
         else:
             target[last] = value
+    return data
+
+
+def bad_wiring(**changes):
     with pytest.raises(pw.WiringError) as error:
-        pw.from_dict(data)
+        pw.from_dict(panel_data(**changes))
     return str(error.value)
 
 
@@ -470,20 +510,22 @@ def test_the_head_knob_sends_a_lock_when_it_moves_and_only_then(mapper, reader):
     assert feed(mapper, reader, right).presses == ['heading_lock_horizontal']
 
 
-def test_the_mode_knob_turned_left_is_one_joint(mapper, reader):
+def test_the_mode_knob_turned_left_is_one_joint_and_right_assisted(mapper, reader):
+    """Right is Assisted since 2026-12-01 (the user: "knob does not turn on
+    assisted mode"); until then it did nothing."""
+    left, right = MEASURED_KNOBS['mode']
     on(mapper, reader)
-    assert feed(mapper, reader, MEASURED_KNOBS['mode'][0]).mode == 'JOINT_EDIT'
-    # Right is Assisted, which does not exist: nothing.
-    out = feed(mapper, reader, MEASURED_KNOBS['mode'][1])
-    assert out.mode is None and out.presses == []
+    assert feed(mapper, reader, left).mode == 'JOINT_EDIT'
+    assert feed(mapper, reader).mode is None             # middle: here already
+    assert feed(mapper, reader, right).mode == 'ASSIST'
 
 
 def test_the_speed_slider_asks_for_each_speed_as_it_moves(mapper, reader):
     on(mapper, reader)
-    feed(mapper, reader, adc=(0, 400, 0))
-    assert feed(mapper, reader, adc=(0, 1650, 0)).presses == ['speed_normal']
-    assert feed(mapper, reader, adc=(0, 3300, 0)).presses == ['speed_fast']
-    assert feed(mapper, reader, adc=(0, 400, 0)).presses == ['speed_slow']
+    feed(mapper, reader, adc=(BOTTOM_MV, 0, 0))
+    assert feed(mapper, reader, adc=(mv_at(0.5), 0, 0)).presses == ['speed_normal']
+    assert feed(mapper, reader, adc=(TOP_MV, 0, 0)).presses == ['speed_fast']
+    assert feed(mapper, reader, adc=(BOTTOM_MV, 0, 0)).presses == ['speed_slow']
 
 
 def test_ignored_and_nothing_but_freeze_does_anything(mapper, reader):
@@ -543,6 +585,55 @@ def test_in_one_joint_the_mode_knob_middle_goes_back(one_joint, reader):
 def test_in_one_joint_the_head_knob_does_nothing(one_joint, reader):
     out = feed(one_joint, reader, MEASURED_KNOBS['head'][0])
     assert out.presses == [] and out.mode is None
+
+
+def test_in_one_joint_the_mode_knob_right_is_assisted(one_joint, reader):
+    assert feed(one_joint, reader, MEASURED_KNOBS['mode'][1]).mode == 'ASSIST'
+
+
+# --- Assisted (2026-12-01) ------------------------------------------------------------
+
+@pytest.fixture
+def assisted(mapper, reader):
+    mapper.set_mode('ASSIST')
+    on(mapper, reader)
+    return mapper
+
+
+def test_in_assisted_the_move_stick_is_local_move_and_the_others_do_nothing(assisted, reader):
+    """As on the screen (schemes/default.yaml's ASSIST) and the F310's."""
+    up, _, left, _ = MEASURED_STICKS['j3']
+    assert driven(feed(assisted, reader, up)) == {'linear_z': 1.0}
+    feed(assisted, reader)
+    assert driven(feed(assisted, reader, left)) == {'linear_y': 1.0}
+    for stick in ('j1', 'j2'):
+        feed(assisted, reader)
+        assert driven(feed(assisted, reader, MEASURED_STICKS[stick][0])) == {}
+
+
+@pytest.mark.parametrize('button, semantic, value', [
+    ('forward', 'assist_along', 1.0), ('backward', 'assist_along', -1.0),
+    ('a4', 'gripper', 1.0), ('a2', 'gripper', -1.0),
+])
+def test_in_assisted_forward_and_backward_go_along_the_path(assisted, reader, button,
+                                                           semantic, value):
+    assert driven(feed(assisted, reader, MEASURED_BUTTONS[button])) == {semantic: value}
+
+
+@pytest.mark.parametrize('button, presses', [
+    ('a3', ['assist_prev']), ('a1', ['assist_next']),      # Swing left / right
+    ('square_3', ['go_home']), ('square_2', ['park']), ('big', ['halt']),
+    ('square_1', []),                                      # Switch joint
+])
+def test_in_assisted_the_presses(assisted, reader, button, presses):
+    assert feed(assisted, reader, MEASURED_BUTTONS[button]).presses == presses
+
+
+def test_in_assisted_the_mode_knob_goes_back_or_to_one_joint(assisted, reader):
+    left, right = MEASURED_KNOBS['mode']
+    assert feed(assisted, reader, right).mode is None      # turned to here
+    assert feed(assisted, reader).mode == 'HEAD'
+    assert feed(assisted, reader, left).mode == 'JOINT_EDIT'
 
 
 def test_going_home_big_stops_and_square_3_cancels(mapper, reader):
@@ -653,6 +744,91 @@ def test_a_screen_section_that_cannot_work_is_refused(contract, change, problem)
         gp.from_dict(data, contract)
 
 
+# --- the Volume and Flashlight sliders (2026-12-01) --------------------------------
+
+def sliders(mapper, reader, volume, flashlight, *pressed):
+    """What the panel's Volume and Flashlight sliders, at these fractions
+    up their travel (None: not read), send the station."""
+    mv = [None if f is None else mv_at(f) for f in (0.5, flashlight, volume)]
+    return feed(mapper, reader, *pressed, adc=tuple(mv)).station_levels
+
+
+def test_the_sliders_say_where_they_are_once_the_panel_is_on(mapper, reader):
+    on(mapper, reader)
+    assert sliders(mapper, reader, 0.5, 0.25) == {'volume': 0.5, 'flashlight': 0.25}
+    assert sliders(mapper, reader, 0.5, 0.25) == {}       # unmoved: nothing
+
+
+def test_a_small_move_is_not_sent_and_a_bigger_one_is(mapper, reader):
+    """So the ADC's noise never fights a finger on the on-screen slider."""
+    on(mapper, reader)
+    sliders(mapper, reader, 0.5, 0.5)
+    assert sliders(mapper, reader, 0.51, 0.49) == {}
+    assert sliders(mapper, reader, 0.53, 0.5) == {'volume': 0.53}
+
+
+def test_each_stop_is_sent_exactly_however_little_it_moved(mapper, reader):
+    on(mapper, reader)
+    sliders(mapper, reader, 0.99, 0.01)
+    assert sliders(mapper, reader, 1.0, 0.0) == {'volume': 1.0, 'flashlight': 0.0}
+    axes, buttons = joy(reader, adc=(0, 2790, -290), now=0.0)     # past both ends
+    assert mapper.feed(axes, buttons, 0.0).station_levels == {}
+
+
+def test_a_slider_not_yet_read_sends_nothing(mapper, reader):
+    unread = (None, None, None)
+    assert feed(mapper, reader, adc=unread).event == gp.SWITCHED_ON
+    assert feed(mapper, reader, adc=unread).station_levels == {}
+    assert sliders(mapper, reader, 0.5, None) == {'volume': 0.5}
+
+
+def test_in_screen_mode_only_volume_moves_and_ignored_nothing(mapper, reader):
+    """The user, 2026-12-01: Volume "regardless" of switch 6."""
+    on(mapper, reader)
+    sliders(mapper, reader, 0.5, 0.5)
+    feed(mapper, reader, SCREEN)
+    assert sliders(mapper, reader, 0.9, 0.9, SCREEN) == {'volume': 0.9}
+    assert sliders(mapper, reader, 0.0, 0.1, SCREEN) == {'volume': 0.0}
+    # Switch 6 off, that message alone; then the Flashlight's slider catches up.
+    assert sliders(mapper, reader, 0.0, 0.1) == {}
+    assert sliders(mapper, reader, 0.0, 0.1) == {'flashlight': 0.1}
+    mapper.set_ignored(True)
+    mapper.refeed()
+    assert sliders(mapper, reader, 0.1, 0.1) == {}
+
+
+def test_heard_again_the_sliders_say_where_they_are_again(mapper, reader):
+    on(mapper, reader)
+    sliders(mapper, reader, 0.5, 0.5)
+    mapper.tick(gp.STALE_AFTER_S + 0.1)
+    feed(mapper, reader, now=5.0)                            # on again
+    assert sliders(mapper, reader, 0.5, 0.5) == {'volume': 0.5, 'flashlight': 0.5}
+
+
+@pytest.mark.parametrize('levels, problem', [
+    ({'pot_9': 'volume'}, "no axis called 'pot_9'"),
+    ({'pot_1': 'lights'}, "'lights' is not one of"),
+    ({'pot_1': 'volume', 'pot_3': 'volume'}, 'two sliders move volume'),
+])
+def test_a_levels_section_that_cannot_work_is_refused(contract, levels, problem):
+    with pytest.raises(gp.GamepadError, match=problem):
+        gp.from_dict(panel_data(levels=levels), contract)
+
+
+@pytest.mark.parametrize('screen_levels, problem', [
+    (['lights'], "no slider in levels: moves 'lights'"),
+    ('volume', 'screen_levels must be a list'),
+])
+def test_a_screen_levels_list_that_cannot_work_is_refused(contract, screen_levels, problem):
+    with pytest.raises(gp.GamepadError, match=problem):
+        gp.from_dict(panel_data(levels={'pot_1': 'volume'}, screen_levels=screen_levels),
+                     contract)
+
+
+def test_the_panel_names_volume_alone_for_screen_mode(layout):
+    assert layout.screen_levels == ('volume',)
+
+
 # --- through the on-screen panel, and the MISSION LOG -------------------------------
 
 @pytest.fixture
@@ -686,6 +862,19 @@ def test_it_moves_the_on_screen_controls_and_the_log_says_so(shell, contract, la
     physical.tick()
     assert log_titles(shell)[-4:] == ['CONTROL PANEL ON', 'CONTROL PANEL OFF',
                                       'CONTROL PANEL ON', 'CONTROL PANEL DISCONNECTED']
+
+
+def test_the_sliders_move_the_on_screen_volume_and_flashlight(contract, layout, reader, qapp):
+    panel = ControlPanel(contract, sch.load(sch.DEFAULT_SCHEME, contract=contract))
+    panel.set_mode('HEAD')
+    physical = GamepadInput(panel, layout, clock=Clock())
+    physical.set_mode('HEAD')
+    physical.on_joy(*joy(reader))
+    physical.on_joy(*joy(reader, adc=(BOTTOM_MV, mv_at(0.25), mv_at(0.75))))
+    assert panel.volume.level == 0.75 and panel.flashlight.level == 0.25
+    panel.volume.set_level(0.1)                     # a finger on the screen
+    physical.on_joy(*joy(reader, adc=(BOTTOM_MV, mv_at(0.25), mv_at(0.75))))
+    assert panel.volume.level == 0.1                # the slider left alone
 
 
 # --- the link to the Pi --------------------------------------------------------------
@@ -1010,6 +1199,29 @@ def test_the_senders_knob_count_is_what_the_station_reads(sender, wired):
     knob.count, knob.missed = -7, 3
     reading = pw.parse_line(sender.format_line(5, bits_with(1, 1), [1, 2, 3], knob))
     assert (reading.enc, reading.enc_missed) == (-7, 3)
+
+
+def test_the_knob_turned_each_way_is_a_click_that_way(sender, wired, reader):
+    """Turned clockwise on 2026-12-01, IR1.B changed before IR1.C at every
+    click, high to low and back; counter-clockwise, C first (s14). The Pi's
+    count of each, read by the station, is a click that way."""
+    pin_b, pin_c = position('IR1.B'), position('IR1.C')
+
+    def raw(b, c):
+        bits = [1] * 40
+        bits[pin_b], bits[pin_c] = b, c
+        return bits
+
+    knob = sender.encoder_from(pw.hello(wired[0]), raw(1, 1))
+    assert knob_held(wired, reader, knob.count, 0.0) == []          # the baseline
+    now = 1.0
+    for steps, way in ((((0, 1), (0, 0)), 'knob_cw'), (((1, 0), (1, 1)), 'knob_cw'),
+                       (((1, 0), (0, 0)), 'knob_ccw'), (((0, 1), (1, 1)), 'knob_ccw')):
+        for b, c in steps:
+            knob.update(raw(b, c))
+        assert knob.missed == 0
+        assert knob_held(wired, reader, knob.count, now) == [way], (steps, knob.count)
+        now += 1.0
 
 
 def test_a_second_sender_leaves_without_touching_the_pins(sender, monkeypatch):

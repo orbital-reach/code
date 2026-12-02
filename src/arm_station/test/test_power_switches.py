@@ -51,10 +51,18 @@ class Io:
     `back_after` it answers again that long after the shutdown. A refused
     shutdown raises ShutdownRefused. `plug` is True, False or None
     (unreadable); `switch_ok` False makes every switch go unconfirmed.
+    `stale_off`: the plug reads OFF with its power on until next switched
+    (2026-11-30); give it `plug=True`. `plug_up`, `computer_up`: what the
+    uptime reads give at the start, None unread.
     """
 
     def __init__(self, plug=True, up=True, quiet_after=8.0, back_after=None,
-                 refuse=False, switch_ok=True):
+                 refuse=False, switch_ok=True, stale_off=False, plug_up=None,
+                 computer_up=None):
+        self.stale_off = stale_off
+        self.plug_up = plug_up
+        self.computer_up = computer_up
+        self.uptime_reads = []
         self.plug = plug
         self.up = up
         self.quiet_after = quiet_after
@@ -73,14 +81,25 @@ class Io:
 
     def plug_is_on(self):
         self.calls.append('read')
-        return self.plug
+        return False if self.stale_off and self.plug is not None else self.plug
 
     read_once = plug_is_on
+
+    def plug_up_s(self):
+        self.uptime_reads.append('plug')
+        return None if self.plug_up is None else self.plug_up + self.t
+
+    def computer_up_s(self):
+        self.uptime_reads.append('computer')
+        if self.computer_up is None or not self.answers_now():
+            return None
+        return self.computer_up + self.t
 
     def set_plug(self, on):
         self.calls.append(('switch', on, self.answers_now()))
         if self.switch_ok:
             self.plug = on
+            self.stale_off = False
         return self.switch_ok
 
     def answers_now(self):
@@ -281,6 +300,54 @@ def test_cut_power_now_still_never_switches_an_unreadable_or_other_plug():
 
 def test_only_a_refusal_offers_cut_power_now():
     assert sw.FORCEABLE == {sw.FAILED_SHUTDOWN, sw.FAILED_SILENT}
+
+
+# --- a plug that says OFF with its power on (sequence.read_plug, D-082) ----
+# The night it was found, this window said FAILED_ELSEWHERE to TURN OFF of
+# the camera Pi, whose plug was visibly on.
+
+PLUG_UP, COMPUTER_UP = 26981.0, 26968.0
+
+
+@pytest.mark.parametrize('key', [sw.ARM, sw.CAMERAS])
+def test_turn_off_puts_a_stale_plug_right_then_halts_and_cuts(key):
+    io = Io(plug=True, stale_off=True, plug_up=PLUG_UP, computer_up=COMPUTER_UP)
+    assert run(sw.turn_off, all_devices()[key], io) == [
+        sw.READING, sw.HALTING, sw.CUTTING, sw.OFF]
+    # The ON while the computer answers, before anything else; the cut after
+    # it has gone quiet.
+    assert io.switches() == [('switch', True, True), ('switch', False, False)]
+    assert io.calls.index(('switch', True, True)) < io.calls.index('shutdown')
+    assert io.uptime_reads == ['plug', 'computer']
+
+
+def test_cut_power_now_puts_it_right_too():
+    io = Io(plug=True, stale_off=True, plug_up=PLUG_UP, computer_up=COMPUTER_UP)
+    assert run(sw.force_off, all_devices()[sw.CAMERAS], io) == [
+        sw.READING, sw.HALTING, sw.CUTTING, sw.OFF]
+    assert io.switches() == [('switch', True, True), ('switch', False, False)]
+
+
+@pytest.mark.parametrize('plug_up, computer_up', [
+    (None, COMPUTER_UP),
+    (PLUG_UP, None),
+    (PLUG_UP, PLUG_UP + 3600.0),
+    (PLUG_UP, 60.0),
+], ids=['plug uptime unread', 'computer uptime unread', 'older than its plug',
+        'started long after its plug'])
+def test_an_off_plug_whose_computer_did_not_come_up_on_it_is_still_elsewhere(
+        plug_up, computer_up):
+    for job in (sw.turn_off, sw.force_off):
+        io = Io(plug=False, plug_up=plug_up, computer_up=computer_up)
+        assert run(job, all_devices()[sw.CAMERAS], io)[-1] == sw.FAILED_ELSEWHERE
+        assert io.switches() == [] and 'shutdown' not in io.calls
+
+
+def test_the_lights_plug_is_read_plainly():
+    """No computer to disprove an OFF, so nothing to put right."""
+    io = Io(plug=False, plug_up=PLUG_UP, computer_up=COMPUTER_UP)
+    assert run(sw.turn_off, all_devices()[sw.LIGHTS], io) == [sw.READING, sw.OFF]
+    assert io.switches() == [] and io.uptime_reads == []
 
 
 # --- TURN ON and TURN EVERYTHING OFF ----------------------------------------------

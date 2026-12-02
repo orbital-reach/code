@@ -4,7 +4,10 @@
 > layout and overtakes sections 1 and 3 where they differ**: built and
 > tested on the demo laptop, nothing on the panel. **Section 12 (2026-11-21)
 > is EMPIRICAL: the panel as rewired, measured from the demo laptop. Its
-> map overtakes section 9's, and `panel.yaml` does not match it yet.**
+> map overtakes section 9's.** **Section 14 (2026-12-01) is EMPIRICAL: the
+> panel on a Pi 3 B+, measured again from the OptiPlex; its map overtakes
+> section 12's and is in `panel.yaml`. A fault that blanks most inputs
+> when the board flexes was not fixed that day.**
 > **Section 13 (D-079, built 2026-11-22) is BUILT, tested offscreen, and
 > in `main`, so live at the station's next start: switch 6 is SCREEN MODE,
 > overtaking section 11's switch 6. Never run with the panel, and never
@@ -115,11 +118,11 @@ says: the switch puts its own mode back at once.
 | Go to rest | `park` (button 18), to the tool's rest pose (D-035) | " | None |
 | Switch joint | The next joint, wrapping | Gamepad `next_joint` | None |
 | Head switch | Point down / Free aim / Stay upright, and **it holds** (user, 2026-10-15) | `/arm_teleop/set_heading_lock` (`ground-facing`, `none`, `ground-parallel`). Since 87c2bc1 a lock holds: under it nod, swing and tilt do nothing, while turn, spin and Move stay live. It drops to `none` only when the pose cannot take it, or when the arm leaves Point the head (Go home, Go to rest, One joint) | **Not re-asserted on every report**, unlike the other switches. A lock asked for outside Point the head, or before the first joint state, is refused, so send it only in Point the head. A refused lock reports its word and then `none` at once, and each try plans for up to about 120 ms inside teleop's `/joy` callback, so re-sending on every `none` loops. Send it when the switch moves, and perhaps when the arm comes back into Point the head (section 8, question 12), rate-limited. Taking a lock can be a big move by itself: from the real arm's HOME, Stay upright moves the tip about 12 cm back and 12 cm up and turns the base 27 deg (by FK, never run on the arm) |
-| Mode switch | One joint / Point the head / Assisted | `/arm_teleop/set_mode` | Assisted does not exist: there the arm holds still and the log says so. Fly the hand is retired (D-041) |
-| Pot 1 | The station's volume | The on-screen Volume slider in CONTROLS (2026-11-11, `sound.md` s11): `ControlPanel.volume.set_level`, the slider's own call, as the flashlight's slider below | None: `/station/sound/volume` exists. **Superseded 2026-11-11:** the plan here was a volume request the sound node applies to the output device (`wpctl set-volume @DEFAULT_AUDIO_SINK@`); D-033's amendment of that day says why a gain inside the station's own sound was chosen instead |
+| Mode switch | One joint / Point the head / Assisted | `/arm_teleop/set_mode` | Assisted does not exist: there the arm holds still and the log says so. Fly the hand is retired (D-041). **Overtaken 2026-12-01** (s14, "The mode knob's right"): right is Assisted mode, D-053's, asked for as the CONTROLS list asks |
+| Pot 1 | The station's volume | The on-screen Volume slider in CONTROLS (2026-11-11, `sound.md` s11): `ControlPanel.volume.set_level`, the slider's own call, as the flashlight's slider below | None: `/station/sound/volume` exists. **Superseded 2026-11-11:** the plan here was a volume request the sound node applies to the output device (`wpctl set-volume @DEFAULT_AUDIO_SINK@`); D-033's amendment of that day says why a gain inside the station's own sound was chosen instead. **Built 2026-12-01** (s14, "Volume and Flashlight"): `levels: pot_1: volume` |
 | Pot 2 | Speed, in three bands with some hysteresis | Absolute buttons 15-17 (D-022) | Re-asserted after a restart, because every start is Normal. D-022 rejected a continuous slider; three bands that press absolute buttons is what it chose |
-| Pot 3 | Undecided | none | Read and published, used by nothing yet |
-| A slider (which: open) | The flashlight's brightness (the user, 2026-11-02: "there is gonna be a slider on the control panel that controls flashlight brightness") | `ControlPanel.flashlight.set_level`, the on-screen slider's own call (D-056) | Not on `/joy`: the on-screen slider holds its level and publishes `/station/flashlight/level`. Not built |
+| Pot 3 | Undecided | none | Read and published, used by nothing yet. **Since 2026-12-01 the flashlight**, the row below (s14) |
+| A slider (which: open) | The flashlight's brightness (the user, 2026-11-02: "there is gonna be a slider on the control panel that controls flashlight brightness") | `ControlPanel.flashlight.set_level`, the on-screen slider's own call (D-056) | Not on `/joy`: the on-screen slider holds its level and publishes `/station/flashlight/level`. Not built. **Built 2026-12-01 on pot 3** (s14, "Volume and Flashlight"): `levels: pot_3: flashlight` |
 | Door sensor | L4 on, and the real arm freezes while the door is open (user, 2026-10-15); the screen arm keeps working. Works even when the panel is ignored | none | DOOR SENSOR OFF, a setting behind the PIN, switches its effect off when the sensor breaks (user, 2026-10-15). Wiring was a builder question; since D-061 (2026-11-06) the switch is on the flashlight's ESP32 instead, said on `/station/door/state` (`OPEN` / `CLOSED` / `UNKNOWN`) and shown in the MISSION LOG. The freeze and DOOR SENSOR OFF were built 2026-11-30 (D-061, amended), in teleop, so the panel's switches cannot reach them; anything but CLOSED holds the real arm, UNKNOWN included (the user), and L4 is not built. Call it `door`: "enclosure" already means the virtual walls (`/arm_teleop/enclosure`) |
 
 ### Outputs
@@ -611,7 +614,7 @@ user's placing of 2026-10-24:
 | A4, bottom right | Open the gripper, while held | same |
 | The knob | Spins the gripper, for 0.15 s a click | nothing |
 | Left 3-way knob | When turned: left Point down, middle Free aim, right Stay upright | nothing |
-| Right 3-way knob | Left: One joint. Right (Assisted) does nothing | Middle: back to Point the head |
+| Right 3-way knob | Left: One joint. Right (Assisted) does nothing (**since 2026-12-01 Assisted**, s14) | Middle: back to Point the head |
 | Slider P2 | Speed, slow / normal / fast | same |
 | Sliders P1, P3 | Nothing yet (the plan: P1 volume, P3 undecided) | same |
 
@@ -1381,7 +1384,8 @@ switch 1 off -> the GUI: SHUT DOWN -> the station closes -> panel_keeper: system
   `--wake-pin`, `--outputs`, `--boot-light`, `--wake-mac`, `--halt`, and
   `--i2c-bus` for the ADC once it moves. Its docstring has each.
   `scripts/panel-sender.service` starts it at the Pi's boot: **not
-  installed**, it needs the teammate's OK (D-048).
+  installed**, it needs the teammate's OK (D-048). **Installed 2026-12-01**
+  with the user's OK, without the lights' flags (s14, "Switch 1").
 - **On the OptiPlex**, `panel_keeper` (`panel/keeper.py`): `panel_driver`
   under a name the station's close does not sweep away, started with the
   desktop session by `scripts/run_panel_keeper.sh --install-autostart`.
@@ -1438,7 +1442,7 @@ And the adapter takes over what `eno1` did on the Archer (done
 - **A USB 3 gigabit adapter**: the cameras' streams cross it.
 
 **Done 2026-11-30: the adapter's half** (`panel-direct` on `eno1` waits for
-the Pi's cable). The user moved the Archer's cable to a Realtek RTL8153
+the Pi's cable). **`panel-direct` done 2026-12-01** (s14). The user moved the Archer's cable to a Realtek RTL8153
 (`0bda:8153`, driver `r8152`), `enx00e06c0a2cbd`, on a USB 3 port, linked
 at 1000 Mb/s. NetworkManager first gave it a new DHCP profile, `Wired
 connection 2`, which got `192.168.0.117`: not `.220`, which the DDS
@@ -1605,7 +1609,8 @@ light. Times are the laptop's clock; the Pi's is wrong (section 9).
 **The station's own map, `panel.yaml`'s `wiring:`, is still October's.**
 Until it is changed to the table below (and `test_panel.py`'s `MEASURED_*`
 tables with it, section 9), most controls would do something else in the
-GUI.
+GUI. **Overtaken 2026-12-01:** the panel moved again, and `panel.yaml`
+holds section 14's map.
 
 ### How it is powered (the diagram, and what was measured)
 
@@ -1647,6 +1652,8 @@ GUI.
   default) and `--i2c-bus` defaults to 1, and `panel.toml` has no setting
   for it. Read from the code; the station was not run against this Pi.
   `panel_input_check.py` has bus 1 written in (`smbus.SMBus(1)`).
+  **Both changed 2026-12-01** (s14): the sender's `--i2c-bus` defaults to
+  3, and the checker reads bus 3.
 
 ### The map, by function
 
@@ -1979,3 +1986,448 @@ Each starts with what was seen, for a later search by symptom.
   began before midnight, and every run in it was on 2026-11-22, by the
   transcript's and the commits' clocks. Date a finding by the clock that
   took it.
+
+## 14. The panel on a Pi 3 B+, measured again (EMPIRICAL, 2026-12-01)
+
+On 2026-12-01 the user brought the panel to the OptiPlex on its direct
+cable (`eno1`), and a session read it over SSH while the user, at the
+panel, worked each control. Read only: a scratch copy of
+`scripts/panel_input_check.py` (the ADC on bus 3, the load line held
+0.2 ms) and short probes, all piped in. Nothing was installed or changed
+on the Pi, but for one `sudo halt` (the wake test, below). Times are the
+OptiPlex's clock.
+
+### The board and the cable
+
+- **A Raspberry Pi 3 Model B+ Rev 1.4** (`/proc/device-tree/model`), MAC
+  `b8:27:eb:a1:af:ae`, running the same SD card: the same SSH host key and
+  hostname, `raspberrypi`. The Pi 1 B+ of sections 9 and 12 is no longer
+  in the panel.
+- It took its fallback address, `192.168.0.73`, on the direct cable.
+  The OptiPlex's key login was refused; `pi`/`raspberry` works, through
+  `demo-laptop.md` s7's askpass helper, and `pi` has passwordless sudo.
+- The checker read the chain about 2,010 times a second (the Pi 1, 1,261).
+- **`panel-direct` is up on the OptiPlex** (the user's approval, pasted),
+  the command in "The panel's cable", s11. Before it, NetworkManager's own
+  DHCP profile for `eno1` timed out every 45 s, and when it stopped
+  trying it took the link-local address down too, so `demo-laptop.md`
+  s5's `ff02::1` way in worked only while it was still trying. At 13:57
+  the USB adapter that carries the Archer had no link.
+
+### The map
+
+In `panel.yaml` since this section, and held by `test_panel.py`. Found by
+the order of one press test (thirteen groups, about 2 s between steps), and
+the Tilt and turn stick again one direction at a time. Every control was
+seen once; the gripper's two buttons came 72 s after the step before them.
+
+| Control | `panel.yaml` name | Input |
+|---|---|---|
+| Help / Freeze | `big` | IR3.E |
+| Forward / Backward | `forward` / `backward` | IR1.H / IR1.E |
+| Open / Close gripper | `a4` / `a2` | IR1.F / IR1.G |
+| Swing left / right | `a3` / `a1` | IR4.G / IR4.F |
+| Go home / Go to rest / Switch joint | `square_3` / `square_2` / `square_1` | IR3.G / IR3.F / IR3.H |
+| SCREENS, CAMERA FEED, LIGHTS, REAL ARM, SCREEN MODE | `switch_2` to `switch_6` | IR5.H, IR5.E, IR5.G, IR5.F, IR4.H |
+| Head knob left / right | `head` | IR5.B / IR5.C; the middle reads neither |
+| Mode knob left / right | `mode` | IR5.A / IR5.D |
+| Gripper-spin knob | `knob` | IR1.B and IR1.C (below) |
+| Move stick up / right / down / left | `j3` | IR4.D / A / C / B |
+| Aim stick up / right / down / left | `j2` | IR2.C / B / D / A |
+| Tilt and turn up / right / down / left | `j1` | IR3.D / A / C / B |
+| Sliders: Volume / Arm speed / Flashlight | `pot_1` / `pot_2` / `pot_3` | A2 / A0 / A1 |
+
+Free: IR1.A, IR1.D, IR2.E-H, and IR4.E (s12 says to leave it unused). The
+switches read LOW when on, like the buttons (the user, with all five on
+and all five LOW). Every free input read high at rest; section 9's spare
+chip read LOW.
+
+**Tilt and turn's down did not show in the press test** and did when tried
+alone, after its plug had been worked on (the fault, below).
+
+### The sliders
+
+- **Wired top to bottom.** Each read 2.75-2.79 V at its bottom and -0.26
+  to -0.29 V at its top while being moved; with all three resting at the
+  top, -0.13 to -0.21 V. `panel.yaml` gives each slider its ends (2700
+  and -100 mV, a little inside those) and `panel/wiring.py` scales between
+  them, so the slider's top is 1 whichever way round it is wired. **Since
+  2026-12-01's "Volume and Flashlight", below: 2600 and 0 mV.**
+- **Offset from the ADC's ground by about 0.28 V**, not traced: an input
+  reading below 0 V is below the ADS1115's own ground. The check to make,
+  Pi on, DC volts: black on the Pi's GND (pin 6), red on the ADC board's
+  GND pin. Section 11's "ground check" is the same question.
+- **Not connected at first.** Until 14:23 all three read 2.77 V together,
+  flat whatever was moved, after rising together from 2.4-2.6 V in the
+  first second of each run; the unused A3 read about 0.62 V. The user
+  worked on their wiring, and from 14:23:30 each read its own.
+- **The first ADC read failed in four of the day's six recordings**,
+  `[Errno 6] No such device or address`, and the next read worked; the
+  other two recordings and three short probes had no failure. The day's
+  first probe made one read, which failed, and stopped there. Why is not
+  known. The sender keeps a slider's last value over a failed read.
+
+### The knob
+
+Each click flips both of its inputs (at rest both high or both low), so
+two steps a click. Turned clockwise, IR1.B changed before IR1.C at all 5
+clicks; counter-clockwise, IR1.C first, 6 changes for the 5 clicks asked.
+`panel.yaml` puts `a` on IR1.C and `b` on IR1.B with `clockwise: up`,
+which `panel_sender.py`'s step table counts up: `test_panel.py` feeds the
+sender's own counter the order seen.
+
+### Switch 1 on the wake pin
+
+- Wired by the user from pin 5 (GPIO 3, SCL) to GND. `raspi-gpio get 3`
+  read 1 open and 0 closed, each way once.
+- **Halt and wake work on this Pi.** `sudo -n halt` at 16:07:49; no answer
+  to ping from 16:07:55; the user closed the switch once the green light
+  had stopped. The kernel had been up 30.8 s at 16:08:52, so it started at
+  about 16:08:21, and the Pi answered ping at 16:08:48. `dtparam=i2c_arm=on`
+  is still in `config.txt` (GPIO 3 reads `func=SCL1`), and the wake works
+  anyway.
+- Not done: `panel_sender.py` reading it (`--wake-pin 3`) and the rest of
+  switch 1's off (s11); its service is still not installed (D-048).
+
+### The fault: the board flexing (NOT FIXED at the end of the day)
+
+- **What it looks like:** every input from the ninth bit on reads pressed,
+  all at once: IR5's own eight read right and nothing after them, which
+  is IR5's serial input (pin 10) reading 0. 36 inputs LOW with the
+  switches on.
+- **When:** it held from 14:33:17 to about 15:16, but for a few seconds
+  around 15:05:39 and 15:11:21-37 while the user worked on it; then it
+  came and went: out at 15:17:20 when the Tilt and turn stick's plug was
+  put back, in at 15:18:38 with it still in.
+- **What sets it off**, with a recorder running: moving the Tilt and turn
+  stick's connections (single reads out, 15:40:37-43), the Aim stick's
+  (out over and over, 15:43:43-49), and flexing the board (out 15:46:30
+  to 15:46:36). Moving the sticks themselves read only their own
+  directions. **Wiggling the sticks' shared ground alone changed nothing.**
+  A reboot of the Pi did not clear it.
+- **Meter, Pi off:** 3.3 V to GND silent; IR5's pin 10 to GND, and many
+  inputs to GND, a chirp (the meter charging the board through the
+  pull-ups); IR1's pin 10 to GND a beep (the diagram grounds the chain's
+  far end); IR1's pin 9 to GND a chirp. A beep from IR1's pin 9 to pin
+  10, measured earlier, is not explained: with pin 10 on ground it would
+  hold IR1's output low, and IR1's inputs read right.
+- **Suspects, in order:** a chip lifting in its socket (IR4, IR5); the
+  wire from IR4's pin 9 to IR5's pin 10 and its joints; IR4's pins 1
+  (load), 2 (clock), 8 (GND), 15 (clock inhibit) and 16 (3.3 V).
+- **Also seen: single garbled reads**, an input flipping for one read
+  and back: 69 in the first recording's 30 minutes, 65 of them in its
+  first 11 while the panel was being worked, 4 in the 18 after. Each is a
+  one-read blip the station would take as a tap. Told to the user first
+  as "about 12 in 650,000", from a 90 s stretch of the list counted by
+  eye; counted from the whole log for this section.
+
+### Turned over, with a recorder running (16:37)
+
+The user turned the panel over with the checker recording (a scratch copy,
+bus 3, about 2,000 reads a second). Before and after: the five switches
+on, nothing else, the sliders at their top. Nothing stayed wrong; two
+glitches on the way, on the recorder's clock:
+
+- **48.654 s: all 40 inputs LOW**, IR5's own A to D as well. The reads
+  stayed so until the loop stood still for 0.87 s (the heartbeat's
+  longest gap, 866.7 ms), about 40 ms later, in a slider read that then
+  failed, `[Errno 6] No such device or address`. The next read, 49.564 s,
+  was right. So all LOW for at least 40 ms and at most about 0.9 s.
+- **52.647 s: one garbled stretch of about 4 ms**, IR5.A to D and IR4.D
+  LOW and IR4.H high, then right again. The sender's 20 ms debounce
+  (`DEBOUNCE_S`) would have dropped it; the 40 ms above it would not.
+- **Not the board-flex fault above**, where IR5's own eight read right.
+  Here the ADC, on wires of its own (GPIO 20 and 21), dropped at the same
+  read, and the logic and the ADC share only the Pi's 3.3 V and ground
+  (s12, "How it is powered"): a loose 3.3 V or ground wire from the Pi is
+  suspected. Inferred from the pattern; nothing was measured.
+- **The station would take that read as every button pressed**, Go home,
+  Go to rest and Help / Freeze among them, and any switch that was off as
+  on: neither `panel_sender.py` nor `PanelReader.joy` (`panel/wiring.py`)
+  sets aside a read with all 40 LOW (read from the code). The sticks,
+  both directions of each down, read 0, and the 3-way knobs, both ends
+  down, no position.
+
+### SCREEN MODE on the Operations window (2026-12-01)
+
+The first time SCREEN MODE ran with the panel (s13 had run it offscreen
+only): **on the Operations window the ring, the pointer and the banner did
+not show, the panel's sticks seemed to do nothing, and the mouse could
+click nothing**; on the cameras window the banner showed. With switch 6
+off the mouse worked at once.
+
+- **Why.** Each station window gets an overlay that draws the ring, the
+  pointer and the banner (`ui/screen_pointer.py`'s `_Overlay`), a child
+  widget the size of the window, with `WA_TranslucentBackground`. The
+  Operations window holds RViz's window, so Qt builds it of native X
+  windows, and the overlay laid over them is made native too:
+  `xwininfo` found it, `0xa0004e`, a 32-bit X window the size of the
+  page, mapped while SCREEN MODE was on. X gives every click inside a
+  window to that window, so the page got none; Qt's
+  `WA_TransparentForMouseEvents`, which every offscreen test relied on,
+  acts only inside Qt. The cameras window has no X children (`xwininfo
+  -children`: 0), so its overlay is a plain widget, and works.
+- **The fix.** The overlay is no longer translucent, and is masked to
+  where it draws: the ring's band, the pointer and the banner, with their
+  edges (`_Overlay.shape()`, kept up to date as they move). Where a native
+  window has no mask there is nothing of it, so X sends every other click
+  to the page.
+- **Seen on this display, not yet on the station.** A test window shown
+  for 3 s on the OptiPlex's screen, two buttons, B made native first as
+  RViz makes the page, with the station's `ScreenPointer` on it:
+  `main`'s overlay was 32-bit with no shape, and `xwd` read the whole
+  window as one colour, black; the fixed one is 24-bit with a shape
+  (`Window shape extents: 580x260+0+28` in a 700x300 window), and `xwd`
+  shows the yellow ring round A, the pointer, the banner, and B as it is.
+  Clicks were not tried there: nothing here can click on this display.
+- **The black window at the start.** The Operations window showed black
+  for two to three minutes after the station opened with switch 6 on, and
+  `xwd` read it as one colour, black (16:48), as it reads `main`'s overlay
+  in the test window. Very likely the same overlay; not shown, as the
+  page then showed through that overlay once the panel had dropped and
+  come back.
+- Held by `test_screen_pointer.py`: the mask holds the ring, the pointer
+  and the banner and leaves out the ringed button's inside, another
+  button and four fifths of the window, with a native child and without;
+  and the overlay is not translucent. On a copy with `main`'s
+  `screen_pointer.py` all three failed.
+
+### Volume and Flashlight (2026-12-01)
+
+The user, flying the screen arm from the panel: "can we deal with sliders
+(like zeroing at stops and stuff)". Only Arm speed did anything, as its
+three bands; Volume and Flashlight were read and published and used by
+nothing (s2's table had them planned).
+
+- **Each moves its on-screen slider in CONTROLS** (`panel.yaml`'s new
+  `levels:`), by that slider's own `set_level`, as a finger on it does:
+  so the Volume slider's level is kept across restarts as it always was,
+  and the Flashlight's reaches the real light only while the real arm is
+  flown (D-056).
+- **Only a move counts.** A slider's level goes to the station once it has
+  moved 2% (`LEVEL_STEP`, a choice) or reached an end, so a finger on the
+  on-screen slider is not undone by the ADC's noise while the panel's sits
+  still. When the panel is first heard, and heard again after going quiet,
+  all its sliders say where they are.
+- **Not in SCREEN MODE**, as s13's table has it ("Everything else:
+  Nothing"), and not while THE SCREEN IS IN CHARGE.
+- **The stops.** Each slider's ends in `panel.yaml` moved from 2700 and
+  -100 mV to 2600 and 0 mV: at least 130 mV inside what was read at the stops
+  this afternoon (above), where the old ends were 30-110 mV inside. Past an
+  end the level is held at 0 or 1, so each stop is exactly off and full
+  with that much drift in the ADC's ground offset. Arm speed's bands move
+  with them. Not re-measured: the user was asked for a sweep of each
+  slider stop to stop, and none came in that session.
+- **A slider the Pi has not read yet is not at its bottom.** The reader
+  used to fill a slider it had no reading for with 0, which would now turn
+  the volume or the flashlight off; it is NaN on `/station/panel/joy` until
+  the first reading, and nothing is sent for it. The first ADC read failed
+  in 4 of this day's 6 recordings (above).
+
+Held by `test_panel.py`; on a copy with `main`'s `gamepad.py`, `wiring.py`,
+`gamepad_input.py` and `panel.yaml`, all 13 of the new and changed slider
+tests chosen by `-k "slider or levels or small_move or each_stop"` that
+need the change failed, and the 5 older ones passed. Not yet tried on the
+panel.
+
+### The mode knob's right: Assisted (2026-12-01)
+
+The user, flying the screen arm from the panel: "knob does not turn on
+assisted mode". It did nothing: `panel.yaml` mapped the right of the mode
+knob in no mode. Now it asks for `ASSIST` (`mode ASSIST`, which the GUI
+asks as its CONTROLS list does) from Point the head and from One joint,
+and `panel.yaml` has an `ASSIST` mode, the on-screen controls' own
+(`schemes/default.yaml`) as the F310's are:
+
+| Control | In Assisted |
+|---|---|
+| Move stick, far right | Local move |
+| Forward / Backward | Forward and back (`assist_along`), while held |
+| Open / Close gripper | The jaws, while held |
+| Swing left / right | The previous / next waypoint |
+| Go home, Go to rest, Help / Freeze, the speed slider | As in the other modes |
+| Mode knob | Middle: Point the head; left: One joint |
+| Aim, Tilt and turn, Switch joint, the head knob, the gripper-spin knob | Nothing |
+
+Held by `test_panel.py`: on a copy with the old `panel.yaml`, 12 of the 16
+tests chosen by `-k "mode_knob or assisted or layout_loads"` failed. Not
+yet tried on the panel.
+
+### Switch 2 on the OptiPlex, through `panel_keeper` (2026-12-01)
+
+The first run of s11's switch 2 on the station computer, the enclosure
+unplugged (the user: expected, not a fault), so no plug answered.
+
+- **Off, with the station opened from the icon.** The user turned SCREENS
+  off and the SHUT DOWN page came up. The arm and the camera Pi read
+  "Already off"; the lights' node asked its plug off from 19:40:31 and was
+  never answered, so the page ended at COULD NOT SHUT DOWN with BACK TO THE
+  STATION, FORCE SHUT DOWN and CLOSE ANYWAY. The station then closed. How
+  CLOSE ANYWAY was pressed was not asked. With a plug that answers, SHUT
+  DOWN closes by itself (D-025).
+- **The user: "there is no way to accept the prompt from panel".** SCREEN
+  MODE (switch 6) is the way, with nothing turned off on the shutdown page:
+  it is a page of buttons in the station's own windows.
+- **`panel_keeper`, run by hand** as a transient user service, so that it
+  had the desktop's environment and not the VS Code shell's (s4's snap
+  trap), and so that stopping it would not stop the station it started:
+  `systemd-run --user --unit=arm-panel-keeper-test -p KillMode=process scripts/run_panel_keeper.sh`.
+  Started 19:51:59; it waited out its two minutes for the Fast DDS
+  profile's address (`192.168.0.220`, on the Archer's adapter, which was
+  down) and connected at 19:54:01. It found switch 2 on, ran
+  `monitors.sh on` (it failed: `ddcutil` is not installed here) and then
+  `run_station.sh`, which printed `the control panel is panel_keeper's`
+  and started no `panel_driver` of its own. The windows were up when a
+  check began after that, 17 s into the check (the delay from the switch
+  was not timed).
+- **Off and on again**: switch 2 off, SHUT DOWN, the station closed, and
+  `monitors_off` ran at 20:03:57 (failed the same way, the monitors left
+  on); switch 2 on at 20:04:30, `monitors_on` and the station again, its
+  windows up 22 s into a check begun after. The user: "station was off and
+  on properly with switch 2".
+- **The standing arm's box could not be reached from the panel.** The
+  user turned SCREENS off "with the arm still coming on": "i couldnt high
+  a certain force off box (the once generated because the arm is still
+  booting on)". An arm switching on is not known to be resting, so switch
+  2 put up "The arm is still standing" (D-072, `ui/startup_link.py`), and
+  that box is the station's one that is **not modal**, so that GO TO REST
+  POSE can still be pressed under it. SCREEN MODE looked only in the
+  station's windows and in a modal box: the box's buttons were in reach,
+  as children of the Operations window, but the ring was drawn on the page
+  under the box, and Back could not shut it. **Fixed**
+  (`ui/screen_pointer.py`): that box counts as a modal one while it is
+  up, with an overlay of its own, the ring on its buttons, and Back
+  pressing its WAIT. Held by two tests in `test_screen_pointer.py`; on a
+  copy with the old rule both failed, the other 25 passing. Not yet tried
+  on the panel. It was first taken for the PIN box, and the user said
+  which it was.
+- **SHUT DOWN ANYWAY, and FORCE SHUT DOWN, ask for the PIN** (D-072,
+  D-051), which `pin_dialog.py` takes as typed text in a `QLineEdit`: no
+  stick can fill it, so from the panel alone a standing arm's SHUT DOWN
+  waits for the arm (an arm whose switching on fails goes OFF, and the
+  station then shuts down by itself). Without FORCE, the switch's SHUT
+  DOWN waits for whatever is busy and goes on by itself. A keypad the
+  sticks can press is the user's to decide.
+
+### Volume in SCREEN MODE (2026-12-01)
+
+The user: "can we make volume slider on panel work regardless if panel is
+toggled on or off at 6". `panel.yaml`'s new `screen_levels: [volume]`
+names the `levels:` targets that move in SCREEN MODE too
+(`control/gamepad.py`); the Flashlight's slider still waits until switch
+6 is off, and catches up on the message after. Ignored (THE SCREEN IS IN
+CHARGE), neither moves, as before. Held by `test_panel.py`: on a copy
+without the `screen_levels` line, exactly the two new tests failed (the
+copy's 8 errors were the same unbroken and broken). Not yet tried on the
+panel.
+
+### Switch 1: the sender at the Pi's boot (2026-12-01)
+
+The user gave the OK to change the panel's Pi, and asked for switch 1 to
+be set up. The teammate's own scripts in `~pi` are untouched.
+
+- **On the Pi**: `scripts/panel_sender.py` copied to
+  `/home/pi/arm_panel/`, `scripts/panel-sender.service` to
+  `/etc/systemd/system/`, enabled and started (md5 of both checked against
+  the repo). Its flags: `--port 9200 --wake-pin 3 --i2c-bus 3 --wake-mac
+  54:bf:64:7e:ef:88 --halt`. **Not `--outputs 24 --boot-light 0`**: those
+  name s11's planned 595 pins (GPIO 17, 27, 22, 18), not checked against
+  the rewired board, so the Pi drives no light. `dtparam=i2c_arm=on` was
+  left in `/boot/config.txt`: the sender sets GPIO 3 as an input itself,
+  and the halt and wake test passed with it on (s14, "Switch 1 on the wake
+  pin"). `~/panel_stay_on` is there, so the Pi never halts by itself
+  until it is removed.
+- **It read switch 1 as on** (`switch 1 on GPIO 3: on`, level 0) at its
+  first start, as the switch stood.
+- **Its first Wake-on-LAN failed**, on the direct cable, where the Pi has
+  no default route (`ip route` holds only `192.168.0.0/24 dev eth0`):
+
+  ```
+  wake-on-LAN not sent: [Errno 101] Network is unreachable
+  ```
+
+  The packet went only to `255.255.255.255`. Now `send_wake` sends to
+  every broadcast address `ip -4 -o addr` lists, then to
+  `255.255.255.255`, and fails only if none takes it; the restarted
+  service logged `wake-on-LAN sent to 54:bf:64:7e:ef:88 by 192.168.0.255`.
+  That the OptiPlex wakes to it has not been tried.
+- **On the OptiPlex**: `panel_keeper`'s autostart is installed
+  (`~/.config/autostart/arm-panel-keeper.desktop`), so it starts at the
+  next login. `CanPowerOff` answers `s "yes"`, from the session's shell
+  and from a user service (`systemd-run --user --wait --pipe busctl call
+  ... CanPowerOff`), which is where `panel_keeper` runs. NetworkManager's
+  `panel-direct` connection on `eno1` already has `wake-on-lan` `magic`,
+  and `eno1`'s `power/wakeup` is `enabled`; the user's `sudo ethtool
+  eno1` printed `Supports Wake-on: pumbg` and `Wake-on: g`. Not read: the
+  BIOS's Wake-on-LAN and deep sleep settings. **Automatic login was
+  off** (`/etc/gdm3/custom.conf`, its two lines commented out), so woken
+  by the Pi the OptiPlex would have stopped at the login screen. The
+  user turned it on with `sudo` (`AutomaticLoginEnable = true`,
+  `AutomaticLogin = orbitalreach`, lines 10 and 11); not yet seen at a
+  boot.
+- **Not tried**: switch 1 off and on, end to end. Off powers the OptiPlex
+  down, which ends any session on it.
+
+### Not done
+
+- The board-flex fault, above, and the sliders' offset.
+- A loose 3.3 V or ground wire (turned over, above), and a guard against a
+  read with every input LOW: neither looked into.
+- ~~The station's start of the sender reads the ADC on bus 1~~ **Changed
+  2026-12-01:** `panel_sender.py`'s `--i2c-bus` defaults to 3, so the
+  station's start of it (`--port` alone) reads the sliders' bus, and
+  `panel_input_check.py` reads bus 3. Read from the code: the station's
+  own start was not tried, as this machine's `panel.toml` has no
+  `ssh_user` and the Pi refuses its key.
+- ~~Nothing of this has been run through the station, from the icon or
+  otherwise: the map is tested offscreen only.~~ **Changed the same
+  evening:** the user flew the screen arm from the panel through the
+  station opened from the icon, and switch 2 opened and closed it (above).
+- Switch 1 end to end, automatic login on the OptiPlex, and whether it
+  wakes to the Pi's packet (above).
+- The Pi's lights: the sender drives none until the 595 pins are checked.
+- FORCE SHUT DOWN and SHUT DOWN ANYWAY from the panel: the PIN is typed.
+  An on-screen keypad the sticks can press is waiting on the user's
+  decision.
+
+### Lessons (2026-12-01)
+
+- **A name printed from an old map is a claim.** The checker names each
+  input from the teammate's October script and this session's helpers from
+  s12's map, so the panel upside down was first reported as "the big red
+  button pressed"; it was the Tilt and turn stick, pushed by the table.
+  The press test named it. Map first, then name.
+- **A position read off a reading, not off the user.** Volume read 2.78
+  V, the value it had reached at the end of its move, and was reported to
+  the user as stuck at its top with its wire very likely loose. It was at
+  its bottom, which on these sliders reads high; the user said so, and the
+  next move showed all three reversed. Ask where the control is before
+  naming a fault from where it reads.
+- **A watcher that waits for a state to hold 1 s says nothing of shorter
+  ones.** The live BROKEN/READING watcher stayed silent through the Tilt
+  stick's wiggle; the log held single-read dropouts. Read the log as well.
+- **Continuity mode on a powered board answers nothing.** With the Pi on,
+  the meter beeped from 3.3 V to GND; off, silence. DC volts read 3.30 V.
+- **An SSH session with no keepalive outlives the Pi it ran on.** The
+  recorder's session sat for minutes after the Pi rebooted, and the next
+  run, set to start once it ended, waited with it; stopped by its PID
+  (`ps -C ssh`). `-o ServerAliveInterval=5` ended the later ones within
+  15 s of the Pi going.
+- **Read a blanked chain by position.** IR5's own eight bits read right
+  and every bit after them read 0: the first wrong bit names the link
+  (IR5's serial input), and it did before any meter came out. A cause
+  shared by every chip, their ground or their 3.3 V, would very likely
+  have taken IR5's eight too (reasoned, not tried).
+- **For a fault that comes and goes: a live log, and one thing moved at a
+  time.** With the recorder running, the user moved the Tilt and turn
+  stick's connections, then the Aim stick's, then their shared ground,
+  then flexed the board, and said each. In about six minutes (15:40 to
+  15:46) that cleared the ground and found the flexing. The continuity tests before it, with
+  the Pi off and nothing moving, had found nothing.
+- **A count from part of a list.** "About 12" garbled reads "in about
+  650,000" was said to the user, counted by eye from a 90 s stretch of the
+  printed list; the whole log held 69 in 30 minutes. Two summary words in
+  this section's draft were one sample each and went before the commit:
+  the first ADC read failing "in every run" (4 of 6 recordings), and the
+  Archer "not cabled that day" (one look, at 13:57). Count from the whole
+  log, and say when a look was taken.

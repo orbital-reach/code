@@ -140,7 +140,7 @@ def main():
     bus = None
     try:
         try:
-            bus = smbus.SMBus(1)
+            bus = smbus.SMBus(3)    # the ADC's i2c-gpio bus (control-panel.md s12)
         except OSError as e:
             say(f'ADC bus unavailable: {e}')
 
