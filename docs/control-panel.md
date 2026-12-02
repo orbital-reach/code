@@ -2889,7 +2889,11 @@ lines, with no `asked` read as 0. So:
    copy.
 2. Then restart `panel_keeper` on the OptiPlex: log out and in, or the
    `systemd-run` recipe at the end of s14. Until then it runs the code it
-   started with.
+   started with. **With a station open, only a keeper that has
+   `station_here` (`4be42e0`, in the same build) may be started**: an
+   older one finds switch 2 on, does not see the station, and starts a
+   second one beside it (s14, "A keeper restarted under a running
+   station").
 3. Then the sender: copy `scripts/panel_sender.py` to
    `/home/pi/arm_panel/` on the Pi, check its md5 against the repo, and
    `sudo systemctl restart panel-sender`. The Pi is the teammate's: with
