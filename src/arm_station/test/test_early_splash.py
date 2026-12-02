@@ -239,6 +239,51 @@ def test_in_a_terminal_window_as_the_icon_does():
         'env', FLAG, '/ws/scripts/run_station.sh', '--splash']
 
 
+def test_the_loading_screen_up_since_switch_1_is_named_on_the_command_line():
+    """control-panel.md s16: the station takes it over, not a second."""
+    assert panel_keeper.station_command('/ws/scripts/run_station.sh', splash_pid=4242) == [
+        'env', FLAG, f'{early_splash.ENV_PID}=4242', '/ws/scripts/run_station.sh', '--splash']
+    assert panel_keeper.station_command('/ws/r.sh', 'gnome-terminal', 4242)[3:] == [
+        'env', FLAG, f'{early_splash.ENV_PID}=4242', '/ws/r.sh', '--splash']
+
+
+def test_the_keepers_names_are_the_splash_modules():
+    """keeper.py keeps them as strings, as it must not import Qt."""
+    assert panel_keeper.SPLASH_PID_ENV == early_splash.ENV_PID
+    assert panel_keeper.SPLASH_MODULE == early_splash.MODULE
+    assert panel_keeper.splash_command(42, python='/usr/bin/python3') == [
+        '/usr/bin/python3', '-m', early_splash.MODULE, '--parent', '42']
+
+
+def says_up(child, lines=20):
+    """Whether a splash started with its output piped says it is up, past
+    what offscreen Qt prints first ("This plugin does not support ...")."""
+    for _ in range(lines):
+        line = child.stdout.readline()
+        if not line or line.startswith('early_splash: on '):
+            return bool(line)
+    return False
+
+
+def test_the_keepers_command_starts_a_splash_the_station_can_end(tmp_path):
+    """Run as the keeper runs it: up on its screens, and what end() and
+    run_station.sh's end_splash look for in its command line."""
+    env = {k: v for k, v in os.environ.items() if k not in SNAP_VARS}
+    env.update(QT_QPA_PLATFORM='offscreen',
+               PYTHONPATH=str(WS_ROOT / 'src' / 'arm_station'))
+    child = subprocess.Popen(panel_keeper.splash_command(os.getpid()), env=env,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        assert says_up(child)
+        assert early_splash.is_splash(child.pid)
+        assert early_splash.end({early_splash.ENV_PID: str(child.pid)})
+        assert child.wait(timeout=5) == -signal.SIGTERM
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+
+
 class Client:
     """A terminal's client: still running (None) or exited with a code."""
 
@@ -253,8 +298,12 @@ class Starts:
     IN_TERMINAL, STRAIGHT = ['term', '--', 'x'], ['x']
 
     def __init__(self, terminal=True, client=None):
-        self.launched, self.said = [], []
+        self.launched, self.said, self.splash_pids = [], [], []
         self.client = Client() if client is None else client
+
+        def command(term, splash_pid):
+            self.splash_pids.append(splash_pid)
+            return self.IN_TERMINAL if term else self.STRAIGHT
 
         def launch(command):
             self.launched.append(command)
@@ -262,7 +311,7 @@ class Starts:
                 return self.client
             return Client()
         self.starts = panel_keeper.StationStarts(
-            self.IN_TERMINAL if terminal else None, self.STRAIGHT, launch, self.said.append)
+            command, 'term' if terminal else None, launch, self.said.append)
 
 
 def test_a_terminal_that_opens_is_the_only_start():
@@ -304,6 +353,17 @@ def test_no_terminal_here_starts_it_straight():
     assert s.launched == [Starts.STRAIGHT]
 
 
+def test_both_ways_of_starting_are_handed_the_loading_screen():
+    s = Starts()
+    s.starts.start(splash_pid=77)
+    s.client.code = 1
+    s.starts.check()
+    assert s.launched == [Starts.IN_TERMINAL, Starts.STRAIGHT]
+    assert s.splash_pids == [77, 77]
+    s.starts.start()
+    assert s.splash_pids[2:] == [None, None]
+
+
 def test_each_start_watches_only_its_own_terminal():
     """A second start (switch 2 off and on) after a terminal that opened."""
     s = Starts()
@@ -323,7 +383,8 @@ def test_the_keeper_starts_through_them():
             in text)
     assert ("commands['start_station'] = panel_keeper.station_command(station_script, terminal)"
             in text)
-    assert len(re.findall(r'^ {16}starts\.start\(\)$', text, re.M)) == 1
+    start = r"starts\.start\(splash\['child'\]\.pid if splash_up\(\) else None\)"
+    assert len(re.findall(r'^ {16}' + start + '$', text, re.M)) == 1
     assert len(re.findall(r'^ {20}starts\.check\(\)$', text, re.M)) == 1
 
 
@@ -335,7 +396,8 @@ def test_the_flag_reaches_a_station_whose_terminal_gives_it_no_environment(tmp_p
     out = tmp_path / 'seen'
     launcher = tmp_path / 'zz_terminal_probe.sh'
     first = (WS_ROOT / 'scripts' / 'run_station.sh').read_text(encoding='utf-8').splitlines()[0]
-    launcher.write_text(first + f'\necho "flag=${{{panel_keeper.STARTED_ENV}:-}} args=$*" > "{out}"'
+    launcher.write_text(first + f'\necho "flag=${{{panel_keeper.STARTED_ENV}:-}}'
+                        f' splash=${{{panel_keeper.SPLASH_PID_ENV}:-}} args=$*" > "{out}"'
                         '\nsleep 30\n')
     launcher.chmod(0o755)
     terminal = tmp_path / 'fake-terminal'
@@ -344,13 +406,13 @@ def test_the_flag_reaches_a_station_whose_terminal_gives_it_no_environment(tmp_p
                         'env -i PATH=/usr/bin:/bin setsid "$@" > /dev/null 2>&1 < /dev/null &\n'
                         'exit 0\n')
     terminal.chmod(0o755)
-    command = panel_keeper.station_command(str(launcher), str(terminal))
+    command = panel_keeper.station_command(str(launcher), str(terminal), splash_pid=4242)
     env = {k: v for k, v in os.environ.items() if k != panel_keeper.STARTED_ENV}
     assert subprocess.run(command, env=env, timeout=10).returncode == 0
     from arm_station.panel import node as panel_node
     try:
         assert wait_until(lambda: out.exists() and out.read_text().strip(), 5)
-        assert out.read_text().strip() == 'flag=1 args=--splash'
+        assert out.read_text().strip() == 'flag=1 splash=4242 args=--splash'
         assert wait_until(lambda: panel_node.launcher_running(script=launcher.name), 5)
     finally:
         for cmdline in Path('/proc').glob('[0-9]*/cmdline'):
@@ -371,9 +433,10 @@ SNAP_VARS = ('GDK_PIXBUF_MODULE_FILE', 'GDK_PIXBUF_MODULEDIR', 'GTK_PATH', 'GTK_
              'GIO_MODULE_DIR', 'LOCPATH', 'GSETTINGS_SCHEMA_DIR', 'GTK_IM_MODULE_FILE')
 
 
-def splash_block(tmp_path, body, splash=1):
+def splash_block(tmp_path, body, splash=1, splash_pid=None):
     """run_station.sh's end_splash and its loading-screen block, then body,
-    as a script of its own, offscreen."""
+    as a script of its own, offscreen; `splash_pid` in the environment as
+    the keeper's station_command puts it."""
     text = LAUNCHER.read_text(encoding='utf-8')
     end = re.search(r'^end_splash\(\) \{$.*?^\}$', text, re.M | re.S).group(0)
     block = re.search(r'^if \[ "\$SPLASH" -eq 1 \].*?^fi$', text, re.M | re.S).group(0)
@@ -384,6 +447,9 @@ def splash_block(tmp_path, body, splash=1):
     env = {k: v for k, v in os.environ.items() if k not in SNAP_VARS}
     env.update(QT_QPA_PLATFORM='offscreen', TMPDIR=str(tmp_path))
     env.pop('PYTHONPATH', None)
+    env.pop(early_splash.ENV_PID, None)
+    if splash_pid is not None:
+        env[early_splash.ENV_PID] = str(splash_pid)
     return subprocess.run(['bash', str(script)], env=env, capture_output=True, text=True,
                           timeout=30)
 
@@ -451,6 +517,52 @@ def test_it_ends_itself_when_its_script_has_gone(tmp_path):
     finally:
         if alive(pid):
             os.kill(pid, signal.SIGTERM)
+
+
+def test_the_keepers_loading_screen_is_taken_over_not_doubled(tmp_path):
+    """Switch 1's, named by the keeper: no second one, the station's
+    variable still names it, and end_splash (a failed start's first step)
+    takes it down."""
+    env = {k: v for k, v in os.environ.items() if k not in SNAP_VARS}
+    env.update(QT_QPA_PLATFORM='offscreen',
+               PYTHONPATH=str(WS_ROOT / 'src' / 'arm_station'))
+    keepers = subprocess.Popen(panel_keeper.splash_command(os.getpid()), env=env,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        assert says_up(keepers)
+        done = splash_block(tmp_path, '\n'.join([
+            'echo "pid $SPLASH_PID env $ARM_STATION_SPLASH_PID"',
+            'end_splash',
+        ]), splash_pid=keepers.pid)
+        assert done.returncode == 0, done.stderr
+        assert f'pid {keepers.pid} env {keepers.pid}' in done.stdout
+        assert not (tmp_path / 'arm_station_splash.log').exists(), 'a second one was started'
+        assert keepers.wait(timeout=5) == -signal.SIGTERM
+    finally:
+        if keepers.poll() is None:
+            keepers.kill()
+            keepers.wait()
+
+
+@pytest.mark.parametrize('named', ['other', 'garbage', 'gone'])
+def test_a_named_pid_that_is_not_a_loading_screen_gets_one_of_its_own(tmp_path, named):
+    other = subprocess.Popen(['sleep', '30'])
+    try:
+        value = {'other': other.pid, 'garbage': '../1', 'gone': 999999999}[named]
+        log = tmp_path / 'arm_station_splash.log'
+        done = splash_block(tmp_path, '\n'.join([
+            'echo "pid $SPLASH_PID env $ARM_STATION_SPLASH_PID"',
+            wait_for_splash(log),
+            'end_splash',
+        ]), splash_pid=value)
+        assert done.returncode == 0, done.stderr
+        pid, env_pid = re.search(r'pid (\d+) env (\d+)', done.stdout).groups()
+        assert pid == env_pid and pid != str(other.pid)
+        assert splash_up(log), log.read_text() if log.exists() else 'no log'
+        assert other.poll() is None, 'end_splash signalled a process that was not the splash'
+    finally:
+        other.kill()
+        other.wait()
 
 
 def test_end_splash_leaves_a_pid_that_is_no_longer_it(tmp_path):

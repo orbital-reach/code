@@ -15,18 +15,30 @@ No rclpy here, like `wiring.py`: `Keeper.step` says what to do, and
 panel/node.py does it.
 
 **What it does, and only on a move** (as the GUI's switches,
-control-panel.md s8 question 6):
+control-panel.md s8 question 6). The screens are switch 1's, and switch 2
+is the GUI alone (the user, 2026-12-02: "switch 2 just 'turns on' the gui
+... when switch 2 is turned off, it just goes back to loading screen and
+switch 1 turns everything including monitors off"; control-panel.md s16):
 
-- **Switches 1 and 2 come to both on, or are found so when this starts**
-  (the computer has just booted): the screens on, then the station,
-  unless it is running, with its loading screen up at once
-  (`station_command`).
+- **Switch 1 turned on, or found on when this starts** (the computer has
+  just booted): the screens on, and the loading screen on every monitor
+  (`splash_command`), which stands as long as switch 1 is on and no
+  station runs.
+- **Switch 2 turned on with switch 1 on**: the station, unless it is
+  running. It takes the loading screen over (`station_command`'s
+  `splash_pid`) and ends it once its windows are up.
 - **Switch 2 turned off**: the GUI runs SHUT DOWN itself (it reads the
-  same switch); once the station has closed, the screens off.
+  same switch); once the station has closed, the loading screen again.
 - **Switch 1 turned off**: the GUI runs SHUT DOWN; once the station has
-  closed, this computer powers off. Turned on again first, and nothing
+  closed (or at once, with none running), the loading screen goes, the
+  screens off, and this computer powers off once their command has
+  finished (`power_off_after`). Turned on again first, and nothing
   powers off. A station that never closes (SHUT DOWN failed, and its page
   waits for a grown-up) is never powered off under.
+- **No switch 1 in the wiring at all** (`panel.yaml` names no
+  `switch_1`): the screens are switch 2's, as they were before
+  2026-12-02. A Pi that does not read its wake pin is not this: its
+  lines read as switch 1 on (wiring.py).
 
 **It never starts the station again by itself**: closed by SHUT DOWN on
 the screen with switch 2 still on, it stays closed until the switch is
@@ -55,12 +67,27 @@ got there:
 
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 
 MONITORS_ON = 'monitors_on'
 MONITORS_OFF = 'monitors_off'
+SHOW_SPLASH = 'show_splash'
 START_STATION = 'start_station'
+END_SPLASH = 'end_splash'
 POWER_OFF = 'power_off'
+
+# The loading screen this asked for and did not get (no display yet, or it
+# died) is asked for again this long after, not on every panel line.
+# CHOSEN, not measured.
+SPLASH_RETRY_S = 10.0
+
+# How long the power-off waits for the screens' command (scripts/monitors.sh,
+# ddcutil over every monitor, with retries) before it goes anyway: started
+# beside it, the power-off would stop the session, and the command with it,
+# before the monitors had heard. ESTIMATED, not measured on the OptiPlex.
+SCREENS_OFF_WAIT_S = 20.0
 
 # A switch turned off counts once it has stayed off this long: a child's
 # flick off and on again does nothing. The GUI holds the same
@@ -97,7 +124,25 @@ SPLASH_FLAG = '--splash'
 TERMINAL = 'gnome-terminal'
 
 
-def station_command(station_script: str, terminal=None):
+# The variable that names a loading screen already up, for run_station.sh
+# to take over rather than start its own, and for the station to end:
+# ui/early_splash.py's ENV_PID, kept here as a string, as that module
+# imports Qt and this one must not.
+SPLASH_PID_ENV = 'ARM_STATION_SPLASH_PID'
+SPLASH_MODULE = 'arm_station.ui.early_splash'
+
+
+def splash_command(keeper_pid: int, python=sys.executable):
+    """The standing loading screen switch 1 puts up (control-panel.md s16).
+
+    From this keeper's own install, as it runs. `--parent` is this keeper,
+    so a keeper that stops takes its loading screen with it, and the next
+    one puts up its own.
+    """
+    return [python, '-m', SPLASH_MODULE, '--parent', str(keeper_pid)]
+
+
+def station_command(station_script: str, terminal=None, splash_pid=None):
     """What switch 2 runs to start the station, or None with no script.
 
     In `terminal`'s window when one is given, as the icon's: the start's
@@ -105,11 +150,16 @@ def station_command(station_script: str, terminal=None):
     until Enter (run_station.sh's hold_window, which holds only on a
     terminal). STARTED_ENV goes on the command line as well as in the
     environment node.py gives it: the window's program is started by the
-    terminal's server, whose environment is not this one's.
+    terminal's server, whose environment is not this one's. `splash_pid`,
+    the loading screen up since switch 1, the same way: run_station.sh
+    takes it over, and the station ends it once its windows are up.
     """
     if not station_script:
         return None
-    command = ['env', f'{STARTED_ENV}=1', station_script, SPLASH_FLAG]
+    command = ['env', f'{STARTED_ENV}=1']
+    if splash_pid:
+        command.append(f'{SPLASH_PID_ENV}={int(splash_pid)}')
+    command += [station_script, SPLASH_FLAG]
     if terminal:
         workspace = Path(station_script).resolve().parent.parent
         return [terminal, f'--working-directory={workspace}', '--', *command]
@@ -125,17 +175,21 @@ class StationStarts:
     for want of a terminal.
     """
 
-    def __init__(self, in_terminal, straight, launch, say):
-        self._in_terminal = in_terminal       # a command, or None: no terminal here
-        self._straight = straight
+    def __init__(self, command, terminal, launch, say):
+        self._command = command               # (terminal or None, splash_pid) -> a command
+        self._terminal = terminal             # None: no terminal here
         self._launch = launch                 # command -> a Popen, or None if it failed
         self._say = say
         self._client = None
+        self._straight = None
 
-    def start(self) -> None:
+    def start(self, splash_pid=None) -> None:
+        """Start the station, handing it the loading screen `splash_pid`
+        names, if one is up."""
         self._client = None
-        if self._in_terminal:
-            self._client = self._launch(self._in_terminal)
+        self._straight = self._command(None, splash_pid)
+        if self._terminal:
+            self._client = self._launch(self._command(self._terminal, splash_pid))
             if self._client is not None:
                 return
             self._say('the terminal could not be started: starting the station without one')
@@ -170,6 +224,8 @@ class Keeper:
         self._screens_off_due = False
         self._powered_off = False
         self._was_running = False
+        self._lit = None              # the screens as last counted: switch 1's, else switch 2's
+        self._splash_at = None        # when the loading screen was last asked for, while wanted
 
     def _count(self, number, raw, now):
         """Where switch `number` counts as being: on at once; off once it
@@ -188,11 +244,14 @@ class Keeper:
         return False
 
     def step(self, switches: dict, station_running: bool, now: float = 0.0,
-             asked: bool = False, closed_by_switch: bool = False) -> list:
+             asked: bool = False, closed_by_switch: bool = False,
+             splash_up: bool = False) -> list:
         """One panel line's switches (number -> on), whether the station
-        runs, the time, the Pi's `asked`, and whether the GUI left
-        closed_by_switch_path(): the actions due now, in order."""
-        out = []
+        runs, the time, the Pi's `asked`, whether the GUI left
+        closed_by_switch_path(), and whether the loading screen this asked
+        for is still up: the actions due now, in this order: MONITORS_ON,
+        SHOW_SPLASH, START_STATION, END_SPLASH, MONITORS_OFF, POWER_OFF."""
+        on_now, off_now = [], []
         first_power = 1 not in self._counted
         power = self._count(1, switches.get(1), now)
         screens = self._count(2, switches.get(2), now)
@@ -201,14 +260,25 @@ class Keeper:
         if first_power and power is False and asked:
             self._power_was_on = True
 
+        # The screens are switch 1's (control-panel.md s16); switch 2's
+        # only where the wiring has no switch 1.
+        lit = power if power is not None else screens
         wanted = bool(screens) and power is not False
-        if wanted and self._wanted is not True:
-            out.append(MONITORS_ON)
-            if not station_running:
-                out.append(START_STATION)
+        start = wanted and self._wanted is not True
+        # On with switch 1, and again at each start of the station: a
+        # monitor the desktop blanked while the loading screen stood
+        # wakes for it.
+        if (lit and self._lit is not True) or start:
+            on_now.append(MONITORS_ON)
+        if lit:
             self._screens_off_due = False
-        elif screens is False and self._screens is True:
+        elif lit is False and self._lit is True:
             self._screens_off_due = True
+        if lit is not None:
+            self._lit = bool(lit)
+        if start:
+            if not station_running:
+                on_now.append(START_STATION)
         self._wanted = wanted
         if screens is not None:
             self._screens = bool(screens)
@@ -228,13 +298,44 @@ class Keeper:
             reopen = closed_by_switch
 
         if not station_running:
-            if self._screens_off_due:
-                self._screens_off_due = False
-                out.append(MONITORS_OFF)
             if self.powering_off:
                 if not self._powered_off:
                     self._powered_off = True
-                    out.append(POWER_OFF)
+                    self._screens_off_due = False
+                    off_now += [END_SPLASH, MONITORS_OFF, POWER_OFF]
+            elif self._screens_off_due:
+                self._screens_off_due = False
+                off_now += [END_SPLASH, MONITORS_OFF]
             elif reopen and wanted:
-                out.append(START_STATION)
-        return out
+                on_now.append(START_STATION)
+
+        # The loading screen, whenever the screens are on and no station
+        # runs: from switch 1 on until switch 2's station takes it over,
+        # and again once that station has closed.
+        splash_wanted = (bool(lit) and not station_running and not self.powering_off
+                         and not self._screens_off_due and not off_now)
+        if not splash_wanted:
+            self._splash_at = None
+        elif not splash_up and (self._splash_at is None
+                                or now - self._splash_at >= SPLASH_RETRY_S):
+            self._splash_at = now
+            at = on_now.index(START_STATION) if START_STATION in on_now else len(on_now)
+            on_now.insert(at, SHOW_SPLASH)
+        return on_now + off_now
+
+
+def power_off_after(screens_off, power_off, wait_s=SCREENS_OFF_WAIT_S, say=None):
+    """Power off once the screens' command has finished, or `wait_s` has
+    passed: the power-off stops this session, and the command with it.
+
+    `screens_off` is that command's Popen (None if it could not start),
+    `power_off` starts the power-off. node.py runs this on a thread of its
+    own, so the panel's lines go on being read meanwhile.
+    """
+    if screens_off is not None:
+        try:
+            screens_off.wait(timeout=wait_s)
+        except subprocess.TimeoutExpired:
+            if say is not None:
+                say(f'the screens did not answer within {wait_s:.0f} s: powering off anyway')
+    power_off()

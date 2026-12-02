@@ -8,6 +8,10 @@
 > panel on a Pi 3 B+, measured again from the OptiPlex; its map overtakes
 > section 12's and is in `panel.yaml`. A fault that blanks most inputs
 > when the board flexes was not fixed that day.**
+> **Section 16 (D-085, built 2026-12-02) is BUILT and tested offscreen:
+> switch 1 has the screens and a standing loading screen, switch 2 only
+> the GUI, overtaking section 11's switches 1 and 2 where they differ.
+> Never run on the panel or the monitors.**
 > **Section 13 (D-079, built 2026-11-22) is BUILT, tested offscreen, and
 > in `main`, so live at the station's next start: switch 6 is SCREEN MODE,
 > overtaking section 11's switch 6. Never run with the panel, and never
@@ -1274,8 +1278,8 @@ the panel to go dark, then the master switch.
 
 | Switch | The user's words | What the station does | Where |
 |---|---|---|---|
-| 1 POWER | Wired to the panel Pi's wake pin: on wakes the Pi, which wakes the OptiPlex; off shuts the OptiPlex down, confirms, then the Pi | The Pi sends Wake-on-LAN; off, the GUI runs SHUT DOWN (with the real arm standing, a box first: below), the OptiPlex powers off once the station has closed, and the Pi halts once the OptiPlex has gone | GPIO 3, not the chips: `wake=` on the RAW line. `panel_sender.py`, `panel_keeper` |
-| 2 SCREENS | Turns the monitors on, and once they are on launches the GUI; off is a full shutdown (the user, 2026-11-18) | On: screens on, then `run_station.sh --splash` in a terminal window, as the icon's, its loading screen up at once (s14, "Switch 2's loading screen" and "The startup terminal back"). Off: SHUT DOWN (with the real arm standing, a box first), then the screens off | `panel_keeper`; the GUI |
+| 1 POWER | Wired to the panel Pi's wake pin: on wakes the Pi, which wakes the OptiPlex; off shuts the OptiPlex down, confirms, then the Pi | The Pi sends Wake-on-LAN; off, the GUI runs SHUT DOWN (with the real arm standing, a box first: below), the OptiPlex powers off once the station has closed, and the Pi halts once the OptiPlex has gone. **Since 2026-12-02 (s16, D-085)** the screens are this switch's: on, the screens and then the loading screen once the OptiPlex is up; off, the screens off before the power-off | GPIO 3, not the chips: `wake=` on the RAW line. `panel_sender.py`, `panel_keeper` |
+| 2 SCREENS | Turns the monitors on, and once they are on launches the GUI; off is a full shutdown (the user, 2026-11-18) | On: screens on, then `run_station.sh --splash` in a terminal window, as the icon's, its loading screen up at once (s14, "Switch 2's loading screen" and "The startup terminal back"). Off: SHUT DOWN (with the real arm standing, a box first), then the screens off. **Since 2026-12-02 (s16, D-085)** the GUI alone (the user: switch 2 "just 'turns on' the gui"): the station takes over the loading screen switch 1 put up, and off goes back to it, the screens left on | `panel_keeper`; the GUI |
 | 3 CAMERA FEED | Toggles showing the camera feed in the GUI; the cameras start with the GUI anyway | Off: every tile in the cameras window says CAMERA FEED OFF: the real cameras, the SIMULATION and LIDAR sides, and the drawings (the user, 2026-12-01; until then the real cameras' tiles only). The cameras and the twin run on | the GUI |
 | 4 LIGHTS | The lights to whatever the GUI has set; they start with the GUI anyway | Off: every strip sent dark, TEST LIGHTS too; on: what was asked for, again. The strips' plug stays on | the GUI's lighting director |
 | 5 REAL ARM | Off: the sim arm and the GUI's simulation view; on: the real arm and the camera view | On: TURN ARM ON from off, SWITCH TO REAL ARM from the screen arm; off: SWITCH TO SIMULATION. The cameras window follows the arm flown, as it already did. Acted on once per move, never retried by itself | the GUI |
@@ -1379,6 +1383,10 @@ switch 2 off -> the GUI: SHUT DOWN -> the station closes -> panel_keeper: screen
 switch 1 off -> the GUI: SHUT DOWN -> the station closes -> panel_keeper: systemctl poweroff
              -> the Pi: its link closed and two pings unanswered -> halts; dark
 ```
+
+**Overtaken 2026-12-02 (D-085)**: the screens and a standing loading
+screen are switch 1's, switch 2 only the GUI. s16 has the diagram as it
+is now.
 
 - **On the Pi**, `scripts/panel_sender.py` with flags that are all off by
   default, so the station's start over SSH (D-048) runs it as before:
@@ -2539,6 +2547,10 @@ on". The boot of 21:20, on the OptiPlex's clock:
 
 ### Switch 2's loading screen (2026-12-01)
 
+**Since 2026-12-02 (s16, D-085)** the keeper puts this loading screen up
+itself once switch 1 is on, and `run_station.sh --splash` takes that one
+over rather than start its own. Started any other way, as below.
+
 The user: "when i flip switch 2, it takes FOREVER ... could we at least
 launch like the loading screen so there is some indication the switch
 actually did what it was supposed to?" The station's windows show their
@@ -3073,3 +3085,144 @@ file dates mean nothing; every time in this section is the OptiPlex's.
   on, would do with it off for longer than the hold: SHUT DOWN (above,
   "Live on the panel"). Work out what the station does with an instruction
   before giving it, from this section's own table.
+
+## 16. Switch 1 has the screens and the loading screen; switch 2 is the GUI (D-085, BUILT 2026-12-02)
+
+**Status: built and tested offscreen, on branch `switch1-screens`.
+Nothing here has been run on the panel, the monitors or the OptiPlex.**
+What was run is under "Evidence"; when it is live, at the end.
+
+The user, 2026-12-02: "can we make it so that when the key swithc 1 is
+turned, after it boots stuff, it also automatically turns on monitors and
+shows loading screen? then switch 2 just "turns on" the gui. that way,
+when switch 2 is turned off, it just goes back to loading screen and
+switch 1 turns everything including monitors off..."
+
+### Each move, before and now
+
+"Before" is s11 and s14, read from the code.
+
+| Move | Before | Now |
+|---|---|---|
+| Switch 1 on: the OptiPlex boots, logs in, and `panel_keeper` connects | The panel lit; the screens left as they were, showing the desktop | The screens on (`monitors.sh on`), then the loading screen on every monitor |
+| Switch 2 on, with switch 1 on | The screens on, then the station in its terminal, with a loading screen of its own at once | The screens asked on again, then the station in its terminal. It takes over the loading screen already up, and ends it once its windows are up |
+| Switch 2 off | SHUT DOWN (with the real arm standing, its box first); once the station has closed, the screens off | SHUT DOWN as before; once the station has closed, the loading screen again, the screens left on |
+| Switch 1 off | SHUT DOWN; once the station has closed, the OptiPlex powers off. The screens were never sent off | SHUT DOWN; once the station has closed (at once with none running), the loading screen goes, the screens off, and the power-off once `monitors.sh off` has finished, 20 s at most |
+| The station closed on the screen, switch 2 still on | Stays closed, over the desktop | Stays closed, over the loading screen |
+| A start that fails | Its terminal holds the reason until Enter, the loading screen ended first | The same; the loading screen comes back once Enter closes the window |
+| No `switch_1` in `panel.yaml` at all | (no switch 1) | As before 2026-12-02: the screens are switch 2's. A Pi that does not read its wake pin is not this case: its lines read as switch 1 on (`station-contracts.md`) |
+
+**Switch 2 off still runs SHUT DOWN**: the arm, the camera Pi and the
+lights go off through their plugs, as D-072 has it. Only what the screens
+show afterwards has changed. The user's message did not say which, so
+the shutdown was kept. Leaving the hardware on until switch 1 would be a
+bigger change: once the station has closed, nothing is left running to
+switch it off, or to show the standing arm's box.
+
+**The loading screen says PLEASE WAIT and Loading Program... for as long
+as switch 2 is off**, as the user asked for "loading screen". If it should
+say something else while it waits (turn on switch 2, say), that is a small
+change.
+
+### How it works
+
+```
+switch 1 on  -> the Pi wakes the OptiPlex -> the desktop session -> panel_keeper connects
+             -> monitors.sh on -> the loading screen (ui/early_splash.py, the keeper's child)
+switch 2 on  -> monitors.sh on -> run_station.sh --splash in GNOME Terminal,
+                ARM_STATION_SPLASH_PID=<the loading screen> on its command line
+             -> run_station.sh takes it over -> the station's windows -> it ends it
+switch 2 off -> the GUI: SHUT DOWN -> the station closes -> the loading screen again
+switch 1 off -> the GUI: SHUT DOWN -> the station closes -> the loading screen ends
+             -> monitors.sh off -> (when it has finished) systemctl poweroff
+```
+
+- **`panel/keeper.py`** has two new actions, `SHOW_SPLASH` and
+  `END_SPLASH`. The loading screen is wanted whenever switch 1 is on, no
+  station runs, and nothing is being powered off. `Keeper.step` is told
+  whether the one it asked for is still up. One that died is asked for
+  again `SPLASH_RETRY_S` (10 s, CHOSEN) later, not on every panel line.
+  `MONITORS_ON` goes out when switch 1 comes on, and again at each start
+  of the station: the panel's controls are not desktop input, so a
+  desktop that blanks idle screens would otherwise leave them dark under
+  a starting station. Whether GNOME blanks them here was not read.
+- **The loading screen is the program `run_station.sh --splash` already
+  starts**, `ui/early_splash.py`, run by the keeper from its install
+  (`keeper.splash_command`) with `--parent` set to the keeper's PID, so a
+  keeper that stops takes it along, and the next keeper puts up its own.
+  It is under every other window and never takes the keyboard (s14).
+- **`panel/node.py`** gives the station the loading screen's PID on its
+  command line, `ARM_STATION_SPLASH_PID=<pid>`, beside
+  `ARM_STATION_FROM_SWITCHES=1` and for the same reason: GNOME Terminal's
+  server starts the window's program with its own environment.
+- **`run_station.sh --splash`** takes that loading screen over if the
+  variable names a live one, read by its command line, as `end_splash`
+  checks it. Otherwise it starts its own, as before. `end_splash` ends
+  either, so a failed start's reason is never under it. The station's
+  own hand-over (`early_splash.hand_over`) ends it by the same variable.
+- **The power-off waits for the screens' command**
+  (`keeper.power_off_after`, on a thread of its own): started beside it,
+  `systemctl poweroff` stops the login session, and `ddcutil` with it,
+  before the monitors have heard. It goes anyway after
+  `SCREENS_OFF_WAIT_S` (20 s, ESTIMATED; not measured on the OptiPlex).
+
+### Evidence (2026-12-02, the OptiPlex, offscreen, the branch's worktree)
+
+- `test_early_splash.py`, `test_startup_switches.py` and `test_panel.py`:
+  423 passed. The keeper's tests now model its loading screen as
+  `node.py` runs it: up once asked for, gone once ended, and gone once a
+  station runs.
+- Real processes: the keeper's own command starts a loading screen that
+  the station's `end()` recognises and ends (exit -15). `run_station.sh`'s
+  block, cut from the script and run offscreen, takes over one the
+  variable names: no second one starts (no `arm_station_splash.log`), and
+  `end_splash` ends the keeper's. A variable naming another program, a
+  PID that has gone, or `../1` gets a loading screen of its own, and the
+  other program is left running.
+- Ten breaks, each on a scratch copy whose unbroken run passed 423, each
+  caught by its own tests: no `SHOW_SPLASH` at all (14 failed); the
+  screens following switch 2 as before (7); no screens off before the
+  power-off (5); no 10 s between asks (1); `splash_up` ignored (1); the
+  power-off not waiting (2); the PID left off the command line (2);
+  `run_station.sh` never taking one over (1), or taking over any PID (6);
+  `node.py` not handing the PID over (2).
+- A process check after the runs found no loading screen left behind.
+- The whole `arm_station` suite, on the branch with `main` (`80075cc`) merged in (`c599eeb`), `~/arm_ws/install` linked into the worktree, domain 97: 3810 passed.
+
+### Not done, and not known
+
+- **Nothing of this on the panel or the monitors.**
+- **Whether `monitors.sh` reaches both monitors.** At this morning's boot
+  (08:42) the keeper's `monitors_on` left this in
+  `/tmp/arm_station_keeper_runs.log`: `monitors.sh: display 2 did not take D6 01`,
+  after `Setting value failed for feature d6, rc=DDCRC_RETRIES(-3007): maximum retries exceeded`.
+  Display 1 left no error line. `ddcutil` is installed now (s14 had it
+  missing). Before trusting switch 1 with the screens: `ddcutil detect`,
+  then `ddcutil getvcp D6` for each display, by hand.
+- How long the desktop shows between the station's windows closing and
+  the loading screen: `run_station.sh`'s cleanup (the stack, `kill_sim.sh`,
+  the relay) runs first. Not timed.
+- Whether the loading screen stays under the station's terminal on Mutter
+  (s14, "Not covered").
+- Whether GNOME blanks the screens while the loading screen stands.
+
+### When it is live
+
+As s14's loading screen: `arm_station` is installed here as a copy, so
+the icon's next start builds it (D-081), and `panel_keeper` takes the new
+code at its next start after that build (log out and in, or switch 1 off
+and on). Until then the old keeper starts the station with `--splash` and
+no PID, and `run_station.sh` puts up its own loading screen, as on
+2026-12-01. A keeper restarted under a running station starts no second
+one (`station_here`, s14).
+
+### Lessons (2026-12-02)
+
+- **A Pi that does not read its wake pin reports switch 1 on**, not
+  missing (`wiring.py`; `station-contracts.md`). The first drafts of the
+  keeper's docstring and of a test's said a sender without `--wake-pin`
+  left the screens to switch 2. Caught on reading the contract before the
+  commit. Read the reader before describing what a missing field means.
+- **Offscreen Qt prints `This plugin does not support propagateSizeHints()` before a program's own first line.**
+  A test that read one line from a piped loading screen for
+  `early_splash: on` failed on it. The tests now read up to 20 lines.

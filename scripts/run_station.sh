@@ -156,11 +156,22 @@ fi
 # path. It ends itself once this script has gone (--parent), and the
 # station ends it once its windows are up (ARM_STATION_SPLASH_PID,
 # arm_station/ui/early_splash.py). Its log: arm_station_splash.log.
+#
+# Since 2026-12-02 the keeper puts the loading screen up itself at switch 1
+# (control-panel.md s16) and names it in ARM_STATION_SPLASH_PID: that one is
+# taken over, not a second started. It is the keeper's child, so it does not
+# end with this script; end_splash still ends it, by its PID, as below.
 if [ "$SPLASH" -eq 1 ] && [ "$CHECK_ONLY" -eq 0 ]; then
-  PYTHONPATH="$WS_ROOT/src/arm_station${PYTHONPATH:+:$PYTHONPATH}" \
-    python3 -P -m arm_station.ui.early_splash --parent $$ \
-    > "${TMPDIR:-/tmp}/arm_station_splash.log" 2>&1 < /dev/null &
-  SPLASH_PID=$!
+  KEEPERS_SPLASH="${ARM_STATION_SPLASH_PID:-}"
+  case "$KEEPERS_SPLASH" in ''|*[!0-9]*) KEEPERS_SPLASH=0 ;; esac
+  case "$(cat "/proc/$KEEPERS_SPLASH/cmdline" 2>/dev/null | tr '\0' ' ')" in
+    *arm_station.ui.early_splash*) SPLASH_PID="$KEEPERS_SPLASH" ;;
+    *)
+      PYTHONPATH="$WS_ROOT/src/arm_station${PYTHONPATH:+:$PYTHONPATH}" \
+        python3 -P -m arm_station.ui.early_splash --parent $$ \
+        > "${TMPDIR:-/tmp}/arm_station_splash.log" 2>&1 < /dev/null &
+      SPLASH_PID=$! ;;
+  esac
   export ARM_STATION_SPLASH_PID="$SPLASH_PID"
 fi
 

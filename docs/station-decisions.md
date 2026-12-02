@@ -4533,7 +4533,9 @@ the key's wake pin.
 - **The host's half is `panel_keeper`**, `panel_driver` started with the
   desktop session under its own name: screens and the station on switch
   2, power off on switch 1, both after the station has closed, and never
-  the station started again by itself. The Pi wakes the OptiPlex by
+  the station started again by itself. (**Overtaken 2026-12-02 by
+  D-085**: the screens, and a loading screen standing while no station
+  runs, are switch 1's; switch 2 is the station alone.) The Pi wakes the OptiPlex by
   Wake-on-LAN down their cable, and halts once its link has closed and
   two pings have gone unanswered.
 
@@ -5325,3 +5327,49 @@ switch: both numbers are ESTIMATED, not tried by anyone at the panel. And
 the halt with switch 1 on, since measured: a halted Pi 3 B+ did not wake
 with GPIO 3 already low, and `scripts/panel-halt-wake`, on the Pi since
 2026-12-01, makes that halt a reboot (`control-panel.md` s15).
+
+### D-085 · Switch 1 has the screens and a standing loading screen; switch 2 only the GUI
+*2026-12-02. On branch `switch1-screens`; tested offscreen only, never
+yet run on the panel, its Pi, the monitors or the OptiPlex. Each move,
+before and after, is `control-panel.md` s16. Overtakes D-072's "screens
+and the station on switch 2".*
+
+The user: "can we make it so that when the key swithc 1 is turned, after
+it boots stuff, it also automatically turns on monitors and shows loading
+screen? then switch 2 just "turns on" the gui. that way, when switch 2 is
+turned off, it just goes back to loading screen and switch 1 turns
+everything including monitors off..."
+
+- **Switch 1 on: the screens on, then the loading screen** on every
+  monitor, put up by `panel_keeper` itself (`ui/early_splash.py`, the
+  program `run_station.sh --splash` already starts). It stands while
+  switch 1 is on and no station runs.
+- **Switch 2 on: the station**, which takes that loading screen over (its
+  PID on the command line, `ARM_STATION_SPLASH_PID`) and ends it once its
+  windows are up. The screens are asked on again at each start.
+- **Switch 2 off: SHUT DOWN as before, then the loading screen again**,
+  the screens left on.
+- **Switch 1 off: SHUT DOWN, then the loading screen ends, the screens
+  off, and the OptiPlex powers off** once `monitors.sh off` has finished
+  (20 s at most), since the power-off would stop it part way.
+- **With no `switch_1` in the wiring at all, the screens are switch 2's**,
+  as before.
+
+**Rejected:**
+- *Switch 2 off leaving the arm, the camera Pi and the lights on until
+  switch 1*: the user's "just goes back to loading screen" could mean it,
+  but once the station has closed nothing runs that can switch them off,
+  or show the standing arm's box (D-072). Kept as SHUT DOWN until the user
+  says otherwise.
+- *The loading screen left up under the station all session*, never
+  ended: whether Mutter keeps it below the station's windows nobody has
+  seen (`control-panel.md` s14), and if not, it would cover the station.
+- *`run_station.sh` starting a second loading screen beside the keeper's*,
+  as `--splash` did: two programs drawing the same screen, one of them
+  never ended by the station.
+
+**What would overturn it:** the user wanting switch 2 off to leave the
+hardware on, or the loading screen to say something else while switch 2
+is off; `monitors.sh` not reaching both monitors (display 2 refused D6 01
+at the boot of 2026-12-02, 08:42); or GNOME blanking the screens under a
+standing loading screen.

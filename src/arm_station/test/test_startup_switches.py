@@ -1504,15 +1504,28 @@ def on(*numbers, off=()):
 
 
 class Keep:
-    """A Keeper on a clock: each step 0.02 s after the last, as lines come."""
+    """A Keeper on a clock: each step 0.02 s after the last, as lines come.
+
+    And its loading screen, as node.py's process: up once asked for, down
+    once ended, and taken over and ended by a station that runs.
+    """
 
     def __init__(self):
         self.k = kp.Keeper()
         self.now = 0.0
+        self.splash = False
 
     def step(self, switches, running, dt=0.02, **kw):
         self.now += dt
-        return self.k.step(switches, running, now=self.now, **kw)
+        if running:
+            self.splash = False
+        kw.setdefault('splash_up', self.splash)
+        out = self.k.step(switches, running, now=self.now, **kw)
+        if kp.SHOW_SPLASH in out:
+            self.splash = True
+        if kp.END_SPLASH in out:
+            self.splash = False
+        return out
 
     def held(self, switches, running, **kw):
         """A switch left where it is past the hold: both steps' actions."""
@@ -1520,9 +1533,13 @@ class Keep:
                                                               dt=kp.OFF_HOLD_S, **kw)
 
 
-def test_found_on_at_boot_the_screens_then_the_station():
+# Everything switch 1 takes down: the loading screen, the screens, the computer.
+ALL_OFF = [kp.END_SPLASH, kp.MONITORS_OFF, kp.POWER_OFF]
+
+
+def test_found_on_at_boot_the_screens_the_loading_screen_then_the_station():
     k = Keep()
-    assert k.step(on(1, 2), running=False) == [kp.MONITORS_ON, kp.START_STATION]
+    assert k.step(on(1, 2), running=False) == [kp.MONITORS_ON, kp.SHOW_SPLASH, kp.START_STATION]
     assert k.step(on(1, 2), running=False) == []          # once
 
 
@@ -1530,23 +1547,40 @@ def test_a_station_already_running_is_not_started_again():
     assert Keep().step(on(1, 2), running=True) == [kp.MONITORS_ON]
 
 
-def test_switch_2_off_puts_the_screens_off_once_the_station_has_closed():
+def test_switch_2_off_goes_back_to_the_loading_screen_once_the_station_has_closed():
+    """The user, 2026-12-02: "when switch 2 is turned off, it just goes back
+    to loading screen". The screens stay on: they are switch 1's."""
     k = Keep()
     k.step(on(1, 2), True)
     assert k.held(on(1, off=(2,)), True) == []                     # SHUT DOWN under way
-    assert k.step(on(1, off=(2,)), False) == [kp.MONITORS_OFF]
+    assert k.step(on(1, off=(2,)), False) == [kp.SHOW_SPLASH]
     assert k.step(on(1, off=(2,)), False) == []
 
 
-def test_switch_2_found_off_does_nothing():
-    assert Keep().held(on(1, off=(2,)), False) == []
+def test_switch_1_alone_puts_up_the_screens_and_the_loading_screen():
+    """The user, 2026-12-02: switch 1, "after it boots stuff, it also
+    automatically turns on monitors and shows loading screen"."""
+    k = Keep()
+    assert k.held(on(1, off=(2,)), False) == [kp.MONITORS_ON, kp.SHOW_SPLASH]
+    assert k.held(on(1, off=(2,)), False) == []
+
+
+def test_switch_2_then_starts_the_station_and_hands_it_the_loading_screen():
+    """No second loading screen: node.py gives the station this one's PID.
+    The screens are asked on again, for a desktop that blanked them while
+    the loading screen stood."""
+    k = Keep()
+    k.step(on(1, off=(2,)), False)
+    assert k.step(on(1, 2), False) == [kp.MONITORS_ON, kp.START_STATION]
+    assert k.step(on(1, 2), False) == []
+    assert k.step(on(1, 2), True) == []
 
 
 def test_a_station_closed_on_screen_is_not_started_again_by_itself():
     k = Keep()
     k.step(on(1, 2), True)
-    assert k.step(on(1, 2), False) == []
-    assert k.held(on(1, off=(2,)), False) == [kp.MONITORS_OFF]
+    assert k.step(on(1, 2), False) == [kp.SHOW_SPLASH]
+    assert k.held(on(1, off=(2,)), False) == []
     assert k.step(on(1, 2), False) == [kp.MONITORS_ON, kp.START_STATION]
 
 
@@ -1555,8 +1589,17 @@ def test_switch_1_off_powers_off_once_the_station_has_closed():
     k.step(on(1, 2), True)
     assert k.held(on(2, off=(1,)), True) == []
     assert k.k.powering_off
-    assert k.step(on(2, off=(1,)), False) == [kp.POWER_OFF]
+    assert k.step(on(2, off=(1,)), False) == ALL_OFF
     assert k.step(on(2, off=(1,)), False) == []
+
+
+def test_switch_1_off_with_no_station_takes_everything_down_at_once():
+    k = Keep()
+    k.step(on(1, off=(2,)), False)
+    assert k.splash
+    assert k.held(on(off=(1, 2)), False) == ALL_OFF
+    assert not k.splash
+    assert k.held(on(off=(1, 2)), False) == []
 
 
 def test_switch_1_on_again_in_time_powers_nothing_off():
@@ -1566,7 +1609,7 @@ def test_switch_1_on_again_in_time_powers_nothing_off():
     assert k.k.powering_off
     k.step(on(1, 2), True)
     assert not k.k.powering_off
-    assert k.step(on(1, 2), False) == []
+    assert k.step(on(1, 2), False) == [kp.SHOW_SPLASH]       # closed on the screen
 
 
 def test_switch_1_first_seen_off_powers_nothing_off():
@@ -1591,7 +1634,7 @@ def test_a_flick_shorter_than_the_hold_is_no_turn(number):
     assert k.step(flicked, True, dt=kp.OFF_HOLD_S - 0.1) == []
     assert k.step(on(1, 2), True) == []
     assert not k.k.powering_off
-    assert k.step(on(1, 2), False) == []          # closed on the screen later: nothing
+    assert k.step(on(1, 2), False) == [kp.SHOW_SPLASH]   # closed on the screen later
 
 
 @pytest.mark.parametrize('number', [1, 2])
@@ -1602,21 +1645,21 @@ def test_a_station_a_switch_closed_opens_again_with_both_on(number):
     k.step(on(1, 2), True)
     k.held(on(*({1, 2} - {number}), off=(number,)), True)
     assert k.step(on(1, 2), True) == [kp.MONITORS_ON]
-    assert k.step(on(1, 2), False, closed_by_switch=True) == [kp.START_STATION]
+    assert k.step(on(1, 2), False, closed_by_switch=True) == [kp.SHOW_SPLASH, kp.START_STATION]
     assert k.step(on(1, 2), False, closed_by_switch=True) == []          # once
     assert k.step(on(1, 2), True) == []
-    assert k.step(on(1, 2), False) == []          # its next close is the screen's
+    assert k.step(on(1, 2), False) == [kp.SHOW_SPLASH]   # its next close is the screen's
 
 
 def test_a_station_a_switch_closed_stays_closed_with_a_switch_still_off():
     k = Keep()
     k.step(on(1, 2), True)
     k.held(on(1, off=(2,)), True)
-    assert k.step(on(1, off=(2,)), False, closed_by_switch=True) == [kp.MONITORS_OFF]
+    assert k.step(on(1, off=(2,)), False, closed_by_switch=True) == [kp.SHOW_SPLASH]
     k = Keep()
     k.step(on(1, 2), True)
     k.held(on(2, off=(1,)), True)
-    assert k.step(on(2, off=(1,)), False, closed_by_switch=True) == [kp.POWER_OFF]
+    assert k.step(on(2, off=(1,)), False, closed_by_switch=True) == ALL_OFF
 
 
 def test_switch_1_off_on_and_off_again_still_powers_off():
@@ -1625,7 +1668,7 @@ def test_switch_1_off_on_and_off_again_still_powers_off():
     k.held(on(2, off=(1,)), True)
     k.step(on(1, 2), True)
     k.held(on(2, off=(1,)), True)
-    assert k.step(on(2, off=(1,)), False, closed_by_switch=True) == [kp.POWER_OFF]
+    assert k.step(on(2, off=(1,)), False, closed_by_switch=True) == ALL_OFF
 
 
 def test_switch_1_turned_on_after_switch_2_starts_the_station():
@@ -1633,14 +1676,14 @@ def test_switch_1_turned_on_after_switch_2_starts_the_station():
     then switch 1 on: both on, the station."""
     k = Keep()
     assert k.held(on(2, off=(1,)), False) == []
-    assert k.step(on(1, 2), False) == [kp.MONITORS_ON, kp.START_STATION]
+    assert k.step(on(1, 2), False) == [kp.MONITORS_ON, kp.SHOW_SPLASH, kp.START_STATION]
 
 
 def test_switch_1_on_and_off_unseen_while_this_booted_powers_off():
     """The Pi's asked=1: turned on (and this woken) and off again before
     this was reading it."""
     k = Keep()
-    assert k.held(on(2, off=(1,)), False, asked=True) == [kp.POWER_OFF]
+    assert k.held(on(2, off=(1,)), False, asked=True) == ALL_OFF
 
 
 def test_asked_counts_only_for_the_first_look():
@@ -1651,6 +1694,88 @@ def test_asked_counts_only_for_the_first_look():
     assert k.step(on(1, 2), True, asked=True) == []
     assert not k.k.powering_off
     assert Keep().held(on(2, off=(1,)), False, asked=False) == []
+
+
+# --- the loading screen switch 1 puts up (control-panel.md s16) ---------------------------------
+
+
+def test_no_loading_screen_while_a_station_runs():
+    k = Keep()
+    assert k.step(on(1, 2), True) == [kp.MONITORS_ON]
+    assert k.held(on(1, 2), True, splash_up=False) == []
+    assert k.step(on(1, 2), True, dt=kp.SPLASH_RETRY_S, splash_up=False) == []
+
+
+def test_a_loading_screen_that_died_is_asked_for_again_but_not_on_every_line():
+    k = Keep()
+    assert k.step(on(1, off=(2,)), False) == [kp.MONITORS_ON, kp.SHOW_SPLASH]
+    assert k.step(on(1, off=(2,)), False, splash_up=False) == []
+    assert k.step(on(1, off=(2,)), False, dt=kp.SPLASH_RETRY_S - 0.1, splash_up=False) == []
+    assert k.step(on(1, off=(2,)), False, dt=0.2, splash_up=False) == [kp.SHOW_SPLASH]
+    assert k.step(on(1, off=(2,)), False, splash_up=True) == []
+
+
+def test_one_still_up_when_a_station_closes_is_not_doubled():
+    """A station opened from the icon over the loading screen, closed
+    before the loading screen's own 15 s ended it."""
+    k = Keep()
+    k.step(on(1, off=(2,)), False)
+    assert k.step(on(1, off=(2,)), True, splash_up=True) == []
+    assert k.step(on(1, off=(2,)), False, splash_up=True) == []
+
+
+def test_with_no_switch_1_in_the_wiring_the_screens_are_switch_2s_as_before():
+    """A panel.yaml naming no switch_1. (A Pi not reading its wake pin
+    is not this: its lines read as switch 1 on.)"""
+    k = Keep()
+    assert k.step({2: True}, False) == [kp.MONITORS_ON, kp.SHOW_SPLASH, kp.START_STATION]
+    k.step({2: True}, True)
+    assert k.held({2: False}, True) == []
+    assert k.step({2: False}, False) == [kp.END_SPLASH, kp.MONITORS_OFF]
+    assert k.step({2: False}, False) == []
+    assert not k.k.powering_off
+
+
+class Waits:
+    """A Popen that finishes in time, or never."""
+
+    def __init__(self, finishes=True):
+        self.finishes, self.waited = finishes, None
+
+    def wait(self, timeout=None):
+        self.waited = timeout
+        if not self.finishes:
+            import subprocess
+            raise subprocess.TimeoutExpired('monitors.sh', timeout)
+        return 0
+
+
+@pytest.mark.parametrize('finishes', [True, False])
+def test_the_power_off_waits_for_the_screens_command_then_goes(finishes):
+    """Started beside it, the power-off would stop the session, and
+    monitors.sh with it, before the monitors had heard."""
+    order, said, screens = [], [], Waits(finishes)
+    kp.power_off_after(screens, lambda: order.append('power_off'), 3.0, said.append)
+    assert screens.waited == 3.0
+    assert order == ['power_off']
+    assert bool(said) is not finishes
+
+
+def test_with_no_screens_command_it_powers_off_at_once():
+    order = []
+    kp.power_off_after(None, lambda: order.append('power_off'))
+    assert order == ['power_off']
+
+
+def test_the_keeper_runs_the_loading_screen_and_the_power_off_so():
+    text = Path(panel_node.__file__).read_text(encoding='utf-8')
+    assert "commands['show_splash'] = panel_keeper.splash_command(os.getpid())" in text
+    assert "starts.start(splash['child'].pid if splash_up() else None)" in text
+    assert 'splash_up=splash_up()):' in text
+    assert "splash['child'].terminate()" in text
+    assert 'target=panel_keeper.power_off_after' in text
+    assert 'args=(last.get(panel_keeper.MONITORS_OFF),' in text
+    assert text.count('last[action] = launch(action, commands.get(action))') == 1
 
 
 def test_the_station_is_told_who_started_it_and_the_file_is_read_once():

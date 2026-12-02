@@ -4360,6 +4360,23 @@ frozen").
   within 6 s of its start): not looked into
 - [ ] A stack that never becomes ready holds the splash with no word of why
 
+## Switch 1 has the screens and the loading screen, switch 2 the GUI · `BUILT 2026-12-02` (D-085), not yet run on the panel
+
+The user: switch 1 "also automatically turns on monitors and shows
+loading screen ... then switch 2 just "turns on" the gui ... when switch 2
+is turned off, it just goes back to loading screen and switch 1 turns
+everything including monitors off". `control-panel.md` s16 has each move,
+before and now. Switch 2 off still runs SHUT DOWN (arm, camera Pi, lights
+off): kept, as the user did not say.
+
+- [ ] `ddcutil detect`, then `ddcutil getvcp D6` on each monitor: display 2
+  refused D6 01 at the boot of 2026-12-02 (s16)
+- [ ] Live: a build, then `panel_keeper` restarted (s16, "When it is live")
+- [ ] At the panel: switch 1 on (the loading screen), 2 on and off (back
+  to it), 1 off (the screens off, the OptiPlex off)
+- [ ] The user: should switch 2 off leave the hardware on until switch 1,
+  and should the loading screen say anything else while switch 2 is off?
+
 ## A TOOL pick taken during the start-up check · `BUILT 2026-12-02`, not yet seen from the icon
 
 The user: "also it wont swtich end effectors for the stim arm while it is
