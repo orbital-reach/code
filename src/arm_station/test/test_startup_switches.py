@@ -1343,6 +1343,43 @@ def test_the_sender_tells_and_waits_by_the_same_asked(sender):
     assert 'said = None if wake is None else asked_now' in source
 
 
+HALT_WAKE = WS / 'scripts' / 'panel-halt-wake'
+
+
+@pytest.mark.parametrize('action, level, rebooted', [
+    ('halt', 0, True), ('poweroff', 0, True), ('halt', 1, False),
+    ('reboot', 0, False), ('kexec', 0, False)])
+def test_the_pi_reboots_rather_than_halt_with_switch_1_on(tmp_path, action, level, rebooted):
+    """A Pi halted with switch 1 on stays dark (measured, s15): the hook
+    makes the halt a reboot, and leaves every other ending alone."""
+    import subprocess
+    gpio = tmp_path / 'raspi-gpio'
+    gpio.write_text(f'#!/bin/sh\necho "GPIO 3: level={level} fsel=4 alt=0 func=SCL1"\n')
+    gpio.chmod(0o755)
+    trigger = tmp_path / 'sysrq-trigger'
+    done = subprocess.run(['sh', str(HALT_WAKE), action], capture_output=True, text=True,
+                          env={'PANEL_GPIO_READ': str(gpio), 'PANEL_SYSRQ_TRIGGER': str(trigger)})
+    assert done.returncode == 0 and done.stderr == ''
+    assert (trigger.read_text() if trigger.exists() else '') == ('b\n' if rebooted else '')
+
+
+def test_the_halt_hook_does_nothing_without_raspi_gpio(tmp_path):
+    import subprocess
+    trigger = tmp_path / 'sysrq-trigger'
+    done = subprocess.run(['sh', str(HALT_WAKE), 'halt'], capture_output=True, text=True,
+                          env={'PANEL_GPIO_READ': str(tmp_path / 'none'),
+                               'PANEL_SYSRQ_TRIGGER': str(trigger)})
+    assert done.returncode == 0 and not trigger.exists()
+
+
+def test_the_halt_hook_is_executable_and_reads_the_pis_own_paths():
+    import os
+    assert os.access(HALT_WAKE, os.X_OK)
+    text = HALT_WAKE.read_text(encoding='utf-8')
+    assert 'read_gpio=${PANEL_GPIO_READ:-/usr/bin/raspi-gpio}' in text
+    assert 'trigger=${PANEL_SYSRQ_TRIGGER:-/proc/sysrq-trigger}' in text
+
+
 def test_halting_needs_switch_1(sender, monkeypatch):
     import sys
     monkeypatch.setattr(sys, 'argv', ['panel_sender', '--halt'])

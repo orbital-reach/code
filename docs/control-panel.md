@@ -2904,7 +2904,7 @@ or calls it off. The master switch is the exception, below.
 | Switch 1 back on after the OptiPlex began powering off, before the Pi halts | The Pi calls its halt off and sends a wake every 10 s for 10 minutes | The same. Not tried in this order |
 | Switch 1 on, then off while the OptiPlex boots | The Pi halted on its pings or its 20 s grace; the OptiPlex came up, saw switch 1 off first, and stayed on with the panel dark | The Pi's lines say `asked=1`, and it waits up to 300 s for the computer it woke rather than halting. The keeper counts switch 1 found off with `asked=1` as turned off, and powers off |
 | Switch 2 on with switch 1 off (the OptiPlex started by its own button), then switch 1 on | Nothing started | Both on: the screens, then the station |
-| Switch 1 back on after the Pi has begun halting | The halt finishes. **Whether a Pi 3 B+ halted with GPIO 3 already low wakes is not known** | The same: to measure, below |
+| Switch 1 back on after the Pi has begun halting | The halt finishes, and the Pi stays dark with switch 1 on: measured 2026-12-01, over 15 minutes | The Pi reboots instead (`scripts/panel-halt-wake`, on the Pi since 2026-12-01): back by itself, its keeper connected 32 s after the halt |
 | Switch 3 or 4 flicked | Every camera view (since `c9b829c`) or the room's lights flashed as fast as the switch was flicked | Each move counts once it has stayed put `SWITCH_SETTLE_S` (0.5 s), from the panel or the screen's page: at most two changes a second, one flash, under the three a second that can trigger seizures |
 | Switch 5 flicked | While arm_power is busy, the last position is acted on once it settles. Not busy, each move is acted on: a flick on with the arm off turned it on | The same settle: a flick turns nothing on. Off has never cut the arm's power, before or now |
 | Switch 6 flicked | The arm frozen and let go; nothing moves | The same |
@@ -2950,16 +2950,59 @@ lines, with no `asked` read as 0. So:
    `sudo systemctl restart panel-sender`. The Pi is the teammate's: with
    the user's OK, as on 2026-12-01.
 
-### Not known: the halt with switch 1 on
+### The halt with switch 1 on: measured, and fixed (2026-12-01)
 
-The one window this does not settle. To measure, with someone at the
-panel and switch 1 left on: `ssh pi@192.168.0.73 'sudo -n shutdown -h
-now'`, then watch whether the Pi boots again (its green light, or ping)
-within a minute. If it does, nothing more is needed. If it stays dark, the
-fix would be a `systemd-shutdown` hook on the Pi that reboots instead of
-halting when GPIO 3 reads low at the last moment; not written until this
-says it is needed. Either way, switch 1 off and on again wakes it, as on
-2026-12-01.
+- **Without a fix, the Pi stays dark.** `sudo -n shutdown -h now` at
+  23:18:13 with switch 1 on (the sender had read it on at 23:17:50): the
+  OptiPlex's `eno1` lost its link at 23:18:16.9, and nothing came back on
+  it until 23:33:44, after the user flipped switch 1. Over 15 minutes.
+- **The fix, `scripts/panel-halt-wake`**, installed on the Pi at 23:36
+  with the user's OK, as `/lib/systemd/system-shutdown/panel-halt-wake`
+  (root, mode 755, md5 `2da2433f...` as the repo's). `systemd-shutdown`
+  runs it last, once every file system is read-only; at a halt or a
+  poweroff with GPIO 3 low (switch 1 on), it reboots instead (`echo b >
+  /proc/sysrq-trigger`). On this card `/lib` is `usr/lib`, and
+  `systemd-shutdown` names `/lib/systemd/system-shutdown`; with switch 1
+  on, `raspi-gpio get 3` printed `GPIO 3: level=0 fsel=0 func=INPUT`.
+- **With it, the Pi came back by itself.** The same halt at 23:36:51.8:
+  link down at 23:36:55.6, the Pi's kernel started at about 23:36:59 (its
+  uptime read over SSH), link steady at 23:37:13.4, and the keeper
+  connected at 23:37:24.1. The sender read switch 1 on, said `asked 1`
+  alone, and `asked 0` as the keeper connected.
+- **A side effect:** a halt by hand with switch 1 on is a reboot. Switch 1
+  off first. To take it out: `sudo rm
+  /lib/systemd/system-shutdown/panel-halt-wake` on the Pi.
+- Not tried: switch 1 turned on during a halt the Pi chose itself (switch
+  1 off and the station gone), the window this is for. The same hook
+  reads GPIO 3 at the same moment.
+
+### Live on the panel (2026-12-01)
+
+- **The order above was kept.** The build at 23:05 (`log/build_2026-12-01_23-05-*`) had the change
+  (`diff -rq` of `src/arm_station` against its install: no difference);
+  `panel_keeper` started again at 23:11:34 and started the station with
+  `ARM_STATION_FROM_SWITCHES=1`; the sender went onto the Pi at 23:17:49
+  (md5 `9bcbd8dd...`, the old copy kept as
+  `/home/pi/arm_panel/panel_sender.py.old`). Its first lines: `switch 1
+  on GPIO 3: on`, `asked 1`, `client 192.168.0.221 connected`, `asked 0`.
+  The keeper reconnected 2 s after the restart and refused no line (`0
+  not understood`).
+- **Waking the dark Pi was a turn to off, and SHUT DOWN ran.** Asked to
+  turn switch 1 off and on to wake the Pi left dark above, the user did
+  ("i flipped swtich 1"). The Pi started at about 23:33:33 and read
+  switch 1 **off** 13 s later, and on at 23:34:36; which flip woke it was
+  not seen. The station had seen switch 1 on before the halt, so off on
+  the panel's return, held 2 s, was a turn to off, as this section's rule
+  has it. The lights' node logged `POWERING_OFF` at 23:34:01, which only
+  SHUT DOWN asks for (`station-contracts.md`), 2 s after the keeper
+  reconnected at 23:33:59; the keeper's `monitors_on` at 23:34:37 is
+  switch 1 coming back on, which also called its power-off off (read from the code). The arm
+  and the camera Pi were already off: none of the three Matter plugs had
+  answered a read since 23:12. The lights' plug did not confirm switching
+  off, and at 23:35:01 the lights said `FAILED_OFF`, which stops SHUT DOWN
+  on its failure page to wait for a grown-up (D-025; the page itself not
+  seen from here). Nothing was powered off. With the hook, the Pi no
+  longer halts with switch 1 on, so it no longer needs waking this way.
 
 ### Evidence (2026-12-01, the OptiPlex, offscreen, the branch's worktree)
 
@@ -2989,3 +3032,18 @@ says it is needed. Either way, switch 1 off and on again wakes it, as on
 - **Ten count assertions stopped edit scripts before they wrote**, every
   one the expectation's fault: plain miscounts, and a `def _flick(` line
   holding the text it was counting. `git diff --stat` was read after each.
+- **Ping cannot watch the panel's Pi go down and come back.** On the
+  direct cable, the Pi halting takes the link with it, the OptiPlex drops
+  the route, and `ping -w 150` exited 5 s in, on `Destination Host
+  Unreachable`. The kernel's link lines (`journalctl -k | grep eno1`) keep
+  every change whether anyone is watching, and `ip -ts monitor link dev
+  eno1` waits on the next.
+- **A wait for a log line, started after the line, waits for nothing.**
+  `tail -n0 -F` on the keeper's log began at 23:37:25, a second after its
+  `connected`, and ran its 90 s out. Read a log back from a time instead.
+- **Asking someone to flip a switch the station reads is asking the
+  station to act.** The user was asked to turn switch 1 off and on to wake
+  the Pi, with nothing said about what the station, having seen switch 1
+  on, would do with it off for longer than the hold: SHUT DOWN (above,
+  "Live on the panel"). Work out what the station does with an instruction
+  before giving it, from this section's own table.

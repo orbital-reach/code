@@ -4335,10 +4335,10 @@ switch off while the station starts counts; switch 1 on and off while the
 OptiPlex boots powers it off again (the Pi's `asked=1`); switches 3-5 act
 once settled 0.5 s, so the views and the room's lights never flash.
 
-- [ ] Restart `panel_keeper`, then copy the sender to the Pi, in that order
-  (s15, "Before it goes live"); the Pi with the user's OK
-- [ ] Halt the Pi with switch 1 on, and see whether it boots again (s15,
-  "Not known"); a hook on the Pi only if it does not
+- [x] Restart `panel_keeper`, then copy the sender to the Pi, in that order:
+  done 2026-12-01, 23:11 and 23:17 (s15, "Live on the panel")
+- [x] Halt the Pi with switch 1 on: it stayed dark, so `panel-halt-wake`
+  went onto the Pi, and with it the Pi reboots instead (s15)
 - [ ] Flip the switches at the panel through each window of s15's table
 - [ ] The master switch: guard it, hide it, or a read-only card on the Pi
 

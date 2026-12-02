@@ -5322,6 +5322,6 @@ all".
 **What would overturn it:** children (or the user) finding 2 s too slow
 for a deliberate switch-off, or 0.5 s too slow for the feed, lights or arm
 switch: both numbers are ESTIMATED, not tried by anyone at the panel. And
-the halt with switch 1 on (`control-panel.md` s15, "Not known"): if a
-halted Pi 3 B+ does not wake with GPIO 3 already low, that window needs a
-hook on the Pi.
+the halt with switch 1 on, since measured: a halted Pi 3 B+ did not wake
+with GPIO 3 already low, and `scripts/panel-halt-wake`, on the Pi since
+2026-12-01, makes that halt a reboot (`control-panel.md` s15).

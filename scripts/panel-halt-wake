@@ -1,0 +1,38 @@
+#!/bin/sh
+# The panel's Pi: switch 1 turned back on while the Pi was halting
+# (docs/control-panel.md s15, D-084). Reboot instead of halting.
+#
+# A halted Pi wakes when GPIO 3 is pulled low. Switch 1 holds it low while
+# on, so a Pi that halts with switch 1 already on stays dark, waiting for a
+# change that never comes: measured 2026-12-01, over 2 minutes with no link
+# on the Pi's cable after `shutdown -h now` with switch 1 on. Switch 1 off
+# and on again woke it.
+#
+# Installed on the Pi as /lib/systemd/system-shutdown/panel-halt-wake,
+# executable, owned by root. systemd-shutdown runs everything in that
+# folder last, with the halt, poweroff or reboot as $1, once every file
+# system is unmounted or read-only, so the reboot below loses nothing.
+#
+# A person halting the Pi by hand with switch 1 on gets a reboot: switch 1
+# off first, then halt. To take it out: delete the file.
+#
+# For the tests, PANEL_GPIO_READ and PANEL_SYSRQ_TRIGGER name stand-ins.
+
+case "$1" in
+  halt|poweroff) ;;
+  *) exit 0 ;;
+esac
+
+read_gpio=${PANEL_GPIO_READ:-/usr/bin/raspi-gpio}
+trigger=${PANEL_SYSRQ_TRIGGER:-/proc/sysrq-trigger}
+
+# "GPIO 3: level=0 fsel=4 alt=0 func=SCL1": level 0 is switch 1 on.
+level=$("$read_gpio" get 3 2>/dev/null) || exit 0
+case "$level" in
+  *"level=0 "*|*"level=0")
+    { echo "panel-halt-wake: switch 1 is on: rebooting instead" > /dev/kmsg; } 2>/dev/null
+    # Root may write the trigger whatever kernel.sysrq says. b: reboot now.
+    echo b > "$trigger"
+    ;;
+esac
+exit 0
