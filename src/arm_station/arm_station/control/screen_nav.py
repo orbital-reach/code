@@ -1,6 +1,7 @@
 """SCREEN MODE's decisions (D-079): no Qt and no ROS, like `gamepad.py`.
 
-Panel switch 6 on, the arm is frozen and the panel drives the screen: one
+Panel switch 6 off (on until 2026-12-02: panel.yaml's wiring.flipped), the
+arm is frozen and the panel drives the screen: one
 stick moves a pointer, one jumps from box to box, one scrolls, Open gripper
 presses and Close gripper goes back. `ui/screen_pointer.py` draws it and
 does the presses; this is the half that decides, and the half a child meets:

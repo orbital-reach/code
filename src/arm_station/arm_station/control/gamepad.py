@@ -68,7 +68,7 @@ panel's Volume, which the user wanted to work "regardless" of switch 6
 
 **A layout can name presses that work whether it is on or not, `always`:**
 the panel's freeze button (D-072, the user 2026-11-18: "freezes arm if any
-freeze button anywhere is pushed"), in every mode and with switch 6 off.
+freeze button anywhere is pushed"), in every mode and ignored or not.
 Such a button does nothing else in any mode, and is never held off: a
 freeze waits for nobody.
 

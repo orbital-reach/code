@@ -563,7 +563,11 @@ class StartupController:
 
     @property
     def screen_mode(self) -> bool:
-        """SCREEN MODE: the panel counted, with its switch 6 on (D-079)."""
+        """SCREEN MODE: the panel counted, with its switch_6 on (D-079).
+
+        On as the message says it: the switch itself off since 2026-12-02
+        (panel.yaml's wiring.flipped).
+        """
         return self.panel_on and self.switches.physical[SCREEN_MODE] is True
 
     def lights(self) -> dict:

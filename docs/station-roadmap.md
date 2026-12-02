@@ -4377,6 +4377,17 @@ off): kept, as the user did not say.
 - [ ] The user: should switch 2 off leave the hardware on until switch 1,
   and should the loading screen say anything else while switch 2 is off?
 
+## Switch 6 flipped: SCREEN MODE is OFF · `BUILT 2026-12-02` (D-079, amended), not yet run on the panel
+
+The user: "can we swtich swtich 6 from on to off funcitonarilty wise?". `flipped: [switch_6]` in `panel.yaml`'s wiring:
+switch 6 off is SCREEN MODE, on flies the arm (`control-panel.md` s13,
+"Switch 6 flipped"). `test_panel.py`: 145 passed; 73 failed on a copy
+without the line.
+
+- [ ] Live: the station's next start builds it
+- [ ] At the panel: switch 6 off, the ring on the screen and the arm
+  frozen; on, the sticks fly the arm; light J on only while it is off
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

@@ -323,7 +323,7 @@ SCREEN_MODE_ON:
     The arm is frozen, and the control panel drives the screen. The far
     right stick moves the pointer, the far left stick jumps from button to
     button, and the middle stick scrolls. OPEN presses what the yellow ring
-    is on, and CLOSE goes back. Turn the SCREEN MODE switch off to fly the
+    is on, and CLOSE goes back. Turn the SCREEN MODE switch on to fly the
     arm again.
   manual: "What the MISSION LOG says"
 
@@ -331,7 +331,7 @@ SCREEN_MODE_OFF:
   title: "SCREEN MODE OFF"
   detail: >-
     The control panel flies the arm again. A stick still held when the
-    switch went off does nothing until it is let go.
+    switch went on does nothing until it is let go.
   manual: "What the MISSION LOG says"
 
 PANEL_DISCONNECTED:

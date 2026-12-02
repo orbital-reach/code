@@ -94,7 +94,9 @@ always:
   big: halt
 
 # Switch 6, SCREEN MODE (D-079, the user 2026-11-21): on, the arm is frozen
-# and the panel drives the screen instead; off, it flies the arm again.
+# and the panel drives the screen instead; off, it flies the arm again. "On"
+# here is the message's: since 2026-12-02 that is the switch physically OFF
+# (wiring.flipped, below), so the panel flies the arm with switch 6 on.
 # Exploration Descent, while its window is open, takes the panel's sticks
 # and these two buttons too (docs/control-panel.md s13).
 screen_while: switch_6
@@ -113,7 +115,7 @@ levels:
   pot_1: volume
   pot_3: flashlight
 # Volume works in SCREEN MODE too (the user, 2026-12-01: "regardless" of
-# switch 6); the Flashlight's slider waits until switch 6 is off.
+# switch 6); the Flashlight's slider waits until SCREEN MODE ends.
 screen_levels: [volume]
 
 modes:
@@ -233,7 +235,7 @@ wiring:
     switch_3: IR5.E      # CAMERA FEED
     switch_4: IR5.G      # LIGHTS
     switch_5: IR5.F      # REAL ARM
-    switch_6: IR4.H      # SCREEN MODE (it was PANEL)
+    switch_6: IR4.H      # SCREEN MODE (it was PANEL); flipped, below
     square_1: IR3.H      # Switch joint
     square_2: IR3.F      # Go to rest
     square_3: IR3.G      # Go home
@@ -244,6 +246,12 @@ wiring:
     a4: IR1.F            # Open the gripper
     forward: IR1.H
     backward: IR1.E
+
+  # Buttons the message says are on while their switch is OFF. Switch 6:
+  # the user, 2026-12-02, "can we switch switch 6 from on to off
+  # functionality wise?". SCREEN MODE is the switch off, flying the arm the
+  # switch on. A broken wire to it then reads SCREEN MODE: the arm frozen.
+  flipped: [switch_6]
 
   # One pin at each end; neither is the middle.
   three_way:

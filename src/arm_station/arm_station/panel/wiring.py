@@ -154,6 +154,7 @@ class Wiring:
     encoders: dict = field(default_factory=dict)   # name -> Knob
     outputs: int = 0                               # how many light outputs
     lights: dict = field(default_factory=dict)     # light name -> output
+    flipped: frozenset = frozenset()               # buttons on while released
 
     def axis_names(self) -> set:
         return ({f'{s}_{xy}' for s in self.sticks for xy in 'xy'}
@@ -263,6 +264,21 @@ def from_dict(data) -> tuple:
         else:
             buttons[str(name)] = bit(pin, f'wiring.buttons.{name}')
 
+    # A switch whose on is the position that does not close it (switch 6,
+    # the user 2026-12-02): the message says it on while its input is
+    # released. A wiring fact for the station, not for the Pi.
+    raw_flipped = raw.get('flipped') or []
+    if not isinstance(raw_flipped, list):
+        problems.append('wiring.flipped: a list of buttons')
+        raw_flipped = []
+    flipped = frozenset(str(n) for n in raw_flipped)
+    for name in sorted(flipped):
+        if name not in buttons:
+            problems.append(f'wiring.flipped: no button called {name!r} in wiring.buttons')
+        elif buttons[name] == WAKE:
+            problems.append(f'wiring.flipped: {name} is on {WAKE_PIN}, which the Pi '
+                            'reads for itself')
+
     knobs = {}
     for name, pins in (raw.get('three_way') or {}).items():
         if not isinstance(pins, dict) or set(pins) != set(KNOB_PINS):
@@ -365,7 +381,8 @@ def from_dict(data) -> tuple:
 
     wiring = Wiring(inputs=8 * len(chain), pressed=pressed, buttons=buttons,
                     knobs=knobs, sticks=sticks, pots=pots, pot_ends=pot_ends,
-                    bands=bands, encoders=encoders, outputs=outputs, lights=lights)
+                    bands=bands, encoders=encoders, outputs=outputs, lights=lights,
+                    flipped=flipped)
 
     axes_index = data.get('axes') if isinstance(data.get('axes'), dict) else {}
     buttons_index = data.get('buttons') if isinstance(data.get('buttons'), dict) else {}
@@ -435,7 +452,7 @@ class PanelReader:
                 buttons[self._buttons[name]] = (
                     1 if reading.wake is None else int(reading.wake == w.pressed))
             else:
-                buttons[self._buttons[name]] = int(down(position))
+                buttons[self._buttons[name]] = int(down(position) != (name in w.flipped))
 
         for name, (left, right) in w.knobs.items():
             at_left, at_right = down(left), down(right)

@@ -4959,6 +4959,12 @@ what they need (a bigger ring, more of the page as buttons, or the system
 mouse); a need to drive RViz's view or TurboWarp from the panel (the
 system mouse); a teacher who needs the panel off without the PIN.
 
+**Amended 2026-12-02: switch 6 OFF is SCREEN MODE**, and on flies the arm.
+The user: "can we swtich swtich 6 from on to off funcitonarilty wise?". Done in the wiring, `flipped: [switch_6]` in
+`panel.yaml`, so nothing after `panel_driver`'s message changed. A broken
+wire to the switch now freezes the arm rather than letting the panel fly
+it (`docs/control-panel.md` s13, "Switch 6 flipped").
+
 ### D-080 · A power cut is seen and said: the emergency stop's silence, and RESTART EVERYTHING
 *2026-11-24. Built and tested offscreen on the dev laptop, on the
 `power-cut` branch. Not built into `install/` on the OptiPlex, and never

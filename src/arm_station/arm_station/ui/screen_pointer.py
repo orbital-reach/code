@@ -1,6 +1,7 @@
 """SCREEN MODE on the screen (D-079): the panel's pointer, its ring, its presses.
 
-Panel switch 6 on, the arm is frozen and the panel drives the station's own
+Panel switch 6 off (on until 2026-12-02: panel.yaml's wiring.flipped), the
+arm is frozen and the panel drives the station's own
 windows. `control/screen_nav.py` decides where a jump lands and how things
 move; this draws the pointer and the ring and does the presses, as Qt mouse
 and wheel events sent to the station's own widgets. **Only the station's

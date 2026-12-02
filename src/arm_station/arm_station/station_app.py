@@ -429,7 +429,8 @@ def main(argv=None) -> int:
         # panel_driver on its own topic, on whenever it is heard and the
         # screen has not been put in charge (D-079, below).
         # D-040: one input device is ON at a time, so no mux yet.
-        # Its switch 6 is SCREEN MODE (D-079): the arm frozen, and the panel
+        # Its switch 6, turned OFF, is SCREEN MODE (D-079; on until
+        # 2026-12-02, panel.yaml's wiring.flipped): the arm frozen, and the panel
         # moving the pointer and ring over the station's windows, or playing
         # the game while it is open. CONTROLS is never jumped to: its arm
         # controls do nothing while the arm is frozen.

@@ -116,8 +116,21 @@ def reader(wired):
     return pw.PanelReader(*wired)
 
 
+# Switch 6, SCREEN MODE (D-079), flipped since 2026-12-02 (panel.yaml's
+# wiring.flipped, the user's "switch 6 from on to off"): its input closed,
+# the switch on, the panel flies the arm; open, off, SCREEN MODE. `joy()`
+# closes it unless SCREEN is among the pins, so every test flies the arm
+# unless it asks for SCREEN MODE.
+SWITCH_6 = MEASURED_BUTTONS['switch_6']
+SCREEN = 'switch 6 off'
+
+
 def joy(reader, *pressed, now=None, **kw):
-    return reader.joy(pw.parse_line(line(*pressed, **kw)), now)
+    """The message for a line with these pins pressed, and switch 6 on."""
+    pins = [p for p in pressed if p not in (SCREEN, SWITCH_6)]
+    if SCREEN not in pressed:
+        pins.append(SWITCH_6)
+    return reader.joy(pw.parse_line(line(*pins, **kw)), now)
 
 
 def held(wired, axes, buttons):
@@ -165,16 +178,27 @@ def test_the_wiring_is_the_measured_one(wired):
     knob = w.encoders['knob']
     assert (knob.a, knob.b) == tuple(map(position, MEASURED_KNOB))
     assert set(w.encoders) == {'knob'}
+    assert w.flipped == {'switch_6'}
 
 
 def test_at_rest_only_the_knobs_middles_and_a_speed_are_held(wired, reader):
-    """Nothing pressed, every free input high, every slider at its bottom."""
+    """Nothing pressed but switch 6 on, every free input high, every slider
+    at its bottom."""
     assert held(wired, *joy(reader)) == (AT_REST, {})
 
 
-@pytest.mark.parametrize('name, pin', sorted(MEASURED_BUTTONS.items()))
+@pytest.mark.parametrize('name, pin', sorted((n, p) for n, p in MEASURED_BUTTONS.items()
+                                             if n != 'switch_6'))
 def test_each_button_is_its_own(wired, reader, name, pin):
     assert held(wired, *joy(reader, pin)) == (AT_REST | {name}, {})
+
+
+def test_switch_6_says_screen_mode_while_it_is_off(wired, reader):
+    """Flipped (the user, 2026-12-02): its input open, as with the switch
+    off, every input at rest, or its wire broken, the message holds
+    switch_6, SCREEN MODE; closed, the switch on, it does not."""
+    assert held(wired, *reader.joy(pw.parse_line(line()))) == (AT_REST | {'switch_6'}, {})
+    assert held(wired, *reader.joy(pw.parse_line(line(SWITCH_6)))) == (AT_REST, {})
 
 
 @pytest.mark.parametrize('knob', sorted(MEASURED_KNOBS))
@@ -347,6 +371,15 @@ def bad_wiring(**changes):
 
 def test_a_pin_used_twice_is_refused():
     assert 'IR4.H is also' in bad_wiring(wiring__buttons__switch_3='IR4.H')
+
+
+@pytest.mark.parametrize('flipped, problem', [
+    (['nothing'], "no button called 'nothing'"),
+    (['switch_1'], 'which the Pi reads for itself'),
+    ('switch_6', 'a list of buttons'),
+])
+def test_a_flipped_list_that_cannot_work_is_refused(flipped, problem):
+    assert problem in bad_wiring(wiring__flipped=flipped)
 
 
 def test_a_pin_off_the_chain_is_refused():
@@ -644,9 +677,7 @@ def test_going_home_big_stops_and_square_3_cancels(mapper, reader):
     assert feed(mapper, reader, MEASURED_BUTTONS['square_3']).presses == ['go_home']
 
 
-# --- SCREEN MODE: switch 6 (D-079) -------------------------------------------------
-
-SCREEN = MEASURED_BUTTONS['switch_6']
+# --- SCREEN MODE: switch 6 off (D-079; off since 2026-12-02, SCREEN above) ---------
 
 
 def screen_on(mapper, reader, *held):
@@ -665,7 +696,7 @@ def test_screen_mode_lets_go_of_the_arm_and_drives_nothing_on_it(mapper, reader)
     assert out.screen_event == gp.SWITCHED_ON and out.event is None
     assert driven(out) == {} and out.screen == gp.ScreenState()
     big = MEASURED_BUTTONS['big']
-    every = [p for p in MEASURED_BUTTONS.values() if p not in (SCREEN, big)]
+    every = [p for p in MEASURED_BUTTONS.values() if p not in (SWITCH_6, big)]
     out = feed(mapper, reader, SCREEN, *every, up, MEASURED_KNOBS['mode'][0])
     assert driven(out) == {} and out.presses == [] and out.mode is None and out.joint is None
 

@@ -16,7 +16,8 @@
 > in `main`, so live at the station's next start: switch 6 is SCREEN MODE,
 > overtaking section 11's switch 6. Never run with the panel, and never
 > tried by a child. With `panel.yaml`'s October wiring, SCREEN MODE
-> follows the SCREENS switch (s13, "Not done").**
+> follows the SCREENS switch (s13, "Not done"). Since 2026-12-02 SCREEN
+> MODE is switch 6 OFF, and on flies the arm (s13, "Switch 6 flipped").**
 > Section 9 is EMPIRICAL: the panel as a teammate built
 > it, a Raspberry Pi 1 on the cable network, every input on it measured
 > once on 2026-10-23, and how the station reads it (D-047), run in the GUI
@@ -1804,7 +1805,7 @@ the panel's old off, the user picked THE SCREEN IS IN CHARGE.
 
 | Control | Does | `panel.yaml` |
 |---|---|---|
-| Switch 6 | On: the arm frozen, and the panel on the screen. Off: the panel flies the arm again | `screen_while: switch_6` |
+| Switch 6 | Off: the arm frozen, and the panel on the screen. On: the panel flies the arm again (flipped 2026-12-02, below) | `screen_while: switch_6`, `wiring.flipped` |
 | Far right stick | The pointer: slow at first, to stop on a small button, faster while held | `screen: pointer: j3` |
 | Far left stick | Jump: the ring and the pointer to the next button that way | `jump: j1` |
 | Middle stick | Scroll the list under the pointer, or else the page's | `scroll: j2` |
@@ -1995,6 +1996,35 @@ Each starts with what was seen, for a later search by symptom.
   began before midnight, and every run in it was on 2026-11-22, by the
   transcript's and the commits' clocks. Date a finding by the clock that
   took it.
+
+### Switch 6 flipped: SCREEN MODE is OFF (2026-12-02)
+
+The user, 2026-12-02: "can we swtich swtich 6 from on to off funcitonarilty wise?". Switch 6 off is now SCREEN MODE, and on
+flies the arm. **Built and tested offscreen; never run with the panel.**
+
+- **One line does it**, `flipped: [switch_6]` in `panel.yaml`'s `wiring:`
+  (`panel/wiring.py`): `panel_driver` says `switch_6` on in its message
+  while the switch's input is open. Everything after the message is as it
+  was, so what this section says of SCREEN MODE on holds with the switch
+  now off: the freeze, the ring, light J, the MISSION LOG's SCREEN MODE ON
+  and OFF, handing back. The MISSION LOG's words were turned round to match
+  ("Turn the SCREEN MODE switch on to fly the arm again").
+- **Nothing on the panel's Pi changed**: it sends raw bits, and switch 6's
+  is the same bit, IR4.H.
+- **A broken wire to switch 6 now reads SCREEN MODE**, its input open: the
+  arm frozen, where before it read flying. And a panel heard with switch 6
+  off freezes the arm at once, until the switch is turned on. (Both from
+  the code and the tests, not seen.)
+- **`wiring.flipped`** takes any button in `wiring.buttons` but switch 1
+  (the Pi reads its wake pin itself). `test_panel.py` holds the flip
+  (`test_switch_6_says_screen_mode_while_it_is_off`) and the refusals; its
+  `joy()` helper holds switch 6 on unless a test passes `SCREEN`, so each
+  test flies the arm unless it asks for SCREEN MODE. With the line taken
+  out of a scratch copy, 73 of the file's 145 tests failed.
+- **Live** at the station's next start: `arm_station` is a copy here, and
+  that start builds it (D-081) before `run_station.sh` starts
+  `panel_driver`. A `panel_keeper` still running old code ignores the new
+  key; it reads only switches 1 and 2.
 
 ## 14. The panel on a Pi 3 B+, measured again (EMPIRICAL, 2026-12-01)
 
