@@ -1384,7 +1384,8 @@ switch 1 off -> the GUI: SHUT DOWN -> the station closes -> panel_keeper: system
   `--wake-pin`, `--outputs`, `--boot-light`, `--wake-mac`, `--halt`, and
   `--i2c-bus` for the ADC once it moves. Its docstring has each.
   `scripts/panel-sender.service` starts it at the Pi's boot: **not
-  installed**, it needs the teammate's OK (D-048).
+  installed**, it needs the teammate's OK (D-048). **Installed 2026-12-01**
+  with the user's OK, without the lights' flags (s14, "Switch 1").
 - **On the OptiPlex**, `panel_keeper` (`panel/keeper.py`): `panel_driver`
   under a name the station's close does not sweep away, started with the
   desktop session by `scripts/run_panel_keeper.sh --install-autostart`.
@@ -2252,6 +2253,104 @@ Held by `test_panel.py`: on a copy with the old `panel.yaml`, 12 of the 16
 tests chosen by `-k "mode_knob or assisted or layout_loads"` failed. Not
 yet tried on the panel.
 
+### Switch 2 on the OptiPlex, through `panel_keeper` (2026-12-01)
+
+The first run of s11's switch 2 on the station computer, the enclosure
+unplugged (the user: expected, not a fault), so no plug answered.
+
+- **Off, with the station opened from the icon.** The user turned SCREENS
+  off and the SHUT DOWN page came up. The arm and the camera Pi read
+  "Already off"; the lights' node asked its plug off from 19:40:31 and was
+  never answered, so the page ended at COULD NOT SHUT DOWN with BACK TO THE
+  STATION, FORCE SHUT DOWN and CLOSE ANYWAY. The station then closed. How
+  CLOSE ANYWAY was pressed was not asked. With a plug that answers, SHUT
+  DOWN closes by itself (D-025).
+- **The user: "there is no way to accept the prompt from panel".** SCREEN
+  MODE (switch 6) is the way, with nothing turned off on the shutdown page:
+  it is a page of buttons in the station's own windows.
+- **`panel_keeper`, run by hand** as a transient user service, so that it
+  had the desktop's environment and not the VS Code shell's (s4's snap
+  trap), and so that stopping it would not stop the station it started:
+  `systemd-run --user --unit=arm-panel-keeper-test -p KillMode=process scripts/run_panel_keeper.sh`.
+  Started 19:51:59; it waited out its two minutes for the Fast DDS
+  profile's address (`192.168.0.220`, on the Archer's adapter, which was
+  down) and connected at 19:54:01. It found switch 2 on, ran
+  `monitors.sh on` (it failed: `ddcutil` is not installed here) and then
+  `run_station.sh`, which printed `the control panel is panel_keeper's`
+  and started no `panel_driver` of its own. The windows were up when a
+  check began after that, 17 s into the check (the delay from the switch
+  was not timed).
+- **Off and on again**: switch 2 off, SHUT DOWN, the station closed, and
+  `monitors_off` ran at 20:03:57 (failed the same way, the monitors left
+  on); switch 2 on at 20:04:30, `monitors_on` and the station again, its
+  windows up 22 s into a check begun after. The user: "station was off and
+  on properly with switch 2".
+- **FORCE SHUT DOWN from the panel cannot be finished.** The user turned
+  SCREENS off "with the arm still coming on" and pressed FORCE SHUT DOWN;
+  the box that came up could not be reached with the sticks. FORCE asks
+  for the PIN first (D-051), and `pin_dialog.py` takes the PIN as typed
+  text in a `QLineEdit`, which no stick can fill: the ring can reach only
+  its buttons. Without FORCE, the switch's SHUT DOWN waits for whatever is
+  busy (D-051) and goes on by itself. A box opened by a SCREEN MODE press
+  was checked offscreen and takes the ring as any box does (a script, not
+  a test: a `QMessageBox.exec_()` from the pointer's own press, the ring
+  on its buttons 1.2 s later).
+
+### Volume in SCREEN MODE (2026-12-01)
+
+The user: "can we make volume slider on panel work regardless if panel is
+toggled on or off at 6". `panel.yaml`'s new `screen_levels: [volume]`
+names the `levels:` targets that move in SCREEN MODE too
+(`control/gamepad.py`); the Flashlight's slider still waits until switch
+6 is off, and catches up on the message after. Ignored (THE SCREEN IS IN
+CHARGE), neither moves, as before. Held by `test_panel.py`: on a copy
+without the `screen_levels` line, exactly the two new tests failed (the
+copy's 8 errors were the same unbroken and broken). Not yet tried on the
+panel.
+
+### Switch 1: the sender at the Pi's boot (2026-12-01)
+
+The user gave the OK to change the panel's Pi, and asked for switch 1 to
+be set up. The teammate's own scripts in `~pi` are untouched.
+
+- **On the Pi**: `scripts/panel_sender.py` copied to
+  `/home/pi/arm_panel/`, `scripts/panel-sender.service` to
+  `/etc/systemd/system/`, enabled and started (md5 of both checked against
+  the repo). Its flags: `--port 9200 --wake-pin 3 --i2c-bus 3 --wake-mac
+  54:bf:64:7e:ef:88 --halt`. **Not `--outputs 24 --boot-light 0`**: those
+  name s11's planned 595 pins (GPIO 17, 27, 22, 18), not checked against
+  the rewired board, so the Pi drives no light. `dtparam=i2c_arm=on` was
+  left in `/boot/config.txt`: the sender sets GPIO 3 as an input itself,
+  and the halt and wake test passed with it on (s14, "Switch 1 on the wake
+  pin"). `~/panel_stay_on` is there, so the Pi never halts by itself
+  until it is removed.
+- **It read switch 1 as on** (`switch 1 on GPIO 3: on`, level 0) at its
+  first start, as the switch stood.
+- **Its first Wake-on-LAN failed**, on the direct cable, where the Pi has
+  no default route (`ip route` holds only `192.168.0.0/24 dev eth0`):
+
+  ```
+  wake-on-LAN not sent: [Errno 101] Network is unreachable
+  ```
+
+  The packet went only to `255.255.255.255`. Now `send_wake` sends to
+  every broadcast address `ip -4 -o addr` lists, then to
+  `255.255.255.255`, and fails only if none takes it; the restarted
+  service logged `wake-on-LAN sent to 54:bf:64:7e:ef:88 by 192.168.0.255`.
+  That the OptiPlex wakes to it has not been tried.
+- **On the OptiPlex**: `panel_keeper`'s autostart is installed
+  (`~/.config/autostart/arm-panel-keeper.desktop`), so it starts at the
+  next login. `CanPowerOff` answers `s "yes"`. NetworkManager's
+  `panel-direct` connection on `eno1` already has `wake-on-lan` `magic`,
+  and `eno1`'s `power/wakeup` is `enabled`. Not read: `ethtool eno1`'s
+  `Wake-on` (it needs root) and the BIOS's Wake-on-LAN and deep sleep
+  settings. **Automatic login is off** (`/etc/gdm3/custom.conf`, its two
+  lines commented out): woken by the Pi, the OptiPlex would stop at the
+  login screen with nothing to start the station. The user wants it on;
+  it needs their `sudo`.
+- **Not tried**: switch 1 off and on, end to end. Off powers the OptiPlex
+  down, which ends any session on it.
+
 ### Not done
 
 - The board-flex fault, above, and the sliders' offset.
@@ -2263,8 +2362,16 @@ yet tried on the panel.
   `panel_input_check.py` reads bus 3. Read from the code: the station's
   own start was not tried, as this machine's `panel.toml` has no
   `ssh_user` and the Pi refuses its key.
-- Nothing of this has been run through the station, from the icon or
-  otherwise: the map is tested offscreen only.
+- ~~Nothing of this has been run through the station, from the icon or
+  otherwise: the map is tested offscreen only.~~ **Changed the same
+  evening:** the user flew the screen arm from the panel through the
+  station opened from the icon, and switch 2 opened and closed it (above).
+- Switch 1 end to end, automatic login on the OptiPlex, and whether it
+  wakes to the Pi's packet (above).
+- The Pi's lights: the sender drives none until the 595 pins are checked.
+- FORCE SHUT DOWN from the panel: the PIN is typed. A keypad the sticks
+  can press, or no PIN for a force that the panel's switch asked for, is
+  the user's call.
 
 ### Lessons (2026-12-01)
 

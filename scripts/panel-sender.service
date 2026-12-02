@@ -1,13 +1,15 @@
 # The control panel's sender at the panel Pi's own boot (D-072), so that
-# switch 1 can wake this Pi, and this Pi the station computer. NOT
-# INSTALLED: it puts something of ours on the teammate's Pi (D-048 waits for
-# their OK). docs/control-panel.md section 11 has how, and what to check
-# first. Every flag is the panel as planned on 2026-11-18, nothing measured:
-#   --wake-pin 3    switch 1 on GPIO 3, once the ADC has moved off it
+# switch 1 can wake this Pi, and this Pi the station computer. INSTALLED on
+# the panel's Pi (a Pi 3 B+) on 2026-12-01, the user's OK given for the
+# teammate's Pi; the teammate's own scripts in ~pi are untouched.
+# docs/control-panel.md section 14 has what it did there.
+#   --wake-pin 3    switch 1 on GPIO 3 (the ADC is on GPIO 20 and 21 now)
 #   --i2c-bus 3     the ADC on GPIO 20 and 21, the i2c-gpio overlay's bus=3
-#   --outputs 24    three 74HC595s; --boot-light 0 is light A (OR1.QA)
 #   --wake-mac      the OptiPlex's eno1 (camera-pipeline.md s9)
 #   --halt          halts this Pi once switch 1 is off and the OptiPlex is gone
+# Left out until the lights' wiring is checked against them: --outputs 24
+# (three 74HC595s on GPIO 17, 27, 22 and 18, the plan of 2026-11-18, not
+# checked on the rewired board) and --boot-light 0 (light A).
 [Unit]
 Description=Control panel sender (arm_ws): reads the panel, lights it, wakes the station
 After=network-online.target
@@ -15,7 +17,7 @@ Wants=network-online.target
 
 [Service]
 User=pi
-ExecStart=/usr/bin/python3 -u /home/pi/arm_panel/panel_sender.py --port 9200 --wake-pin 3 --i2c-bus 3 --outputs 24 --boot-light 0 --wake-mac 54:bf:64:7e:ef:88 --halt
+ExecStart=/usr/bin/python3 -u /home/pi/arm_panel/panel_sender.py --port 9200 --wake-pin 3 --i2c-bus 3 --wake-mac 54:bf:64:7e:ef:88 --halt
 Restart=on-failure
 RestartSec=2
 

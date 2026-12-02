@@ -251,10 +251,38 @@ def magic_packet(mac):
     return b'\xff' * 6 + raw * 16
 
 
-def send_wake(mac):
+def broadcast_addresses(ip_output=None):
+    """Where a Wake-on-LAN packet goes: each IPv4 broadcast address this
+    machine's interfaces have, then the limited broadcast. On the panel's
+    direct cable the Pi has no default route, and 255.255.255.255 alone was
+    `[Errno 101] Network is unreachable` (2026-12-01); the cable's own
+    192.168.0.255 goes."""
+    if ip_output is None:
+        try:
+            ip_output = subprocess.run(['ip', '-4', '-o', 'addr'], capture_output=True,
+                                       text=True, timeout=5).stdout
+        except (OSError, subprocess.SubprocessError):
+            ip_output = ''
+    found = re.findall(r'\bbrd (\d+\.\d+\.\d+\.\d+)', ip_output)
+    return list(dict.fromkeys([*found, '255.255.255.255']))
+
+
+def send_wake(mac, addresses=None):
+    """The packet to every address that takes it: where it went. Raises
+    only if none did."""
+    packet = magic_packet(mac)
+    went, error = [], None
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
         udp.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        udp.sendto(magic_packet(mac), ('255.255.255.255', 9))
+        for address in broadcast_addresses() if addresses is None else addresses:
+            try:
+                udp.sendto(packet, (address, 9))
+                went.append(address)
+            except OSError as failed:
+                error = failed
+    if not went:
+        raise error or OSError('no broadcast address to send to')
+    return went
 
 
 def answers_ping(host):
@@ -436,8 +464,9 @@ def main():
                     and now >= next_wol:
                 next_wol = now + WOL_EVERY_S
                 try:
-                    send_wake(args.wake_mac)
-                    print(f'wake-on-LAN sent to {args.wake_mac}', flush=True)
+                    went = send_wake(args.wake_mac)
+                    print(f'wake-on-LAN sent to {args.wake_mac} by {", ".join(went)}',
+                          flush=True)
                 except OSError as error:
                     print(f'wake-on-LAN not sent: {error}', flush=True)
 

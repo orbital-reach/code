@@ -1007,6 +1007,56 @@ def test_a_wake_on_lan_packet_is_six_ffs_and_the_mac_sixteen_times(sender):
         sender.magic_packet('54:bf:64')
 
 
+IP_ADDR = (
+    '1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever\n'
+    '2: eth0    inet 192.168.0.73/24 brd 192.168.0.255 scope global noprefixroute eth0\\'
+    '       valid_lft forever preferred_lft forever\n')
+
+
+def test_a_wake_goes_to_the_cables_broadcast_then_the_limited_one(sender):
+    """The panel's Pi, `ip -4 -o addr` on its direct cable (2026-12-01)."""
+    assert sender.broadcast_addresses(IP_ADDR) == ['192.168.0.255', '255.255.255.255']
+    assert sender.broadcast_addresses('') == ['255.255.255.255']
+
+
+class FakeUdp:
+    """A socket that refuses the addresses in `refused`, as the Pi with no
+    default route refuses 255.255.255.255."""
+
+    def __init__(self, refused):
+        self.refused, self.sent = refused, []
+
+    def __call__(self, *args):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def setsockopt(self, *args):
+        pass
+
+    def sendto(self, data, where):
+        if where[0] in self.refused:
+            raise OSError(101, 'Network is unreachable')
+        self.sent.append(where)
+
+
+def test_a_wake_one_address_refuses_still_goes_by_the_others(sender, monkeypatch):
+    udp = FakeUdp({'255.255.255.255'})
+    monkeypatch.setattr(sender.socket, 'socket', udp)
+    went = sender.send_wake('54:bf:64:7e:ef:88', ['192.168.0.255', '255.255.255.255'])
+    assert went == ['192.168.0.255'] and udp.sent == [('192.168.0.255', 9)]
+
+
+def test_a_wake_no_address_takes_says_so(sender, monkeypatch):
+    monkeypatch.setattr(sender.socket, 'socket', FakeUdp({'255.255.255.255'}))
+    with pytest.raises(OSError, match='unreachable'):
+        sender.send_wake('54:bf:64:7e:ef:88', ['255.255.255.255'])
+
+
 def test_the_pis_wake_field_is_what_the_station_parses(sender):
     line = sender.format_line(7, [1] * 40, [400, 400, 400], wake=0)
     reading = pw.parse_line(line)
@@ -1310,12 +1360,20 @@ def test_the_keeper_starts_with_the_session_and_runs_the_installed_program():
 
 
 def test_the_pis_service_matches_the_light_map():
+    """Its lights, where it drives them, are panel.yaml's. Left out, as
+    installed on 2026-12-01 (the rewired board's 595 pins not yet checked),
+    the unit says why."""
     unit = (WS / 'scripts' / 'panel-sender.service').read_text(encoding='utf-8')
     exec_line = re.search(r'^ExecStart=(.*)$', unit, re.M).group(1)
     wiring = pw.load()[0]
-    assert f'--outputs {wiring.outputs}' in exec_line
-    assert f'--boot-light {wiring.lights["A"]}' in exec_line
+    if '--outputs' in exec_line:
+        assert f'--outputs {wiring.outputs}' in exec_line
+        assert f'--boot-light {wiring.lights["A"]}' in exec_line
+    else:
+        assert '--boot-light' not in exec_line
+        assert '# Left out until the lights' in unit
     assert '--wake-pin 3' in exec_line and '--halt' in exec_line
+    assert '--i2c-bus 3' in exec_line
     pipeline = (WS / 'docs' / 'camera-pipeline.md').read_text(encoding='utf-8')
     mac = re.search(r'--wake-mac (\S+)', exec_line).group(1)
     assert f'OptiPlex `{mac}`' in pipeline
