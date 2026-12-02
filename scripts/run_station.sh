@@ -340,6 +340,19 @@ if [ "$ARM_CONFIGURED" = mycobot ] && [ -n "${ARM_PLUG_NODE:-}" ]; then
     -p arm_stack:="$SCRIPT_DIR/arm_stack.sh" -p power_on_start:=true \
     -p end_effector:="$ARM_END_EFFECTOR" \
     > "${TMPDIR:-/tmp}/arm_station_arm_power.log" 2>&1 < /dev/null &
+# The TOOL dropdown where no real arm is configured (D-083): screen_tool
+# answers it for the arm on the screen, the only arm here, by restarting
+# that arm's stack with the tool picked, and saves the choice as arm_power
+# does. It never says anything about power, so the GUI shows no TURN ARM ON.
+# Only with the station's own stack: --no-stack leaves nothing to restart.
+elif [ "$ARM_CONFIGURED" = mock ] && [ "$WITH_STACK" -eq 1 ]; then
+  echo "starting the screen arm's tool switch..."
+  SCREEN_TOOL_ARGS=(-p arm_stack:="$SCRIPT_DIR/arm_stack.sh")
+  if [ -n "${ARM_END_EFFECTOR:-}" ]; then
+    SCREEN_TOOL_ARGS+=(-p tool:="$ARM_END_EFFECTOR")
+  fi
+  ros2 run arm_station screen_tool --ros-args "${SCREEN_TOOL_ARGS[@]}" \
+    > "${TMPDIR:-/tmp}/arm_station_screen_tool.log" 2>&1 < /dev/null &
 fi
 
 # The room's LED strips (D-030). The lights node owns their ESP32 - the GUI
