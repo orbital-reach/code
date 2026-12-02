@@ -4391,6 +4391,18 @@ check").
 - [ ] Why no plug has answered since 2026-12-01 (19 checks, all
   `FAILED_NO_PLUG`): not looked into
 
+## The loading screen over every window, a click sends it behind · `BUILT 2026-12-02`, not yet seen from the switches
+
+The user: the loading screen "would be behind apps". It was in the
+desktop's bottom layer, for switch 2's terminal; it now comes up over
+every window, and one click sends every monitor's behind, to reach the
+terminal (a Wayland window here, which nothing else can raise) or VS
+Code. `control-panel.md` s17; the stacking measured on the OptiPlex's
+desktop with a small test window.
+
+- [ ] Seen from switch 2, over VS Code, and a click sending it behind
+- [ ] The user: a single click, or a double-click, for children at the exhibit?
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN
