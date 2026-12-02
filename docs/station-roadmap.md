@@ -4286,7 +4286,7 @@ manual". Branch `manual-parts-tags`.
 - [ ] A station whose teachers already used one of 479-496 skips that seed
   for good, as for Sound Hunt's; no station's objects folder was looked at
 
-## Switches flipped at any moment · `BUILT 2026-12-01` (D-083), not yet run on the panel
+## Switches flipped at any moment · `BUILT 2026-12-01` (D-084), not yet run on the panel
 
 The user: "we cant assumeth switch wont be flipped multiple times at in
 opportune moments. we have to account for all". Every window is in

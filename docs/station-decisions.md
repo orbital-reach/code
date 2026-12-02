@@ -5200,10 +5200,13 @@ nothing is put right, and the refusal stands as before); a plug that says
 OFF again after a confirmed ON, with its computer still answering; or the
 reverse lie seen.
 
-### D-083 · The startup switches end where they are left, however a child flips them
+### D-084 · The startup switches end where they are left, however a child flips them
 *2026-12-01. On branch `switch-flips`; tested offscreen only, never yet
 run on the panel, its Pi or the OptiPlex. The windows, before and after,
-are `control-panel.md` s15.*
+are `control-panel.md` s15. Written as D-083, which the laptop had
+claimed at 22:02 (`c3fd7e0`, the TOOL dropdown without the real arm);
+renumbered at the merge, so the commits up to `f497c3f` that say
+"D-083" or "D-083 to come" mean this entry.*
 
 The user, told that switch 1 turned back on part way through a shutdown
 was harmless at worst: "i dont think we can garantee that a kid wont flick
