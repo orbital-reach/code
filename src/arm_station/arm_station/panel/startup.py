@@ -408,6 +408,14 @@ class ArmFollower:
 # as the gamepad engine lets go of its controls (control/gamepad.py).
 PANEL_STALE_S = 0.5
 
+# Switch 3, 4 or 5 moved, from the panel or the screen, counts once it has
+# stayed put this long (control-panel.md s15). Flicked, switches 3 and 4
+# would flash every camera view and the room's lights as fast as a hand can
+# flick, and three flashes a second and more can trigger seizures
+# (BLINK_PERIOD_S). Each position held this long, they change at most twice
+# a second: one flash. And a flick of switch 5 does not turn the arm on.
+SWITCH_SETTLE_S = 0.5
+
 
 class StartupController:
     """What the station does with its startup switches, and what its lights show.
@@ -438,7 +446,7 @@ class StartupController:
 
     def __init__(self, buttons: dict, lit_buttons=(), knobs=(), always=(),
                  screen_buttons=(), from_switches=False,
-                 hold_s=panel_keeper.OFF_HOLD_S):
+                 hold_s=panel_keeper.OFF_HOLD_S, settle_s=SWITCH_SETTLE_S):
         # name -> index in the panel's Joy buttons, for the six switches and
         # every held button whose light the station drives.
         self._index = dict(buttons)
@@ -454,6 +462,10 @@ class StartupController:
         self._was_on = {POWER: bool(from_switches), SCREENS: bool(from_switches)}
         self._hold = hold_s
         self._off_since = {}
+        self._settle = settle_s
+        self._moving = {}             # switch 3-5 -> (position, since), not yet acted on
+        self._shown = None            # the positions last drawn
+        self._now = 0.0               # the last time a line or a tick said
         self._held = frozenset()
         self._last_seen = None
         self.on_feed = lambda on: None
@@ -466,6 +478,8 @@ class StartupController:
 
     def panel_joy(self, buttons, now: float) -> None:
         """One message from the panel, its Joy buttons."""
+        self._now = now
+
         def down(name):
             index = self._index.get(name)
             return index is not None and index < len(buttons) and bool(buttons[index])
@@ -501,12 +515,16 @@ class StartupController:
         self._apply(changed=True)
 
     def tick(self, now: float) -> None:
-        """Called often: the panel's switches go unknown once it is quiet."""
+        """Called often: the panel's switches go unknown once it is quiet,
+        and a switch 3-5 that has settled is acted on."""
+        self._now = now
         if (self.switches.panel_live and self._last_seen is not None
                 and now - self._last_seen > PANEL_STALE_S):
             self.switches.set_panel_live(False)
             self._held = frozenset()
             self._apply(changed=True)
+        elif self._moving:
+            self._apply(changed=False)
 
     # --- the screen -------------------------------------------------------------
 
@@ -558,23 +576,44 @@ class StartupController:
                                   screen_buttons=self._screen_buttons))
         return out
 
+    def _settled(self, effective: dict) -> dict:
+        """The positions to act on: switch 3, 4 or 5 moved counts once it
+        has stayed put SWITCH_SETTLE_S. The first positions count at once."""
+        acted = dict(effective)
+        for number in (CAMERA_FEED, LIGHTS, REAL_ARM):
+            applied = self._applied.get(number)
+            if applied is None or effective[number] == applied:
+                self._moving.pop(number, None)
+                continue
+            moving = self._moving.get(number)
+            if moving is None or moving[0] != effective[number]:
+                self._moving[number] = (effective[number], self._now)
+                acted[number] = applied
+            elif self._now - moving[1] < self._settle:
+                acted[number] = applied
+            else:
+                del self._moving[number]
+        return acted
+
     def _apply(self, changed: bool) -> None:
         effective = self.switches.effective()
         self.facts.switches = effective
+        acted = self._settled(effective)
         for number, call in ((CAMERA_FEED, self.on_feed), (LIGHTS, self.on_lights)):
-            if effective[number] != self._applied.get(number):
-                call(bool(effective[number]))
+            if acted[number] != self._applied.get(number):
+                call(bool(acted[number]))
         # Switch 5 is acted on only when it moves, and its first position
         # only if it asks for the real arm: the station opens on the arm on
         # the screen (D-039), and a switch found on asks for the real one
         # (the user, 2026-10-15).
         arm_was = self._applied.get(REAL_ARM)
-        if effective[REAL_ARM] != arm_was and (arm_was is not None or effective[REAL_ARM]):
-            action = self.follower.switch_moved(bool(effective[REAL_ARM]))
+        if acted[REAL_ARM] != arm_was and (arm_was is not None or acted[REAL_ARM]):
+            action = self.follower.switch_moved(bool(acted[REAL_ARM]))
             if action is not None:
                 self.on_arm(action)
-        if effective != self._applied or changed:
-            self._applied = dict(effective)
+        if acted != self._applied or effective != self._shown or changed:
+            self._applied = dict(acted)
+            self._shown = dict(effective)
             self.on_changed()
 
 

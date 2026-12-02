@@ -319,6 +319,11 @@ class Ctl:
         self.joy(*held)
         self.joy(*held, dt=HOLD)
 
+    def settled(self, *held):
+        """A line, and the same line once switches 3-5 have settled."""
+        self.joy(*held)
+        self.joy(*held, dt=SETTLE)
+
     def took(self, kind):
         return [v for k, v in self.calls if k == kind]
 
@@ -326,6 +331,8 @@ class Ctl:
 ALL_ON = ('switch_1', 'switch_2', 'switch_3', 'switch_4', 'switch_5', 'switch_6')
 # A turn to off counts once it has held this long, here and in panel_keeper.
 HOLD = su.panel_keeper.OFF_HOLD_S
+# A switch 3-5 moved counts once it has stayed put this long.
+SETTLE = su.SWITCH_SETTLE_S
 
 
 @pytest.fixture
@@ -407,7 +414,7 @@ def test_a_panel_found_with_switch_5_on_asks_for_the_real_arm(ctl):
     ctl.c.arm_reported(arm.ON_SCREEN)
     ctl.c.start()
     assert ctl.took('arm') == []
-    ctl.joy(*ALL_ON)
+    ctl.settled(*ALL_ON)
     assert ctl.took('arm') == [su.TO_REAL]
 
 
@@ -421,9 +428,53 @@ def test_a_panel_found_with_switch_5_off_leaves_the_arm_on_the_screen(ctl):
 def test_switch_3_and_4_off_say_so_once(ctl):
     ctl.c.start()
     ctl.joy(*ALL_ON)
-    ctl.joy('switch_1', 'switch_2', 'switch_5', 'switch_6')
+    ctl.settled('switch_1', 'switch_2', 'switch_5', 'switch_6')
     ctl.joy('switch_1', 'switch_2', 'switch_5', 'switch_6')
     assert ctl.took('feed') == [True, False] and ctl.took('lights') == [True, False]
+
+
+def _flick(ctl, kind, off, held_s, flicks):
+    """Switch flicked `flicks` times, each position held `held_s`, with the
+    panel's line every 0.02 s: when each change of `kind` was made."""
+    changed_at, before = [], len(ctl.took(kind))
+    for i in range(flicks):
+        for _ in range(round(held_s / 0.02)):
+            ctl.joy(*(off if i % 2 == 0 else ALL_ON))
+            if len(ctl.took(kind)) != before:
+                changed_at.append(ctl.now)
+                before = len(ctl.took(kind))
+    return changed_at
+
+
+@pytest.mark.parametrize('switch, kind', [('switch_3', 'feed'), ('switch_4', 'lights')])
+def test_switch_3_or_4_flicked_never_flashes_the_views_or_the_room(ctl, switch, kind):
+    """Three flashes a second and more can trigger seizures (s15):
+    flicked faster than the settle, nothing changes; flicked slower, each
+    position held SWITCH_SETTLE_S, at most two changes (one flash) a second."""
+    ctl.c.start()
+    ctl.joy(*ALL_ON)
+    off = [n for n in ALL_ON if n != switch]
+    assert _flick(ctl, kind, off, 0.2, 20) == []          # five flicks a second
+    assert _flick(ctl, kind, off, 0.4, 10) == []
+    changed_at = _flick(ctl, kind, off, 0.6, 20)
+    assert len(changed_at) >= 10
+    for at in changed_at:
+        assert sum(at <= other < at + 1.0 for other in changed_at) <= 2, changed_at
+
+
+def test_a_flick_of_switch_5_turns_no_arm_on(ctl):
+    ctl.c.arm_reported(arm.OFF)
+    ctl.c.start()
+    no_arm = [n for n in ALL_ON if n != 'switch_5']
+    ctl.joy(*no_arm)
+    ctl.joy(*no_arm, dt=SETTLE)
+    ctl.joy(*ALL_ON)
+    ctl.joy(*ALL_ON, dt=SETTLE - 0.1)
+    ctl.joy(*no_arm)
+    ctl.joy(*no_arm, dt=SETTLE)
+    assert ctl.took('arm') == []
+    ctl.settled(*ALL_ON)
+    assert ctl.took('arm') == [su.TURN_ON]
 
 
 def test_with_the_screen_in_charge_the_panels_switches_3_to_5_do_nothing(ctl):
@@ -791,6 +842,11 @@ class Station:
         self.now += HOLD
         self.joy(*held)
 
+    def settle(self):
+        """Time enough for a switch 3-5 to settle, and a tick to act on it."""
+        self.now += SETTLE
+        self.link.tick()
+
     def arm(self, state):
         self.panel.set_arm_power(state)
         self.ctl.arm_reported(state)
@@ -812,10 +868,12 @@ def test_the_screens_feed_switch_blanks_every_view(station):
     (the user, 2026-12-01: "turn those other views off as well")."""
     page = station.panel.startup_page
     page.flip(su.CAMERA_FEED)
+    station.settle()
     for camera_id in ALL_TILES:
         assert station.tile(camera_id).state == FEED_OFF_TEXT, camera_id
     assert page.position(su.CAMERA_FEED) is False
     page.flip(su.CAMERA_FEED)
+    station.settle()
     for camera_id in ALL_TILES:
         assert station.tile(camera_id).state != FEED_OFF_TEXT, camera_id
 
@@ -824,12 +882,14 @@ def test_a_picture_arriving_with_the_feed_off_is_not_shown(station):
     from PyQt5.QtGui import QImage
     panel = station.shell.cameras_view.panel
     station.panel.startup_page.flip(su.CAMERA_FEED)
+    station.settle()
     picture = QImage(8, 8, QImage.Format_RGB888)
     for camera_id in ALL_TILES:
         panel.set_frame(camera_id, picture)
         assert not station.tile(camera_id).has_picture, camera_id
     assert not panel.real_feed_shown()
     station.panel.startup_page.flip(su.CAMERA_FEED)
+    station.settle()
     for camera_id in ALL_TILES:
         panel.set_frame(camera_id, picture)
         assert station.tile(camera_id).has_picture, camera_id
@@ -851,9 +911,24 @@ def test_light_g_still_asks_for_a_real_cameras_picture(station):
 
 def test_the_screens_lights_switch_puts_the_room_dark_and_back(station):
     station.panel.startup_page.flip(su.LIGHTS)
+    station.settle()
     assert [r.brightness for r in station.sent[-1]] == [0.0, 0.0]
     station.panel.startup_page.flip(su.LIGHTS)
+    station.settle()
     assert all(r.brightness > 0 for r in station.sent[-1])
+
+
+def test_the_screens_lights_switch_clicked_fast_flashes_nothing(station):
+    """The screen's switch settles as the panel's does (s15)."""
+    sent = len(station.sent)
+    for _ in range(9):
+        station.panel.startup_page.flip(su.LIGHTS)
+        station.now += 0.15
+        station.link.tick()
+    assert len(station.sent) == sent
+    station.settle()
+    assert [r.brightness for r in station.sent[-1]] == [0.0, 0.0]
+    assert len(station.sent) == sent + 1
 
 
 def test_the_screens_arm_switch_asks_switch_to_real_arms_question(station, monkeypatch):
@@ -861,6 +936,7 @@ def test_the_screens_arm_switch_asks_switch_to_real_arms_question(station, monke
     station.shell.ops_view.confirm_screen = lambda to_screen: asked.append(to_screen) or True
     station.arm(arm.ON_SCREEN)
     station.panel.startup_page.flip(su.REAL_ARM)
+    station.settle()
     assert asked == [False] and station.screen_asked == [False]
 
 
@@ -876,6 +952,7 @@ def test_the_screens_arm_switch_turns_an_off_arm_on_after_its_question(station, 
     monkeypatch.setattr(station.panel, '_confirm_arm_power', lambda on: True)
     station.arm(arm.OFF)
     station.panel.startup_page.flip(su.REAL_ARM)
+    station.settle()
     assert station.power_asked == [True]
 
 
@@ -885,8 +962,10 @@ def test_to_the_screen_asks_the_pin_and_the_warning(station, monkeypatch):
     station.shell.ops_view.confirm_screen = lambda to_screen: True
     station.arm(arm.ON_SCREEN)
     station.panel.startup_page.flip(su.REAL_ARM)
+    station.settle()
     station.arm(arm.ON)
     station.panel.startup_page.flip(su.REAL_ARM)
+    station.settle()
     assert pins == ['switch to the simulation'] and station.screen_asked == [False, True]
 
 
@@ -924,6 +1003,8 @@ def test_a_flick_shorter_than_the_hold_closes_nothing(station):
 def test_the_panels_switch_5_asks_no_question(station, monkeypatch):
     station.shell.ops_view.confirm_screen = lambda to_screen: pytest.fail('asked')
     station.arm(arm.ON_SCREEN)
+    station.joy(*ALL_ON)
+    station.now += SETTLE
     station.joy(*ALL_ON)
     assert station.screen_asked == [False]
 
