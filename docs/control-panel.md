@@ -2353,14 +2353,18 @@ be set up. The teammate's own scripts in `~pi` are untouched.
   That the OptiPlex wakes to it has not been tried.
 - **On the OptiPlex**: `panel_keeper`'s autostart is installed
   (`~/.config/autostart/arm-panel-keeper.desktop`), so it starts at the
-  next login. `CanPowerOff` answers `s "yes"`. NetworkManager's
+  next login. `CanPowerOff` answers `s "yes"`, from the session's shell
+  and from a user service (`systemd-run --user --wait --pipe busctl call
+  ... CanPowerOff`), which is where `panel_keeper` runs. NetworkManager's
   `panel-direct` connection on `eno1` already has `wake-on-lan` `magic`,
-  and `eno1`'s `power/wakeup` is `enabled`. Not read: `ethtool eno1`'s
-  `Wake-on` (it needs root) and the BIOS's Wake-on-LAN and deep sleep
-  settings. **Automatic login is off** (`/etc/gdm3/custom.conf`, its two
-  lines commented out): woken by the Pi, the OptiPlex would stop at the
-  login screen with nothing to start the station. The user wants it on;
-  it needs their `sudo`.
+  and `eno1`'s `power/wakeup` is `enabled`; the user's `sudo ethtool
+  eno1` printed `Supports Wake-on: pumbg` and `Wake-on: g`. Not read: the
+  BIOS's Wake-on-LAN and deep sleep settings. **Automatic login was
+  off** (`/etc/gdm3/custom.conf`, its two lines commented out), so woken
+  by the Pi the OptiPlex would have stopped at the login screen. The
+  user turned it on with `sudo` (`AutomaticLoginEnable = true`,
+  `AutomaticLogin = orbitalreach`, lines 10 and 11); not yet seen at a
+  boot.
 - **Not tried**: switch 1 off and on, end to end. Off powers the OptiPlex
   down, which ends any session on it.
 
