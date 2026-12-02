@@ -60,12 +60,13 @@ ANYWAY_PIN = 'shut the station down with the arm standing'
 REST_TOLERANCE_DEG = 3.0
 
 
-def open_controller(layout):
+def open_controller(layout, from_switches=False):
     """A StartupController for the panel's layout (None: no panel here).
 
     Which buttons and knobs have a light of their own comes from the
     wiring's `outputs:`; a wiring that does not load costs those lights,
-    never the switches.
+    never the switches. `from_switches`: panel_keeper started this station
+    (its keeper.STARTED_ENV), with switches 1 and 2 on.
     """
     buttons = dict(layout.buttons) if layout is not None else {}
     always = tuple(layout.always) if layout is not None else ()
@@ -81,7 +82,8 @@ def open_controller(layout):
             lit = tuple(n for n in wiring.lights if n in wiring.buttons)
             knobs = tuple(n for n in wiring.lights if n in wiring.knobs)
     return startup.StartupController(buttons, lit_buttons=lit, knobs=knobs,
-                                     always=always, screen_buttons=screen_buttons)
+                                     always=always, screen_buttons=screen_buttons,
+                                     from_switches=from_switches)
 
 
 class StartupLink:

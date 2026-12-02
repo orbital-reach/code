@@ -66,6 +66,17 @@ Each is off unless asked for, so the station's own start over SSH (D-048,
   ever connected (the master switch on, switch 1 off), after
   HALT_GRACE_S. The station computer shuts itself down: it reads switch 1
   in these lines. Never while `--stay-file` exists, for working on the Pi.
+  Never while a computer it woke may still connect (`Asked`, below).
+
+**Switch 1 flipped at any moment** (docs/control-panel.md s15). The
+station computer acts only on a turn to off it saw, so one started by its
+own button with switch 1 off is left alone. A child who turns switch 1 on
+and off again while it boots makes a turn to off it never saw: each line
+then says `asked=1` after `wake=`, and the computer powers itself off.
+`asked` is 1 from switch 1 being on with no computer connected, until a
+connected computer sees it on, or one has been connected ASKED_SEEN_S and
+goes, or ASKED_FOR_S pass with nobody connecting. Meanwhile, with switch 1
+off and nobody connected, the Pi waits rather than halting.
 """
 import argparse
 import os
@@ -104,6 +115,11 @@ PINGS_GONE = 2         # this many unanswered in a row: the computer has gone
 HALT_GRACE_S = 20.0    # switch 1 found off and nobody ever connected
 HALT_WAIT_S = 900.0    # the longest wait for the station computer to go
 HALT_COMMAND = ['sudo', '-n', '/sbin/shutdown', '-h', 'now']
+# A computer this woke has this long to connect (docs/control-panel.md s15).
+# The OptiPlex took 2 min 9 s from its first journal line to its keeper's
+# connection on 2026-12-01, two minutes of it a wait since removed (28f271f).
+ASKED_FOR_S = 300.0
+ASKED_SEEN_S = 2.0     # a client connected this long has read switch 1
 
 
 def read_inputs():
@@ -132,13 +148,16 @@ def read_millivolts(bus, channel):
     return int(round(raw * 4096 / 32768))
 
 
-def format_line(seq, bits, adc_mv, encoder=None, wake=None):
+def format_line(seq, bits, adc_mv, encoder=None, wake=None, asked=None):
     """The one line format; the station's panel/wiring.py parse_line reads it.
-    `wake` is the wake pin's level, where it is read (D-072)."""
+    `wake` is the wake pin's level, where it is read (D-072), and `asked`
+    whether switch 1 was on unseen (`Asked`)."""
     adc = ','.join('-' if v is None else str(v) for v in adc_mv)
     line = f'RAW seq={seq} bits={"".join(str(b) for b in bits)} adc={adc}'
     if wake is not None:
         line += f' wake={wake}'
+    if asked is not None:
+        line += f' asked={int(bool(asked))}'
     if encoder is not None:
         line += f' enc={encoder.count} encmiss={encoder.missed}'
     return line + '\n'
@@ -308,12 +327,41 @@ class Settled:
         return self.level
 
 
+class Asked:
+    """Whether switch 1 has been on with no computer to see it, and no
+    computer has seen it on since: `asked=1` (the docstring's "Switch 1
+    flipped at any moment")."""
+
+    def __init__(self, for_s=ASKED_FOR_S, seen_s=ASKED_SEEN_S):
+        self._for = for_s
+        self._seen = seen_s
+        self._at = None              # switch 1 last on with nobody connected
+        self._client_since = None
+
+    def update(self, now, switch_on, client):
+        if client:
+            if self._client_since is None:
+                self._client_since = now
+            if switch_on:
+                self._at = None          # seen on: it will see the turn to off
+        else:
+            if self._client_since is not None and now - self._client_since >= self._seen:
+                self._at = None          # it had the lines, and went
+            self._client_since = None
+            if switch_on:
+                self._at = now
+            elif self._at is not None and now - self._at >= self._for:
+                self._at = None          # nothing came: nobody to tell
+        return self._at is not None
+
+
 class PowerDown:
     """When to halt this Pi, switch 1 being off (`--halt`).
 
     `step()` says True once it is time: the station computer gone (no
     client, and PINGS_GONE pings unanswered), or nobody connected at all
-    within HALT_GRACE_S, or HALT_WAIT_S after the switch went off.
+    within HALT_GRACE_S, or HALT_WAIT_S after the switch went off. Not
+    while `expecting`: switch 1 asked, and nobody connected yet (`Asked`).
     """
 
     def __init__(self, grace_s=HALT_GRACE_S, wait_s=HALT_WAIT_S):
@@ -322,10 +370,10 @@ class PowerDown:
         self._off_since = None
         self.seen_client = False
 
-    def step(self, now, switch_on, client, pings_failed):
+    def step(self, now, switch_on, client, pings_failed, expecting=False):
         if client:
             self.seen_client = True
-        if switch_on:
+        if switch_on or (expecting and not client):
             self._off_since = None
             return False
         if self._off_since is None:
@@ -432,6 +480,8 @@ def main():
         wol_until = now + WOL_FOR_S if switch_on else 0.0
         next_wol = now
         power = PowerDown() if args.halt else None
+        asked = Asked()
+        asked_now = False
         host = None              # the last client's address
         pings_failed, next_ping = 0, now
         halting = False
@@ -481,6 +531,12 @@ def main():
                         GPIO.output(OUT_ENABLE, GPIO.LOW)
                     shown = bits
 
+            if wake is not None:
+                was_asked = asked_now
+                asked_now = asked.update(now, switch_on, client is not None)
+                if asked_now != was_asked:
+                    print(f'asked {int(asked_now)}', flush=True)
+
             if power is not None and not halting:
                 if not switch_on and client is None and host is not None \
                         and now >= next_ping:
@@ -488,7 +544,8 @@ def main():
                     pings_failed = 0 if answers_ping(host) else pings_failed + 1
                 elif switch_on or client is not None:
                     pings_failed = 0
-                if power.step(now, switch_on, client is not None, pings_failed):
+                if power.step(now, switch_on, client is not None, pings_failed,
+                              expecting=asked_now):
                     if os.path.exists(args.stay_file):
                         print(f'would halt, but {args.stay_file} exists', flush=True)
                         power = None
@@ -534,7 +591,9 @@ def main():
                         if lit is not None:
                             station_lights, lights_at = lit, now
                     level = None if wake is None else wake.level
-                    line = format_line(seq, inputs.state, adc, encoder, level).encode('ascii')
+                    said = None if wake is None else asked_now
+                    line = format_line(seq, inputs.state, adc, encoder, level,
+                                       said).encode('ascii')
                     try:
                         whole = client.send(line) == len(line)
                     except OSError:

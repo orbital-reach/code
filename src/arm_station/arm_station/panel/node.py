@@ -253,7 +253,8 @@ def main(args=None, keeper=False):
 
     # Switches 1 and 2 (D-072), as panel_keeper.
     keeps = None
-    station = {'running': False, 'checked': None}
+    station = {'running': False, 'checked': None, 'closed_by_switch': False}
+    marker = panel_keeper.closed_by_switch_path()
     if keeper:
         keeps = panel_keeper.Keeper()
         defaults = dict(KEEPER_DEFAULTS)
@@ -277,11 +278,16 @@ def main(args=None, keeper=False):
             if not command:
                 return
             log.info(f'{action}: {" ".join(command)}')
+            # A station started here is told so: it counts switch 1 or 2
+            # first seen off as turned off (control-panel.md s15).
+            env = None
+            if action == panel_keeper.START_STATION:
+                env = dict(os.environ, **{panel_keeper.STARTED_ENV: '1'})
             try:
                 with open(run_log, 'a', encoding='utf-8') as out:
                     started.append(subprocess.Popen(
                         command, stdout=out, stderr=subprocess.STDOUT,
-                        stdin=subprocess.DEVNULL, start_new_session=True))
+                        stdin=subprocess.DEVNULL, start_new_session=True, env=env))
             except OSError as error:
                 log.error(f'{action} failed: {error}')
 
@@ -292,6 +298,8 @@ def main(args=None, keeper=False):
                 started[:] = [child for child in started if child.poll() is None]
                 station['running'] = (node.count_publishers(startup.LIGHTS_TOPIC) > 0
                                       or script_running())
+                # Left by a GUI closing after a SHUT DOWN a switch asked for.
+                station['closed_by_switch'] = marker.exists()
             return station['running']
 
     def outgoing():
@@ -335,8 +343,15 @@ def main(args=None, keeper=False):
         if keeps is not None:
             switches = {s.number: bool(joy[1][buttons_index[s.name]])
                         for s in startup.SWITCHES if s.name in buttons_index}
-            for action in keeps.step(switches, station_running(now)):
+            running = station_running(now)
+            for action in keeps.step(switches, running, now=now,
+                                     asked=bool(reading.asked),
+                                     closed_by_switch=station['closed_by_switch']):
                 run(action)
+            if not running and station['closed_by_switch']:
+                # Read once, at the close it was left for.
+                marker.unlink(missing_ok=True)
+                station['closed_by_switch'] = False
 
     def on_state(state):
         if state == link.CONNECTED:

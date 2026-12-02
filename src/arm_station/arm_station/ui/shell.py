@@ -298,6 +298,12 @@ class ShellController:
         })
         self._on_closed = on_closed or (lambda: None)
         self._closed = False
+        # A switch asked for the SHUT DOWN under way: the station leaves
+        # this file as it closes, and panel_keeper opens it again if both
+        # switches are on by then (panel/keeper.py, control-panel.md s15).
+        # None: nothing is left (no keeper here, and the tests).
+        self.closed_by_switch_file = None
+        self._switch_asked = False
         self._shutdown_timer = QTimer()
         self._shutdown_timer.timeout.connect(self._check_shutdown)
         self.ops_view.shutdown_button.clicked.connect(
@@ -539,11 +545,17 @@ class ShellController:
         No PIN and no question: the switch is a person asking, as the
         2026-10-15 plan has it for T1 (control-panel.md s3). Anything busy
         is waited for, never forced: forcing is a grown-up's, on the page.
+
+        One already under way counts as the switch's too (s15): turned back
+        on before it ends, the switches open the station again.
         """
         if not self.shutdown.can_start():
+            if self.shutdown.running:
+                self._switch_asked = True
             return False
         if not self.shutdown.start(force=False):
             return False
+        self._switch_asked = True
         for window in self.windows:
             window.set_shutting_down(True)
         self._shutdown_timer.start(SHUTDOWN_CHECK_MS)
@@ -562,6 +574,8 @@ class ShellController:
             return False
         if not self.shutdown.force():
             return False
+        # A grown-up's, on the page: the switches do not open it again.
+        self._switch_asked = False
         self._shutdown_timer.start(SHUTDOWN_CHECK_MS)
         self._draw_shutdown()
         return True
@@ -651,6 +665,7 @@ class ShellController:
 
     def _back_from_shutdown(self) -> None:
         self._shutdown_timer.stop()
+        self._switch_asked = False
         self.shutdown.reset()
         for window in self.windows:
             window.set_shutting_down(False)
@@ -661,4 +676,10 @@ class ShellController:
         if self._closed:
             return
         self._closed = True
+        if self._switch_asked and self.closed_by_switch_file is not None:
+            try:
+                self.closed_by_switch_file.touch()
+            except OSError as error:
+                print(f'station: {self.closed_by_switch_file} not left ({error}): '
+                      'the switches will not open the station again by themselves')
         self._on_closed()

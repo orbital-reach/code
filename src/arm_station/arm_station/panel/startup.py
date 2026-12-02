@@ -59,6 +59,7 @@ from dataclasses import dataclass, field
 import os
 from pathlib import Path
 
+from arm_station.panel import keeper as panel_keeper
 from arm_station.power import arm_sequence as arm
 from arm_station.power import sequence as cameras
 
@@ -427,10 +428,17 @@ class StartupController:
     question 6): a switch first seen off, or a panel that goes quiet, shuts
     nothing down. With the real arm standing, on_power_off's caller asks
     first (ui/startup_link.py): SHUT DOWN switches it off where it is.
+
+    **A turn counts once it has held** keeper.OFF_HOLD_S, as panel_keeper
+    holds it: a child's flick off and on again shuts nothing down
+    (control-panel.md s15). **A station panel_keeper started**
+    (`from_switches`, its keeper.STARTED_ENV) was started with both on, so
+    one first seen off was turned off while it started, and counts.
     """
 
     def __init__(self, buttons: dict, lit_buttons=(), knobs=(), always=(),
-                 screen_buttons=()):
+                 screen_buttons=(), from_switches=False,
+                 hold_s=panel_keeper.OFF_HOLD_S):
         # name -> index in the panel's Joy buttons, for the six switches and
         # every held button whose light the station drives.
         self._index = dict(buttons)
@@ -443,7 +451,9 @@ class StartupController:
         self.facts = Facts()
         self.follower = ArmFollower()
         self._applied = {}
-        self._was_on = {POWER: False, SCREENS: False}
+        self._was_on = {POWER: bool(from_switches), SCREENS: bool(from_switches)}
+        self._hold = hold_s
+        self._off_since = {}
         self._held = frozenset()
         self._last_seen = None
         self.on_feed = lambda on: None
@@ -471,9 +481,14 @@ class StartupController:
             on = positions.get(number)
             if on:
                 self._was_on[number] = True
+                self._off_since.pop(number, None)
                 if number == POWER:
                     self.facts.host_stopping = False
             elif on is False and self._was_on[number]:
+                since = self._off_since.setdefault(number, now)
+                if now - since < self._hold:
+                    continue
+                del self._off_since[number]
                 self._was_on[number] = False
                 if number == POWER:
                     self.facts.host_stopping = True
