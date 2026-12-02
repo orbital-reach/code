@@ -4584,6 +4584,18 @@ power off (then a polkit rule, or a system service); a monitor that
 ignores DDC/CI (then a plug, by `panel.toml` alone); the host route on
 `eno1` misbehaving beside the adapter (then a subnet of the panel's own).
 
+**Amended 2026-12-01: switch 3 blanks every view.** The user: "can we
+make teh switch that turns the camera views off turn those other views
+off as well (sim, etc)". CAMERA FEED OFF now goes on every tile in the
+cameras window: the real cameras, the SIMULATION and LIDAR sides, and
+the drawings (Radar, Sound finder, Arm shake). Until then it was the
+real cameras' tiles only. The cameras and the twin run on, as before;
+only the window stops showing them. Light G still asks for a real
+camera's picture, since a simulation picture alone is not the camera
+feed arriving. The ARM VIEW is not a camera tile and is not touched.
+Tested offscreen (`test_startup_switches.py`); not yet seen on the
+station.
+
 ### D-073 · A corner camera's rough place pans an object's song, and never makes it louder
 *2026-11-18. Built and tested offscreen; not yet heard on the real arm. `docs/sound.md` s9, `docs/corner-camera-direction-handoff.md` part 1.*
 

@@ -742,12 +742,18 @@ def test_the_lights_blink_at_their_rates(qapp):
 # --- joined to the station --------------------------------------------------------------------------
 
 class Station:
-    """A shell with two real cameras and a simulation view, a lighting
-    director, and the link, its requests caught."""
+    """A shell with two real cameras, a simulation view, a drawing on each
+    of the three sides, a lighting director, and the link, its requests
+    caught."""
 
     def __init__(self, contract, layout, monkeypatch, tmp_path):
         cameras = (reg.Camera(id='cam_a', label='A'), reg.Camera(id='cam_b', label='B'),
-                   reg.Camera(id='sim_a', label='Sim', group=reg.GROUP_SIMULATION))
+                   reg.Camera(id='radar', label='Radar', source=reg.SOURCE_RENDER),
+                   reg.Camera(id='sim_a', label='Sim', group=reg.GROUP_SIMULATION),
+                   reg.Camera(id='sim_radar', label='Sim radar', source=reg.SOURCE_RENDER,
+                              group=reg.GROUP_SIMULATION),
+                   reg.Camera(id='lidar', label='Lidar', source=reg.SOURCE_RENDER,
+                              group=reg.GROUP_LIDAR))
         self.closed = []
         self.shell = ShellController(
             contract=contract, scheme=sch.load(sch.DEFAULT_SCHEME, contract=contract),
@@ -798,27 +804,49 @@ def station(qapp, contract, layout, monkeypatch, tmp_path):
     return Station(contract, layout, monkeypatch, tmp_path)
 
 
-def test_the_screens_feed_switch_blanks_the_real_cameras_only(station):
+ALL_TILES = ('cam_a', 'cam_b', 'radar', 'sim_a', 'sim_radar', 'lidar')
+
+
+def test_the_screens_feed_switch_blanks_every_view(station):
+    """The real cameras, the SIMULATION and LIDAR sides, and the drawings
+    (the user, 2026-12-01: "turn those other views off as well")."""
     page = station.panel.startup_page
     page.flip(su.CAMERA_FEED)
-    assert station.tile('cam_a').state == FEED_OFF_TEXT
-    assert station.tile('cam_b').state == FEED_OFF_TEXT
-    assert station.tile('sim_a').state != FEED_OFF_TEXT
+    for camera_id in ALL_TILES:
+        assert station.tile(camera_id).state == FEED_OFF_TEXT, camera_id
     assert page.position(su.CAMERA_FEED) is False
     page.flip(su.CAMERA_FEED)
-    assert station.tile('cam_a').state != FEED_OFF_TEXT
+    for camera_id in ALL_TILES:
+        assert station.tile(camera_id).state != FEED_OFF_TEXT, camera_id
 
 
 def test_a_picture_arriving_with_the_feed_off_is_not_shown(station):
     from PyQt5.QtGui import QImage
+    panel = station.shell.cameras_view.panel
     station.panel.startup_page.flip(su.CAMERA_FEED)
     picture = QImage(8, 8, QImage.Format_RGB888)
-    station.shell.cameras_view.panel.set_frame('cam_a', picture)
-    assert not station.tile('cam_a').has_picture
-    assert not station.shell.cameras_view.panel.real_feed_shown()
+    for camera_id in ALL_TILES:
+        panel.set_frame(camera_id, picture)
+        assert not station.tile(camera_id).has_picture, camera_id
+    assert not panel.real_feed_shown()
     station.panel.startup_page.flip(su.CAMERA_FEED)
-    station.shell.cameras_view.panel.set_frame('cam_a', picture)
-    assert station.shell.cameras_view.panel.real_feed_shown()
+    for camera_id in ALL_TILES:
+        panel.set_frame(camera_id, picture)
+        assert station.tile(camera_id).has_picture, camera_id
+    assert panel.real_feed_shown()
+
+
+def test_light_g_still_asks_for_a_real_cameras_picture(station):
+    """Switch 3 blanks every view, but light G stays the real cameras'
+    answer: a simulation picture alone is not the camera feed arriving."""
+    from PyQt5.QtGui import QImage
+    panel = station.shell.cameras_view.panel
+    picture = QImage(8, 8, QImage.Format_RGB888)
+    for camera_id in ('radar', 'sim_a', 'sim_radar', 'lidar'):
+        panel.set_frame(camera_id, picture)
+    assert not panel.real_feed_shown()
+    panel.set_frame('cam_b', picture)
+    assert panel.real_feed_shown()
 
 
 def test_the_screens_lights_switch_puts_the_room_dark_and_back(station):

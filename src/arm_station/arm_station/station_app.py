@@ -509,8 +509,8 @@ def main(argv=None) -> int:
         # The control panel's startup switches and its lights (D-072):
         # panel/startup.py decides from the panel's switches, or the screen's
         # on CONTROLS' Startup switches page, and ui/startup_link.py does what
-        # each asks with the station's own calls: CAMERA FEED OFF on the real
-        # cameras' tiles, the lighting dark, SWITCH and TURN ARM ON, and SHUT
+        # each asks with the station's own calls: CAMERA FEED OFF on every
+        # camera tile, the lighting dark, SWITCH and TURN ARM ON, and SHUT
         # DOWN for switch 1 or 2 turned off. Where the screen is put in
         # charge is kept across restarts.
         from arm_station.panel import keeper as panel_keeper
