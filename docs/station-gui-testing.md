@@ -5023,6 +5023,59 @@ linked to `~/arm_ws/install` for the run, the other five 364 passed and
 `spawner_retry.py` installed executable, and `ros2 pkg executables
 arm_bringup` lists it.
 
+### A TOOL pick held behind the start-up check (2026-12-02)
+
+The user, the same morning: "also it wont swtich end effectors for the
+stim arm while it is checkng that the real arm is on". Both of the
+previous night's first two TOOL changes ran within 11 ms of `arm_power`'s
+start-up check giving up on the arm's plug, 8 minutes 15 s after the
+station opened:
+
+```
+[INFO] [1796185192.865043853] [arm_power]: arm power: FAILED_NO_PLUG
+```
+```
+[INFO] [1796185192.872628629] [arm_power]: the tool changed to flexible_gripper
+```
+
+(23:19:52.86 and .87; at 00:17:30.14 and .15 the same, to the adaptive
+gripper.) `arm_sequence.wake` reads the plug without saying CHECKING, so
+the power state stays UNKNOWN, the TOOL dropdown (greyed only on a BUSY
+state) stays open, and `_ask` takes the pick and holds it, unseen, until
+the check ends. Had the plug been off and answering, the check would have
+said STARTING while the arm's computer booted, and the dropdown would have
+been grey instead, for as long. No check of the arm's plug from
+2026-12-01 12:00 until this morning got an answer: 19 ended
+`FAILED_NO_PLUG` and none any other way, and 197 chip-tool reads timed out
+in the station's logs across the three plugs. So each station start spent
+8 minutes there.
+
+**Built**: during the start-up check, a tool request restarts the arm on
+the screen's stack at once, on a thread of its own (`_change_tool_beside`),
+saying nothing on `/station/arm/power`, which stays the check's. The check
+never touches the stack before its last step, which waits for the mock
+stack to be up; the loop after it runs under the same lock as that swap,
+so nothing it does can overlap one. `arm_power` publishes
+`/station/arm/tool_open` (station-contracts.md), and the dropdown greys
+from it instead of from the power state: open through the check, STARTING
+included, shut while the swap runs and while anything else BUSY runs.
+Other requests during the check wait as before.
+
+**Evidence (2026-12-02, the OptiPlex, the branch's worktree)**:
+`test_arm_power.py` 145 passed, 6 of them new, through the node's real
+loop and threads (`bare_node`) with a stand-in plug, link and stack.
+Negative controls on a copy of `arm_station` with its sibling packages
+linked beside it, the unbroken copy first (145 passed): the routing in
+`_ask` taken out, 4 failed; `tool_open` blind to the check, 2 failed; the
+loop not under the swap lock, 1 failed; two swaps let run at once, 1
+failed. `test_latched_slots.py`'s two new tests: a latched `tool_open`
+from a real publisher reaches a slot connected after `bridge.start()`;
+and the wiring, which with the old power-state line put back in a copy
+failed 1 of 9. The whole `arm_station` suite from the worktree, with
+`install` linked for the run: 3800 passed. Not run: `arm_power` itself
+against a real plug and stack, which would have read the real plug and
+restarted the open station's stack.
+
 ## 5. What the Pi actually has
 
 ```

@@ -736,7 +736,9 @@ def main(argv=None) -> int:
         shell.ops_view.lidar_clear_requested.connect(
             bridge.request_lidar_clear)
         # The tool on the flange (D-031): the dropdown asks arm_power, is
-        # drawn from its answer, and waits while arm_power is busy. It shows
+        # drawn from its answer, and waits while arm_power says it takes no
+        # tool (/station/arm/tool_open): busy, but not in the start-up check,
+        # beside which the arm on the screen takes one (2026-12-02). It shows
         # what the real arm has; the scan controls follow the tool flown,
         # which block code may change on the screen arm (D-057). Where no
         # real arm is configured, screen_tool answers instead, for the arm
@@ -746,8 +748,8 @@ def main(argv=None) -> int:
         bridge.connect_latched('tool_changed', shell.ops_view.set_tool)
         bridge.connect_latched('fitted_tool_changed', shell.ops_view.set_fitted_tool)
         bridge.connect_latched(
-            'arm_power_changed',
-            lambda state: shell.ops_view.set_tool_busy(state in arm_sequence.BUSY))
+            'tool_open_changed',
+            lambda taken: shell.ops_view.set_tool_busy(not taken))
         shell.ops_view.tool_requested.connect(bridge.request_tool)
         # The rest pose for the tool fitted (D-035). SET asks teleop, which
         # checks PARK's way there, saves it and answers; GO is PARK, pressed on

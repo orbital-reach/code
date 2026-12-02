@@ -4360,6 +4360,20 @@ frozen").
   within 6 s of its start): not looked into
 - [ ] A stack that never becomes ready holds the splash with no word of why
 
+## A TOOL pick taken during the start-up check · `BUILT 2026-12-02`, not yet seen from the icon
+
+The user: "also it wont swtich end effectors for the stim arm while it is
+checkng that the real arm is on". The pick sat queued behind the check's
+plug read, 8 minutes with a plug that does not answer. Now the arm on the
+screen gets it at once, and the dropdown greys from
+`/station/arm/tool_open` instead of the power state
+(`station-gui-testing.md` s4, "A TOOL pick held behind the start-up
+check").
+
+- [ ] Seen from the icon: a TOOL pick in the first minutes after opening
+- [ ] Why no plug has answered since 2026-12-01 (19 checks, all
+  `FAILED_NO_PLUG`): not looked into
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

@@ -47,12 +47,24 @@ resting, until SWITCH TO REAL ARM is pressed (D-039).
                                                        dropdown last saved it
     /station/arm/power           std_msgs/String  out  transient-local; a code
                                                        from power/arm_sequence.py
+    /station/arm/tool_open       std_msgs/Bool    out  transient-local; whether a
+                                                       tool request is taken now:
+                                                       the TOOL dropdown greys
+                                                       from this (2026-12-02)
 
 **The request topic must never be latched**, for the camera node's reason: a
 latched request would be replayed to every new subscriber, so restarting this
 node would switch the arm. A request that arrives while one runs is ignored,
 except the forced off, which interrupts it at its next wait (D-051): a call
 already blocking - a stack swap, a chip-tool run - finishes first.
+
+And except a tool while the station opens (2026-12-02). The start-up
+check (arm_sequence.wake) reads the plug and waits for the arm's computer,
+which took 8 minutes on 2026-12-02 with a plug that never answered, and it
+never touches the stack: the station opens on the arm on the screen
+(D-039). A tool picked meanwhile restarts the screen arm's stack at once,
+on a thread of its own, saying nothing on /station/arm/power, which is the
+check's. Until then the pick sat queued, unseen, until the check ended.
 
 What it does and why is in power/arm_sequence.py; the decision is D-024; the
 measurements are docs/mycobot-hardware.md section 13.
@@ -487,8 +499,19 @@ class ArmPower(Node):
         self._state = None
         self._failed_at = None
         self._lock = threading.Lock()
+        # A tool picked during the start-up check (2026-12-02): taken beside
+        # it, on its own thread. _swap_lock keeps that swap and everything
+        # the loop runs after the check from ever overlapping.
+        self._waking = False
+        self._lane_busy = False
+        self._lane_guard = threading.Lock()
+        self._swap_lock = threading.Lock()
+        self._tool_open = None
+        self._open_lock = threading.Lock()
 
         self._pub = self.create_publisher(String, '/station/arm/power', LATCHED)
+        self._tool_open_pub = self.create_publisher(Bool, '/station/arm/tool_open',
+                                                    LATCHED)
         self.create_subscription(Bool, '/station/arm/power_request',
                                  self._on_request, REQUEST)
         self.create_subscription(Bool, '/station/arm/screen_request',
@@ -568,6 +591,9 @@ class ArmPower(Node):
         self._fitted_pub.publish(String(data=self._tool))
 
     def _ask(self, wanted) -> None:
+        if wanted[0] == 'tool' and self._waking:
+            self._change_tool_beside(wanted[1])
+            return
         if self._state in seq.BUSY:
             self.get_logger().info('arm power: busy; ignoring a request')
             return
@@ -582,24 +608,45 @@ class ArmPower(Node):
             self._failed_at = time.monotonic() if state in seq.FAILED else None
         self.get_logger().info(f'arm power: {state}')
         self._pub.publish(String(data=state))
+        self._publish_tool_open()
+
+    def _publish_tool_open(self) -> None:
+        """Say whether a tool request is taken now; only when that changes."""
+        with self._open_lock:
+            taken = not self._lane_busy and (self._waking or self._state not in seq.BUSY)
+            if taken == self._tool_open:
+                return
+            self._tool_open = taken
+            self._tool_open_pub.publish(Bool(data=taken))
 
     def _run(self) -> None:
-        if self._power_on_start and not self._sequence(
-                seq.wake, 'switching the arm on as the station opens'):
+        if self._power_on_start and not self._wake():
             return
         while not self._stop.is_set():
-            if self._requested.is_set():
-                self._requested.clear()
-                if self._stop.is_set():
-                    return
-                if self._force_wanted:
-                    if not self._force_off():
+            # A tool change begun beside the start-up check finishes first.
+            with self._swap_lock:
+                if self._requested.is_set():
+                    self._requested.clear()
+                    if self._stop.is_set():
                         return
-                elif not self._serve(self._wanted):
+                    if self._force_wanted:
+                        if not self._force_off():
+                            return
+                    elif not self._serve(self._wanted):
+                        return
+                elif not self._monitor():
                     return
-            elif not self._monitor():
-                return
             self._requested.wait(MONITOR_S)
+
+    def _wake(self) -> bool:
+        """The start-up check, a tool taken beside it. False if quitting."""
+        self._waking = True
+        self._publish_tool_open()
+        try:
+            return self._sequence(seq.wake, 'switching the arm on as the station opens')
+        finally:
+            self._waking = False
+            self._publish_tool_open()
 
     def _serve(self, wanted) -> bool:
         """Run what was asked for. False if the node is quitting."""
@@ -626,24 +673,34 @@ class ArmPower(Node):
         return self._sequence(seq.to_real, 'the real arm again requested')
 
     def _change_tool(self, tool) -> bool:
-        """Save the new tool, take its PARK pose, restart the stack with it.
+        """Save the new tool, take its PARK pose, restart the stack with it."""
+        if not self._take_tool(tool):
+            return True
+        screen = self._screen
+        return self._sequence(
+            lambda io, report: seq.change_tool(io, report, screen=screen),
+            f'the tool changed to {tool}')
+
+    def _take_tool(self, tool) -> bool:
+        """
+        Save the new tool and take its PARK pose. False if nothing changed.
 
         A tool PARK has no pose for is refused before anything changes:
         this node judges 'parked' by that pose, and teleop drives to it.
         """
         if tool not in tools.TOOLS:
             self.get_logger().error(f'not a tool the station knows: {tool!r}')
-            return True
+            return False
         if tool == self._tool:
             self.get_logger().info(f'{tool} is already the tool')
             self._publish_tool()
-            return True
+            return False
         park = park_pose(self._teleop_config, tool, self._rest_store)
         if park is None:
             self.get_logger().error(
                 f'no usable {park_key(tool)} in {self._teleop_config}: '
                 f'not changing to {tool}, which PARK could not clear')
-            return True
+            return False
         tools.save_tool(tool)
         # arm_stack.sh reads it from here first (station_env.sh), and from
         # the saved file at the next icon start.
@@ -652,10 +709,44 @@ class ArmPower(Node):
         self._link.tool = tool
         self._tool = tool
         self._publish_tool()
-        screen = self._screen
-        return self._sequence(
-            lambda io, report: seq.change_tool(io, report, screen=screen),
-            f'the tool changed to {tool}')
+        return True
+
+    def _change_tool_beside(self, tool) -> None:
+        """
+        A tool picked during the start-up check: the screen arm gets it now.
+
+        Only the arm on the screen's stack is restarted, as change_tool does
+        for a station on the screen arm; the check goes on beside it, and
+        reads nothing of the stack until its last step, which waits for the
+        mock stack to be up. One at a time: a pick while one runs is ignored,
+        and the dropdown is greyed meanwhile (/station/arm/tool_open).
+        """
+        with self._lane_guard:
+            if self._lane_busy:
+                self.get_logger().info('arm power: changing the tool already; '
+                                       'ignoring a request')
+                return
+            self._lane_busy = True
+        self._publish_tool_open()
+        threading.Thread(target=self._run_beside, args=(tool,),
+                         name='arm_power_tool', daemon=True).start()
+
+    def _run_beside(self, tool) -> None:
+        try:
+            with self._swap_lock:
+                self._drop_screen_tool()
+                if not self._take_tool(tool):
+                    return
+                self.get_logger().info(
+                    f'the tool changed to {tool} during the start-up check: '
+                    'the arm on the screen gets it now')
+                if self._link.swap_stack('mock') != 0:
+                    self.get_logger().error(
+                        f'the arm on the screen did not restart with the {tool}')
+        finally:
+            with self._lane_guard:
+                self._lane_busy = False
+            self._publish_tool_open()
 
     def _drop_screen_tool(self) -> None:
         """Forget block code's tool, without restarting anything: the next
