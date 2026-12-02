@@ -46,12 +46,40 @@ def test_it_is_the_stations_own_splash(qapp):
     assert {'ARM STATION', 'PLEASE WAIT', stations._message.text()} <= labels
 
 
-def test_it_lies_under_every_window_and_takes_no_keyboard(qapp):
-    """So the terminal switch 2 opens stays on top, and Ctrl-C reaches it."""
+def test_it_comes_up_over_every_window_and_takes_no_keyboard(qapp):
+    """The user, 2026-12-02: under them, it was behind VS Code and every
+    other app. No keyboard, so Ctrl-C still reaches a focused terminal."""
     from PyQt5.QtCore import Qt
     window = early_splash.SplashWindow()
-    assert window.windowFlags() & Qt.WindowStaysOnBottomHint
+    assert window.windowFlags() & Qt.WindowStaysOnTopHint
+    assert not window.windowFlags() & Qt.WindowStaysOnBottomHint
     assert window.testAttribute(Qt.WA_ShowWithoutActivating)
+
+
+def test_a_click_on_any_of_them_sends_every_one_behind(qapp, capsys):
+    """Over the desktop, it would keep a person at the computer from it:
+    one click anywhere, a label included, and every monitor's goes under
+    the other windows, still up, on the window itself as well as the
+    widget, once."""
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtTest import QTest
+    from PyQt5.QtWidgets import QLabel
+    windows = early_splash.show_on([FakeScreen(0), FakeScreen(1920)])
+    try:
+        qapp.processEvents()
+        label = windows[1].splash.findChildren(QLabel)[0]
+        QTest.mouseClick(label, Qt.LeftButton)
+        for window in windows:
+            assert window.isVisible()
+            assert window.windowFlags() & Qt.WindowStaysOnBottomHint
+            assert not window.windowFlags() & Qt.WindowStaysOnTopHint
+            handle = window.windowHandle().flags()
+            assert handle & Qt.WindowStaysOnBottomHint and not handle & Qt.WindowStaysOnTopHint
+        QTest.mouseClick(windows[0], Qt.LeftButton)
+        assert capsys.readouterr().out.count('sent behind') == 1
+    finally:
+        for window in windows:
+            window.close()
 
 
 def test_one_window_on_each_monitor_left_to_right(qapp):

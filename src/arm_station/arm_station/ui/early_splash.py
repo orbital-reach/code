@@ -65,22 +65,44 @@ HANDOVER_CAP_S = 10.0
 class SplashWindow(QWidget):
     """One monitor's loading screen: the station's splash, on its own."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, on_click=None):
         super().__init__(parent)
         self.setWindowTitle(WINDOW_TITLE)
-        # Under every ordinary window (_NET_WM_STATE_BELOW), so the
-        # terminal switch 2 starts the station in stays on top of it, and
-        # the station's windows come up over it, whatever the desktop does
-        # with focus. And it never takes the keyboard, so Ctrl-C reaches
-        # that terminal. Asked of the desktop; seen on the monitors: not yet.
-        self.setWindowFlag(Qt.WindowStaysOnBottomHint, True)
+        # Over every ordinary window (_NET_WM_STATE_ABOVE). It was put
+        # under them all (_NET_WM_STATE_BELOW) on 2026-12-01, so that switch
+        # 2's terminal would stay on top of it, and it then came up behind
+        # VS Code and every other app (the user, 2026-12-02). That terminal
+        # is a Wayland window here, which no other program can raise, so it
+        # is under this until a click sends this behind (`send_behind`).
+        # It never takes the keyboard, so Ctrl-C still reaches the terminal
+        # if the desktop focused it (control-panel.md s17).
+        self.setWindowFlag(Qt.WindowStaysOnTopHint, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.on_click = on_click
         self.splash = SplashScreen()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.splash)
         self.resize(*WINDOW_SIZE)
         self._maximize_on_expose = None
+
+    def mousePressEvent(self, event) -> None:
+        """A click anywhere on it, its labels included (they pass the
+        press up): every monitor's goes behind the other windows."""
+        if self.on_click is not None:
+            self.on_click()
+        event.accept()
+
+    def send_behind(self) -> None:
+        """Into the desktop's bottom layer, under every other window, as
+        it is: still up, still maximized, ended as before. Changed on the
+        window itself (QWindow.setFlags), which tells the desktop at once;
+        QWidget.setWindowFlags would hide it first."""
+        flags = (self.windowFlags() & ~Qt.WindowStaysOnTopHint) | Qt.WindowStaysOnBottomHint
+        self.overrideWindowFlags(flags)
+        handle = self.windowHandle()
+        if handle is not None:
+            handle.setFlags(flags)
 
     def show_maximized_on(self, screen) -> None:
         """Open maximized on `screen`, as StationWindow.show_maximized_on
@@ -105,10 +127,18 @@ class SplashWindow(QWidget):
 
 
 def show_on(screens) -> list:
-    """A splash window maximized on each of `screens`, left to right."""
+    """A splash window maximized on each of `screens`, left to right. A
+    click on any of them sends them all behind the other windows."""
     windows = []
+
+    def behind():
+        if all(w.windowFlags() & Qt.WindowStaysOnBottomHint for w in windows):
+            return
+        for window in windows:
+            window.send_behind()
+        print('early_splash: clicked, so sent behind the other windows', flush=True)
     for screen in sorted(screens, key=lambda s: (s.geometry().x(), s.geometry().y())):
-        window = SplashWindow()
+        window = SplashWindow(on_click=behind)
         window.show_maximized_on(screen)
         windows.append(window)
     return windows

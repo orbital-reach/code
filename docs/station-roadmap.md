@@ -4391,6 +4391,18 @@ check").
 - [ ] Why no plug has answered since 2026-12-01 (19 checks, all
   `FAILED_NO_PLUG`): not looked into
 
+## The loading screen over every window, a click sends it behind · `BUILT 2026-12-02`, not yet seen from the switches
+
+The user: the loading screen "would be behind apps". It was in the
+desktop's bottom layer, for switch 2's terminal; it now comes up over
+every window, and one click sends every monitor's behind, to reach the
+terminal (a Wayland window here, which nothing else can raise) or VS
+Code. `control-panel.md` s17; the stacking measured on the OptiPlex's
+desktop with a small test window.
+
+- [ ] Seen from switch 2, over VS Code, and a click sending it behind
+- [ ] The user: a single click, or a double-click, for children at the exhibit?
+
 ## Switch 6 flipped: SCREEN MODE is OFF · `BUILT 2026-12-02` (D-079, amended), not yet run on the panel
 
 The user: "can we swtich swtich 6 from on to off funcitonarilty wise?".

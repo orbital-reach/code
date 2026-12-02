@@ -11,7 +11,9 @@
 > **Section 16 (D-085, built 2026-12-02) is BUILT and tested offscreen:
 > switch 1 has the screens and a standing loading screen, switch 2 only
 > the GUI, overtaking section 11's switches 1 and 2 where they differ.
-> Never run on the panel or the monitors.**
+> Never run on the panel or the monitors.** **Section 17 (2026-12-02):
+> the loading screen comes up over every window, and a click sends it
+> behind, overtaking section 14's bottom layer.**
 > **Section 13 (D-079, built 2026-11-22) is BUILT, tested offscreen, and
 > in `main`, so live at the station's next start: switch 6 is SCREEN MODE,
 > overtaking section 11's switch 6. Never run with the panel, and never
@@ -2796,7 +2798,9 @@ whose cleanup closes the station: not SHUT DOWN, as from the icon
   keyboard (`WA_ShowWithoutActivating`): the terminal stays on top of it,
   and Ctrl-C reaches the terminal. **Asked of Mutter, not yet seen.** In
   the bottom layer it is also under any other window, VS Code on this
-  OptiPlex included.
+  OptiPlex included. **Overtaken 2026-12-02 (s17):** the user saw it
+  behind apps; it now comes up over every window, and a click sends it
+  behind.
 
 **Evidence, offscreen.** `test_early_splash.py`, 11 new (34): the command
 with and without a terminal; `StationStarts` with a client still asking,
@@ -3180,7 +3184,8 @@ switch 1 off -> the GUI: SHUT DOWN -> the station closes -> the loading screen e
   starts**, `ui/early_splash.py`, run by the keeper from its install
   (`keeper.splash_command`) with `--parent` set to the keeper's PID, so a
   keeper that stops takes it along, and the next keeper puts up its own.
-  It is under every other window and never takes the keyboard (s14).
+  It comes up over every other window, a click sends it behind them, and
+  it never takes the keyboard (s17).
 - **`panel/node.py`** gives the station the loading screen's PID on its
   command line, `ARM_STATION_SPLASH_PID=<pid>`, beside
   `ARM_STATION_FROM_SWITCHES=1` and for the same reason: GNOME Terminal's
@@ -3256,3 +3261,82 @@ one (`station_here`, s14).
 - **Offscreen Qt prints `This plugin does not support propagateSizeHints()` before a program's own first line.**
   A test that read one line from a piped loading screen for
   `early_splash: on` failed on it. The tests now read up to 20 lines.
+
+## 17. The loading screen over every window; a click sends it behind (BUILT 2026-12-02)
+
+**Status: built and tested offscreen, on branch `splash-on-top`, and its
+stacking measured on the OptiPlex's own desktop with a small test window.
+Not yet seen as a real loading screen from the switches.**
+
+The user, 2026-12-02: "when the key switch 1 was toggled on, and then
+swtich 2 on, the loading screen it would first pull up while it waited
+for a connection would pull up fine, but it would be behind apps".
+
+**Why it was behind.** s14 put the loading screen in the desktop's bottom
+layer (`_NET_WM_STATE_BELOW`), so that switch 2's terminal would stay
+above it. The bottom layer is under every window, so VS Code (an X11
+window here, maximized) and any other app covered it. s14 said so, and
+"asked of Mutter, not yet seen".
+
+**Why the terminal cannot simply go on top as well.** The OptiPlex's
+desktop is a Wayland session (`loginctl`: `Type=wayland`). The station
+and its loading screen are X11 windows on it (Xwayland, `DISPLAY=:0`),
+and GNOME Terminal is a Wayland window, which no other program can raise
+or keep on top.
+
+**What was built** (`ui/early_splash.py`):
+
+- **The loading screen comes up in the top layer**
+  (`WindowStaysOnTopHint`, `_NET_WM_STATE_ABOVE`), over every ordinary
+  window. It still takes no keyboard.
+- **A click anywhere on it sends every monitor's loading screen behind
+  the other windows** (`send_behind`), into the bottom layer, still up
+  and still maximized. The station still ends it as before. It is
+  changed on the window itself (`QWindow.setFlags`), which tells the
+  desktop at once; `QWidget.setWindowFlags` would hide it first. Its log
+  says `early_splash: clicked, so sent behind the other windows`, once.
+- So, **while it loads, switch 2's terminal is under the loading screen**:
+  one click on the loading screen shows it, and VS Code. A start that
+  fails ends the loading screen first, as before, and the terminal's
+  reason shows. Once the station's windows are up the loading screen has
+  gone, and the terminal is where it always was, under the station.
+- **With D-085's standing loading screen** (switch 1 on, switch 2 off),
+  a person at the computer clicks it once to get to the desktop. It
+  stays behind until it ends. The next one, after a station closes,
+  comes up on top again.
+
+### Evidence (2026-12-02, the OptiPlex)
+
+- **On the desktop itself**, with VS Code maximized over the station: a
+  `SplashWindow` from the branch, 420 x 220 px, shown for about 2 s by a
+  probe script (`xprop` on its window and on the root's
+  `_NET_CLIENT_LIST_STACKING`). Shown: `_NET_WM_STATE_ABOVE`, and the
+  stacking from the bottom read `station, station, code_code, PROBE`.
+  After `send_behind()`: `_NET_WM_STATE_BELOW`, stacking `PROBE, station,
+  station, code_code`, and the window still visible. The click itself
+  was not made on the desktop; the probe called `send_behind()` directly.
+- Both readings also had `_NET_WM_STATE_DEMANDS_ATTENTION`: Mutter's
+  mark for a window it did not give the focus to. Whether GNOME shows an
+  "is ready" notice for it on the monitors was not looked at.
+- Offscreen, `test_early_splash.py` and the two panel files: 424 passed.
+  A click on one monitor's label sends both monitors' windows into the
+  bottom layer, on the widget and on its window, and says so once.
+- Five breaks, each on a scratch copy whose unbroken run passed 424, each
+  failing the new tests: the bottom layer again (2 failed), the window
+  not told (1), the click not wired (1), no press handler (1), and no
+  once-only guard (1).
+- The whole `arm_station` suite, on the branch with `main` (`1504552`) merged in (`21e235c`), `~/arm_ws/install` linked into the worktree, domain 97: 3819 passed.
+
+### Not done, and not known
+
+- Not seen as a real loading screen from switch 1 or 2, nor a real click.
+- Whether a child clicking the loading screen at the exhibit is a
+  problem: it shows the desktop until the station's windows come up. A
+  double-click instead is a small change.
+
+### When it is live
+
+`early_splash.py` runs from `src/` when `run_station.sh --splash` starts
+it, so for that one at the next switch 2 after the merge. The keeper's
+own standing one (D-085) runs from the install, so after the build and
+the keeper's restart that D-085 needs anyway (s16, "When it is live").
