@@ -3004,6 +3004,32 @@ lines, with no `asked` read as 0. So:
   seen from here). Nothing was powered off. With the hook, the Pi no
   longer halts with switch 1 on, so it no longer needs waking this way.
 
+### What of ours is on the panel's Pi (read 2026-12-01, just before 23:51)
+
+Read on the Pi itself, each file's md5 against the repo at `8ed4462`. The
+Pi is the teammate's: change it only with the user's OK.
+
+| On the Pi | What it is | To take it off |
+|---|---|---|
+| `/home/pi/arm_panel/panel_sender.py` | The sender, md5 `9bcbd8dd...`, as `scripts/panel_sender.py` (D-084, `asked=`) | `sudo systemctl disable --now panel-sender`, then delete the folder |
+| `/home/pi/arm_panel/panel_sender.py.old` | The sender from before D-084, md5 `447c41db...` | To go back: copy it over `panel_sender.py` and `sudo systemctl restart panel-sender`. A keeper on D-084's code reads its lines (no `asked`, read as 0) |
+| `/home/pi/arm_panel/__pycache__/` | Python's byte-code cache, from some import of the sender | Goes with the folder |
+| `/etc/systemd/system/panel-sender.service`, and its link in `multi-user.target.wants/` | Starts the sender at boot with `--port 9200 --wake-pin 3 --i2c-bus 3 --wake-mac 54:bf:64:7e:ef:88 --halt`; md5 `c4551db1...`, as `scripts/panel-sender.service`. Enabled and running | `sudo systemctl disable --now panel-sender`, `sudo rm /etc/systemd/system/panel-sender.service`, `sudo systemctl daemon-reload` |
+| `/lib/systemd/system-shutdown/panel-halt-wake` | Reboots instead of halting with switch 1 on (above); root, mode 755, md5 `2da2433f...`, as `scripts/panel-halt-wake` | `sudo rm` it |
+| `/home/pi/panel_stay_on` | **Not there.** While it exists the sender never halts the Pi; s14's install had it | `touch` it again to work on the Pi without it halting under you |
+
+**Not ours, left as found:** `dtparam=i2c_arm=on` and the teammate's
+`dtoverlay=i2c-gpio,bus=3,i2c_gpio_sda=21,i2c_gpio_scl=20` in
+`/boot/config.txt` (s12, s14); `/etc/sudoers.d/010_pi-nopasswd`, the
+OS's own, which is why `sudo -n` works for `pi`; and the teammate's
+scripts in `~pi/`.
+
+**Getting in:** `pi`/`raspberry`. The OptiPlex's key is refused, so by
+password through `demo-laptop.md` s7's askpass helper, made in the
+session's scratchpad and deleted after each use. **The Pi's clock reads
+February 2022** (no clock battery, no time server on the cable), so its
+file dates mean nothing; every time in this section is the OptiPlex's.
+
 ### Evidence (2026-12-01, the OptiPlex, offscreen, the branch's worktree)
 
 - `test_startup_switches.py`, `test_station_shutdown.py`, `test_panel.py`
