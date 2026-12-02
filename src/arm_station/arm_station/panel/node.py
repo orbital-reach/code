@@ -313,18 +313,43 @@ def main(args=None, keeper=False):
         terminal = panel_keeper.TERMINAL if shutil.which(panel_keeper.TERMINAL) else None
         if station_script:
             commands['start_station'] = panel_keeper.station_command(station_script, terminal)
+            # Switch 1's loading screen, from this keeper's install (control-panel.md s16).
+            commands['show_splash'] = panel_keeper.splash_command(os.getpid())
         else:
             log.warning('station_script is not set: switch 2 will not start the station')
         run_log = Path(os.environ.get('TMPDIR', '/tmp')) / 'arm_station_keeper_runs.log'
         log.info(f'keeping switches 1 and 2: {commands}; what they start logs to {run_log}')
 
         started = []
+        # The loading screen switch 1 put up, and the screens' last
+        # command, which the power-off waits for (keeper.power_off_after).
+        splash = {'child': None}
+        last = {}
+
+        def splash_up():
+            child = splash['child']
+            return child is not None and child.poll() is None
 
         def run(action):
             if action == panel_keeper.START_STATION and starts is not None:
-                starts.start()
+                # The station takes the loading screen over, if it is up.
+                starts.start(splash['child'].pid if splash_up() else None)
+            elif action == panel_keeper.SHOW_SPLASH:
+                if station_script:
+                    splash['child'] = launch(action, commands.get(action))
+            elif action == panel_keeper.END_SPLASH:
+                if splash_up():
+                    log.info('end_splash')
+                    splash['child'].terminate()
+                splash['child'] = None
+            elif action == panel_keeper.POWER_OFF:
+                threading.Thread(
+                    target=panel_keeper.power_off_after, name='power_off', daemon=True,
+                    args=(last.get(panel_keeper.MONITORS_OFF),
+                          lambda: launch(action, commands.get(action)),
+                          panel_keeper.SCREENS_OFF_WAIT_S, log.warning)).start()
             else:
-                launch(action, commands.get(action))
+                last[action] = launch(action, commands.get(action))
 
         def launch(action, command):
             if not command:
@@ -351,8 +376,9 @@ def main(args=None, keeper=False):
         starts = None
         if station_script:
             starts = panel_keeper.StationStarts(
-                commands['start_station'] if terminal else None,
-                panel_keeper.station_command(station_script),
+                lambda term, splash_pid: panel_keeper.station_command(
+                    station_script, term, splash_pid),
+                terminal,
                 lambda command: launch(panel_keeper.START_STATION, command),
                 log.warning)
 
@@ -413,7 +439,8 @@ def main(args=None, keeper=False):
             running = station_running(now)
             for action in keeps.step(switches, running, now=now,
                                      asked=bool(reading.asked),
-                                     closed_by_switch=station['closed_by_switch']):
+                                     closed_by_switch=station['closed_by_switch'],
+                                     splash_up=splash_up()):
                 run(action)
             if not running and station['closed_by_switch']:
                 # Read once, at the close it was left for.
