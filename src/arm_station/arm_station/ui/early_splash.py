@@ -34,7 +34,7 @@ import signal
 import sys
 import time
 
-from PyQt5.QtCore import QEvent, QTimer
+from PyQt5.QtCore import QEvent, Qt, QTimer
 from PyQt5.QtGui import QGuiApplication
 from PyQt5.QtWidgets import QApplication, QVBoxLayout, QWidget
 
@@ -68,6 +68,13 @@ class SplashWindow(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle(WINDOW_TITLE)
+        # Under every ordinary window (_NET_WM_STATE_BELOW), so the
+        # terminal switch 2 starts the station in stays on top of it, and
+        # the station's windows come up over it, whatever the desktop does
+        # with focus. And it never takes the keyboard, so Ctrl-C reaches
+        # that terminal. Asked of the desktop; seen on the monitors: not yet.
+        self.setWindowFlag(Qt.WindowStaysOnBottomHint, True)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.splash = SplashScreen()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)

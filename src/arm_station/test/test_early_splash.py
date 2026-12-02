@@ -46,6 +46,14 @@ def test_it_is_the_stations_own_splash(qapp):
     assert {'ARM STATION', 'PLEASE WAIT', stations._message.text()} <= labels
 
 
+def test_it_lies_under_every_window_and_takes_no_keyboard(qapp):
+    """So the terminal switch 2 opens stays on top, and Ctrl-C reaches it."""
+    from PyQt5.QtCore import Qt
+    window = early_splash.SplashWindow()
+    assert window.windowFlags() & Qt.WindowStaysOnBottomHint
+    assert window.testAttribute(Qt.WA_ShowWithoutActivating)
+
+
 def test_one_window_on_each_monitor_left_to_right(qapp):
     windows = early_splash.show_on([FakeScreen(1920), FakeScreen(0), FakeScreen(3840)])
     try:
@@ -215,10 +223,144 @@ def test_station_app_hands_over_its_own_windows():
 # --- switch 2 asks for it ----------------------------------------------------
 
 
+FLAG = f'{panel_keeper.STARTED_ENV}=1'
+
+
 def test_switch_2_starts_the_station_with_its_loading_screen():
     assert panel_keeper.station_command('/ws/scripts/run_station.sh') == [
-        '/ws/scripts/run_station.sh', '--splash']
+        'env', FLAG, '/ws/scripts/run_station.sh', '--splash']
     assert panel_keeper.station_command('') is None
+
+
+def test_in_a_terminal_window_as_the_icon_does():
+    """The user, 2026-12-01: the little startup terminal back."""
+    assert panel_keeper.station_command('/ws/scripts/run_station.sh', 'gnome-terminal') == [
+        'gnome-terminal', '--working-directory=/ws', '--',
+        'env', FLAG, '/ws/scripts/run_station.sh', '--splash']
+
+
+class Client:
+    """A terminal's client: still running (None) or exited with a code."""
+
+    def __init__(self, code=None):
+        self.code = code
+
+    def poll(self):
+        return self.code
+
+
+class Starts:
+    IN_TERMINAL, STRAIGHT = ['term', '--', 'x'], ['x']
+
+    def __init__(self, terminal=True, client=None):
+        self.launched, self.said = [], []
+        self.client = Client() if client is None else client
+
+        def launch(command):
+            self.launched.append(command)
+            if command is self.IN_TERMINAL:
+                return self.client
+            return Client()
+        self.starts = panel_keeper.StationStarts(
+            self.IN_TERMINAL if terminal else None, self.STRAIGHT, launch, self.said.append)
+
+
+def test_a_terminal_that_opens_is_the_only_start():
+    s = Starts()
+    s.starts.start()
+    s.starts.check()                 # the client still asking
+    s.client.code = 0
+    s.starts.check()
+    s.starts.check()
+    assert s.launched == [Starts.IN_TERMINAL]
+    assert s.said == []
+
+
+@pytest.mark.parametrize('code', [1, 127, -15])
+def test_a_terminal_that_does_not_open_starts_it_straight_once(code):
+    s = Starts()
+    s.starts.start()
+    s.client.code = code
+    s.starts.check()
+    s.starts.check()
+    assert s.launched == [Starts.IN_TERMINAL, Starts.STRAIGHT]
+    assert f'exit {code}' in s.said[0]
+
+
+def test_a_terminal_that_cannot_be_started_starts_it_straight_at_once():
+    s = Starts()
+    s.client = None
+    s.starts._launch = lambda command: (s.launched.append(command)
+                                        or (None if command is Starts.IN_TERMINAL else Client()))
+    s.starts.start()
+    assert s.launched == [Starts.IN_TERMINAL, Starts.STRAIGHT]
+    assert 'could not be started' in s.said[0]
+
+
+def test_no_terminal_here_starts_it_straight():
+    s = Starts(terminal=False)
+    s.starts.start()
+    s.starts.check()
+    assert s.launched == [Starts.STRAIGHT]
+
+
+def test_each_start_watches_only_its_own_terminal():
+    """A second start (switch 2 off and on) after a terminal that opened."""
+    s = Starts()
+    s.starts.start()
+    s.client.code = 0
+    s.starts.check()
+    s.client = Client()
+    s.starts.start()
+    s.client.code = 1
+    s.starts.check()
+    assert s.launched == [Starts.IN_TERMINAL, Starts.IN_TERMINAL, Starts.STRAIGHT]
+
+
+def test_the_keeper_starts_through_them():
+    text = (Path(panel_keeper.__file__).parent / 'node.py').read_text(encoding='utf-8')
+    assert ("terminal = panel_keeper.TERMINAL if shutil.which(panel_keeper.TERMINAL) else None"
+            in text)
+    assert ("commands['start_station'] = panel_keeper.station_command(station_script, terminal)"
+            in text)
+    assert len(re.findall(r'^ {16}starts\.start\(\)$', text, re.M)) == 1
+    assert len(re.findall(r'^ {20}starts\.check\(\)$', text, re.M)) == 1
+
+
+def test_the_flag_reaches_a_station_whose_terminal_gives_it_no_environment(tmp_path):
+    """A stand-in terminal runs what follows `--` with an EMPTY environment
+    and returns, as a terminal's server starts its window's program with
+    its own: the station still learns a switch started it, and is the
+    shell the keeper's station_here looks for."""
+    out = tmp_path / 'seen'
+    launcher = tmp_path / 'zz_terminal_probe.sh'
+    first = (WS_ROOT / 'scripts' / 'run_station.sh').read_text(encoding='utf-8').splitlines()[0]
+    launcher.write_text(first + f'\necho "flag=${{{panel_keeper.STARTED_ENV}:-}} args=$*" > "{out}"'
+                        '\nsleep 30\n')
+    launcher.chmod(0o755)
+    terminal = tmp_path / 'fake-terminal'
+    terminal.write_text('#!/bin/sh\n'
+                        'while [ "$1" != "--" ]; do shift; done; shift\n'
+                        'env -i PATH=/usr/bin:/bin setsid "$@" > /dev/null 2>&1 < /dev/null &\n'
+                        'exit 0\n')
+    terminal.chmod(0o755)
+    command = panel_keeper.station_command(str(launcher), str(terminal))
+    env = {k: v for k, v in os.environ.items() if k != panel_keeper.STARTED_ENV}
+    assert subprocess.run(command, env=env, timeout=10).returncode == 0
+    from arm_station.panel import node as panel_node
+    try:
+        assert wait_until(lambda: out.exists() and out.read_text().strip(), 5)
+        assert out.read_text().strip() == 'flag=1 args=--splash'
+        assert wait_until(lambda: panel_node.launcher_running(script=launcher.name), 5)
+    finally:
+        for cmdline in Path('/proc').glob('[0-9]*/cmdline'):
+            try:
+                args = cmdline.read_bytes().split(b'\0')
+            except OSError:
+                continue
+            if len(args) > 1 and args[1] == str(launcher).encode():
+                os.kill(int(cmdline.parent.name), signal.SIGKILL)
+    assert wait_until(lambda: not panel_node.launcher_running(script=launcher.name), 5)
 
 
 # --- run_station.sh's block, as real processes --------------------------------

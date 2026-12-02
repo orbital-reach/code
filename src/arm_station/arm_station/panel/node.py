@@ -50,6 +50,7 @@ thread of its own; the link stays on this one.
 import os
 from pathlib import Path
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -309,8 +310,9 @@ def main(args=None, keeper=False):
             defaults['monitors_off'] = f'{shlex.quote(monitors_script)} off'
         commands = read_keeper(path, defaults)
         station_script = node.declare_parameter('station_script', '').value
+        terminal = panel_keeper.TERMINAL if shutil.which(panel_keeper.TERMINAL) else None
         if station_script:
-            commands['start_station'] = panel_keeper.station_command(station_script)
+            commands['start_station'] = panel_keeper.station_command(station_script, terminal)
         else:
             log.warning('station_script is not set: switch 2 will not start the station')
         run_log = Path(os.environ.get('TMPDIR', '/tmp')) / 'arm_station_keeper_runs.log'
@@ -319,9 +321,14 @@ def main(args=None, keeper=False):
         started = []
 
         def run(action):
-            command = commands.get(action)
+            if action == panel_keeper.START_STATION and starts is not None:
+                starts.start()
+            else:
+                launch(action, commands.get(action))
+
+        def launch(action, command):
             if not command:
-                return
+                return None
             log.info(f'{action}: {" ".join(command)}')
             # A station started here is told so: it counts switch 1 or 2
             # first seen off as turned off (control-panel.md s15).
@@ -330,15 +337,30 @@ def main(args=None, keeper=False):
                 env = dict(os.environ, **{panel_keeper.STARTED_ENV: '1'})
             try:
                 with open(run_log, 'a', encoding='utf-8') as out:
-                    started.append(subprocess.Popen(
+                    child = subprocess.Popen(
                         command, stdout=out, stderr=subprocess.STDOUT,
-                        stdin=subprocess.DEVNULL, start_new_session=True, env=env))
+                        stdin=subprocess.DEVNULL, start_new_session=True, env=env)
             except OSError as error:
                 log.error(f'{action} failed: {error}')
+                return None
+            started.append(child)
+            return child
+
+        # Switch 2's start in a terminal window, as the icon's, and
+        # straight where no terminal opens (keeper.StationStarts).
+        starts = None
+        if station_script:
+            starts = panel_keeper.StationStarts(
+                commands['start_station'] if terminal else None,
+                panel_keeper.station_command(station_script),
+                lambda command: launch(panel_keeper.START_STATION, command),
+                log.warning)
 
         def station_running(now):
             if station['checked'] is None or now - station['checked'] >= STATION_CHECK_S:
                 station['checked'] = now
+                if starts is not None:
+                    starts.check()
                 # Reap what this started, so a closed station is not a zombie.
                 started[:] = [child for child in started if child.poll() is None]
                 station['running'] = (node.count_publishers(startup.LIGHTS_TOPIC) > 0

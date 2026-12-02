@@ -90,9 +90,70 @@ def closed_by_switch_path(uid=None, run_base='/run/user') -> Path:
 SPLASH_FLAG = '--splash'
 
 
-def station_command(station_script: str):
-    """What switch 2 runs to start the station, or None with no script."""
-    return [station_script, SPLASH_FLAG] if station_script else None
+# The window switch 2's station starts in, as the desktop icon's
+# Terminal=true gives it one (GNOME Terminal on the OptiPlex: the journal's
+# app-org.gnome.Terminal slice; x-terminal-emulator there is Terminator).
+# The user, 2026-12-01, wanted "the little startup terminal" back.
+TERMINAL = 'gnome-terminal'
+
+
+def station_command(station_script: str, terminal=None):
+    """What switch 2 runs to start the station, or None with no script.
+
+    In `terminal`'s window when one is given, as the icon's: the start's
+    lines to watch, Ctrl-C to close it, and a failed start's reason held
+    until Enter (run_station.sh's hold_window, which holds only on a
+    terminal). STARTED_ENV goes on the command line as well as in the
+    environment node.py gives it: the window's program is started by the
+    terminal's server, whose environment is not this one's.
+    """
+    if not station_script:
+        return None
+    command = ['env', f'{STARTED_ENV}=1', station_script, SPLASH_FLAG]
+    if terminal:
+        workspace = Path(station_script).resolve().parent.parent
+        return [terminal, f'--working-directory={workspace}', '--', *command]
+    return command
+
+
+class StationStarts:
+    """Switch 2's start: in a terminal window, and straight if none opens.
+
+    The terminal's client exits once it has asked for its window, 0 if
+    the window opened. Anything else, and the station is started without
+    a window, as it was before 2026-12-01: a switch must never do nothing
+    for want of a terminal.
+    """
+
+    def __init__(self, in_terminal, straight, launch, say):
+        self._in_terminal = in_terminal       # a command, or None: no terminal here
+        self._straight = straight
+        self._launch = launch                 # command -> a Popen, or None if it failed
+        self._say = say
+        self._client = None
+
+    def start(self) -> None:
+        self._client = None
+        if self._in_terminal:
+            self._client = self._launch(self._in_terminal)
+            if self._client is not None:
+                return
+            self._say('the terminal could not be started: starting the station without one')
+        self._launch(self._straight)
+
+    def check(self) -> None:
+        """At each look at the station: a terminal that failed, and the
+        station is started straight."""
+        if self._client is None:
+            return
+        code = self._client.poll()
+        if code is None:
+            return
+        self._client = None
+        if code != 0:
+            self._say(f'the terminal did not open (exit {code}): '
+                      'starting the station without one')
+            self._launch(self._straight)
 
 
 class Keeper:

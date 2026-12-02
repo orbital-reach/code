@@ -1275,7 +1275,7 @@ the panel to go dark, then the master switch.
 | Switch | The user's words | What the station does | Where |
 |---|---|---|---|
 | 1 POWER | Wired to the panel Pi's wake pin: on wakes the Pi, which wakes the OptiPlex; off shuts the OptiPlex down, confirms, then the Pi | The Pi sends Wake-on-LAN; off, the GUI runs SHUT DOWN (with the real arm standing, a box first: below), the OptiPlex powers off once the station has closed, and the Pi halts once the OptiPlex has gone | GPIO 3, not the chips: `wake=` on the RAW line. `panel_sender.py`, `panel_keeper` |
-| 2 SCREENS | Turns the monitors on, and once they are on launches the GUI; off is a full shutdown (the user, 2026-11-18) | On: screens on, then `run_station.sh --splash`, its loading screen up at once (s14, "Switch 2's loading screen"). Off: SHUT DOWN (with the real arm standing, a box first), then the screens off | `panel_keeper`; the GUI |
+| 2 SCREENS | Turns the monitors on, and once they are on launches the GUI; off is a full shutdown (the user, 2026-11-18) | On: screens on, then `run_station.sh --splash` in a terminal window, as the icon's, its loading screen up at once (s14, "Switch 2's loading screen" and "The startup terminal back"). Off: SHUT DOWN (with the real arm standing, a box first), then the screens off | `panel_keeper`; the GUI |
 | 3 CAMERA FEED | Toggles showing the camera feed in the GUI; the cameras start with the GUI anyway | Off: every tile in the cameras window says CAMERA FEED OFF: the real cameras, the SIMULATION and LIDAR sides, and the drawings (the user, 2026-12-01; until then the real cameras' tiles only). The cameras and the twin run on | the GUI |
 | 4 LIGHTS | The lights to whatever the GUI has set; they start with the GUI anyway | Off: every strip sent dark, TEST LIGHTS too; on: what was asked for, again. The strips' plug stays on | the GUI's lighting director |
 | 5 REAL ARM | Off: the sim arm and the GUI's simulation view; on: the real arm and the camera view | On: TURN ARM ON from off, SWITCH TO REAL ARM from the screen arm; off: SWITCH TO SIMULATION. The cameras window follows the arm flown, as it already did. Acted on once per move, never retried by itself | the GUI |
@@ -1373,7 +1373,7 @@ the station's 1260x350: it fits with no scrolling.
 ```
 switch 1 on  -> GPIO 3 low -> the Pi boots -> panel_sender (its service) -> Wake-on-LAN, every 10 s
              -> the OptiPlex boots -> the desktop session -> panel_keeper connects: A steady
-switch 2 on  -> panel_keeper: xset dpms force on, then run_station.sh --splash
+switch 2 on  -> panel_keeper: xset dpms force on, then run_station.sh --splash in GNOME Terminal
              -> the loading screen at once -> the GUI's windows (it ends the loading screen) -> ready: F steady
 switch 2 off -> the GUI: SHUT DOWN -> the station closes -> panel_keeper: screens off
 switch 1 off -> the GUI: SHUT DOWN -> the station closes -> panel_keeper: systemctl poweroff
@@ -2723,6 +2723,57 @@ station open would start a second station again.
   launcher would have run `cleanup()`, whose `kill_sim.sh` sweeps every
   station process by name, the operator's included. SIGSTOP first, then
   SIGKILL for the launcher and PIDs by session for the rest.
+
+### The startup terminal back (2026-12-01)
+
+The user: "i also dont see teh little startup terminal anymore that i
+always crl c at", and then "yes i want termal back". That terminal was
+the desktop icon's (`Terminal=true`): the user journal has
+`app-org.gnome.Terminal.slice` until the power-off of 20:53 and no
+terminal since, every start after it having come from the switches,
+which the keeper ran with no window. Ctrl-C there ends `run_station.sh`,
+whose cleanup closes the station: not SHUT DOWN, as from the icon
+(read from `cleanup()`: it stops processes and switches no plug).
+
+**What was built.**
+
+- `keeper.station_command(script, 'gnome-terminal')`: `gnome-terminal
+  --working-directory=<workspace> -- env ARM_STATION_FROM_SWITCHES=1
+  run_station.sh --splash`. GNOME Terminal by name: it is what the icon's
+  window was, and `x-terminal-emulator` here is Terminator. The switch
+  flag goes on the command line as well as in the environment, as the
+  window's program is started by the terminal's server, not the keeper.
+  In a terminal, `hold_window` holds a failed start's reason until Enter,
+  as from the icon.
+- `keeper.StationStarts`: the terminal first; if its client cannot be
+  started, or exits non-zero (the window did not open), the station is
+  started without one, as before, so switch 2 never does nothing for want
+  of a terminal. No `gnome-terminal` on the machine: started without one.
+- The loading screen is put in the desktop's bottom layer
+  (`WindowStaysOnBottomHint`, `_NET_WM_STATE_BELOW`) and takes no
+  keyboard (`WA_ShowWithoutActivating`): the terminal stays on top of it,
+  and Ctrl-C reaches the terminal. **Asked of Mutter, not yet seen.** In
+  the bottom layer it is also under any other window, VS Code on this
+  OptiPlex included.
+
+**Evidence, offscreen.** `test_early_splash.py`, 11 new (34): the command
+with and without a terminal; `StationStarts` with a client still asking,
+one that exited 0, three non-zero codes, one that could not be started,
+no terminal, and a second start after a first; the keeper's calls; the
+window's flag and attribute; and a stand-in terminal that runs what
+follows `--` with an EMPTY environment and returns: the stand-in launcher
+(first line read from `run_station.sh`) printed `flag=1 args=--splash`,
+and `launcher_running` found it. Negative controls on scratch copies,
+the unbroken one first (34 passed): no fallback on a failed exit (4
+failed), the flag only in the environment (3), the bottom hint out (1),
+the keeper not checking its terminal (1), no fallback when the terminal
+cannot start (1). The whole `arm_station` suite in the worktree: 3767
+passed.
+
+**Not tried:** a real GNOME Terminal opened by the keeper; whether Mutter
+keeps the terminal above the loading screen; whether GNOME Terminal's
+"When command exits" closes the window after a station closed, as it
+does for the icon's.
 
 ### Not done
 
