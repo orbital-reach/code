@@ -2365,8 +2365,60 @@ be set up. The teammate's own scripts in `~pi` are untouched.
   user turned it on with `sudo` (`AutomaticLoginEnable = true`,
   `AutomaticLogin = orbitalreach`, lines 10 and 11); not yet seen at a
   boot.
-- **Not tried**: switch 1 off and on, end to end. Off powers the OptiPlex
-  down, which ends any session on it.
+- **Switch 1 end to end**: next section.
+
+### Switch 1 end to end (2026-12-01, 20:53 to 21:02)
+
+The user turned switch 1 off, then on. The Pi has no clock of its own (its
+journal reads February 2022), so its times below are its uptime, mapped to
+the OptiPlex's clock by `/proc/uptime` read over SSH (to within 0.7 s).
+
+- **Off worked.** The OptiPlex powered off at 20:53:27
+  (`systemd-logind: The system will power off now!`, and no power-key
+  line). The keeper's own log was in `/tmp`, emptied at the next boot, so
+  its `power_off` line was not read; its transient unit was stopped by the
+  power-off at 20:53:28. How the station's SHUT DOWN ended was not asked.
+  The Pi then halted itself: `switch 1 is off and the station has gone:
+  halting`.
+- **One more Pi boot, with switch 1 reading off** (`switch 1 on GPIO 3:
+  off`), halted 20 s later by the rule for nobody connecting. What woke it
+  was not asked.
+- **On: the Pi booted at 20:57:27 with switch 1 on, and its cable had no
+  link for 2 minutes**: `eth0: waiting for carrier` until 20:59:38. With
+  no link it had no address, and every wake packet failed, 17 of them:
+
+  ```
+  wake-on-LAN not sent: [Errno 101] Network is unreachable
+  ```
+
+  The link came at 20:59:38 and dropped four times in the next 32 s
+  (very likely the OptiPlex's firmware and then its kernel resetting the
+  port, inferred). Each drop restarted dhcpcd's wait, so the fallback
+  address was chosen three times and in use only at 21:00:21 (`using
+  static address 192.168.0.73/24`), and the first packet went at
+  21:00:29, `by 192.168.0.255`.
+- **The OptiPlex woke before any packet went.** Its first journal line is
+  21:00:02 and `eno1: NIC Link is Up` 21:00:10; the Pi's link at 20:59:38
+  is very likely its firmware starting. So something else switched it on,
+  very likely its power button, as the instructions said after about two
+  minutes (inferred, not asked).
+- **So with the OptiPlex off, `eno1` had no power**: a port armed for
+  Wake-on-LAN keeps its link. `Wake-on: g` and NetworkManager's `magic`
+  are the operating system's half; whether the port is powered while off
+  is the BIOS's (on a Dell, its Wake on LAN and Deep Sleep Control
+  settings: not read here, inferred). The check after a change: the Pi's
+  `dhcpcd ... eth0: carrier acquired` while the OptiPlex is off, or the
+  port's light.
+- **Automatic login worked**: 21:00:07, `gdm-autologin ... session opened
+  for user orbitalreach`, with `gkr-pam: couldn't unlock the login
+  keyring` (no password at an automatic login: anything that wants the
+  keyring will ask for it).
+- **The keeper, from its autostart, connected at 21:02:11**, two minutes
+  after the login: its wait for the Fast DDS profile's address, with the
+  Archer's adapter unplugged. It found switch 2 on, ran `monitors.sh on`
+  (no `ddcutil`) and `run_station.sh`, which built the workspace first
+  (`src/` had changed); the station's nodes started at 21:02:19 and RViz
+  at 21:02:46.
 
 ### Not done
 
@@ -2383,8 +2435,8 @@ be set up. The teammate's own scripts in `~pi` are untouched.
   otherwise: the map is tested offscreen only.~~ **Changed the same
   evening:** the user flew the screen arm from the panel through the
   station opened from the icon, and switch 2 opened and closed it (above).
-- Switch 1 end to end, automatic login on the OptiPlex, and whether it
-  wakes to the Pi's packet (above).
+- Waking the OptiPlex from off: its port had no power (above, "Switch 1
+  end to end"). The BIOS, then the test again.
 - The Pi's lights: the sender drives none until the 595 pins are checked.
 - FORCE SHUT DOWN and SHUT DOWN ANYWAY from the panel: the PIN is typed.
   An on-screen keypad the sticks can press is waiting on the user's
@@ -2431,3 +2483,37 @@ be set up. The teammate's own scripts in `~pi` are untouched.
   the first ADC read failing "in every run" (4 of 6 recordings), and the
   Archer "not cabled that day" (one look, at 13:57). Count from the whole
   log, and say when a look was taken.
+- **A Wake-on-LAN port that is off shows no link: read the far end.**
+  `Wake-on: g` and `magic` were set, and the Pi's `waiting for carrier`
+  for two minutes said the OptiPlex's port had no power at all. The
+  operating system arms a port; whether it is powered while off is the
+  BIOS's.
+- **A wake packet needs an address, and the Pi's comes after the link.**
+  With no link there is no broadcast address to send by, and the limited
+  one is unreachable with no route: `Network is unreachable` both times,
+  for different reasons. The first fix (send by every broadcast address)
+  was right for the first and could not help the second.
+- **Line two clocks up before ordering events.** The Pi's journal reads
+  2022. Its uptime, read over SSH against the OptiPlex's clock, put the
+  first wake packet 27 s after the OptiPlex had started booting, which is
+  what showed the packet had not woken it.
+- **In reach is not seen.** The standing arm's box had its buttons among
+  SCREEN MODE's targets all along; the ring was drawn on the page under
+  it. A test that the ring is on a button says nothing of where it is
+  drawn: the new test asserts the box's own overlay too.
+- **Name the box from the user's words.** "The one generated because the
+  arm is still booting" was the standing arm's box, the one a booting arm
+  causes; it was first told to the user as the PIN box, from the earlier
+  "force shut down" in their message.
+- **`xwd` of a freshly opened dialog showed what was behind it**, with
+  SCREEN MODE on and with it off (the control run): no evidence either
+  way. Qt's own `grab()` of the box showed the ring on Cancel.
+- **A delay timed from a check that began later is not the delay.** "17
+  seconds after SCREENS went on" was said to the user, from a loop started
+  after the keeper's log line had been read; corrected the next message.
+- **The keeper from an assistant's shell**:
+  `systemd-run --user --unit=<name> -p KillMode=process scripts/run_panel_keeper.sh`
+  gives it the desktop's environment rather than the VS Code shell's, and
+  stopping it leaves the station it started. Asking `CanPowerOff` the
+  same way (`systemd-run --user --wait --pipe busctl call ...`) says what
+  it may do.
