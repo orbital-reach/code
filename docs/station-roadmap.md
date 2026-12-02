@@ -4415,6 +4415,21 @@ without the line.
 - [ ] At the panel: switch 6 off, the ring on the screen and the arm
   frozen; on, the sticks fly the arm; light J on only while it is off
 
+## Reads no hand could make: dropped and logged · `BUILT 2026-12-02`, never run against the panel
+
+The user: "do we need to write a catch in the software in case the panel
+board drops briefly? should we write a log for that or something?" A
+dropped link was already caught; a drop on the panel's own board was
+not: turned over, it read every input pressed (`control-panel.md` s14),
+which the station would have taken as every button pressed and every
+switch on. `panel_driver` now drops a read no hand could make (every
+input pressed, a stick two opposite ways, a knob at both ends) and logs
+each run of them, with when it began and how long it lasted.
+`control-panel.md` s19.
+
+- [ ] Live: the icon's next start builds it; then restart the computer, for the keeper
+- [ ] Turn the panel over, or flex it, with it running, and find the line in the log
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

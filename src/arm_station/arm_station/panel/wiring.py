@@ -197,6 +197,37 @@ def parse_line(line: str):
                    asked=int(asked) if asked is not None else None)
 
 
+def impossible(wiring: Wiring, reading: Reading):
+    """Why no hand on the panel could have made this reading, or None.
+
+    Every input pressed, a stick pushed two opposite ways, or a 3-way knob
+    at both ends: a fault in the reading, not the controls, and nothing in
+    the line can be trusted (control-panel.md s19). On 2026-12-01 the panel
+    turned over read all 40 inputs pressed for between 40 ms and 0.9 s, and
+    with the board flexed every input after IR5's own eight (s14), which
+    the sticks on IR2-IR4 give away here. A line of the wrong length is
+    `PanelReader.joy`'s to refuse, so it is None here.
+    """
+    if len(reading.bits) != wiring.inputs:
+        return None
+    if all(b == wiring.pressed for b in reading.bits):
+        return 'every input pressed'
+
+    def down(position):
+        return reading.bits[position] == wiring.pressed
+
+    found = []
+    for name, pins in wiring.sticks.items():
+        ways = [f'{one} and {other}' for one, other in (('up', 'down'), ('left', 'right'))
+                if down(pins[one]) and down(pins[other])]
+        if ways:
+            found.append(f'stick {name} {", ".join(ways)} at once')
+    for name, (left, right) in wiring.knobs.items():
+        if down(left) and down(right):
+            found.append(f'the {name} knob at both ends')
+    return '; '.join(found) or None
+
+
 def lights_line(wiring, patterns: dict) -> str:
     """The LIGHTS line for the Pi: each output's pattern, OR1's QA first.
 
@@ -431,6 +462,13 @@ class PanelReader:
     def restart(self) -> None:
         """A new connection: the Pi's knob count starts again from 0."""
         self._knobs = {}
+
+    def skip(self) -> None:
+        """A line not used, a read `impossible()` refused: the knob counts
+        again from the next good line, so what the Pi counted through the
+        bad read is not taken as a turn."""
+        for state in self._knobs.values():
+            state['count'] = None
 
     def joy(self, reading: Reading, now: float | None = None):
         """(axes, buttons) lists, or None for a line of the wrong length."""

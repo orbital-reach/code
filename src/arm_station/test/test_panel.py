@@ -304,6 +304,80 @@ def test_a_raw_line_parses(reader):
     assert reading.enc == -12 and reading.enc_missed == 4
 
 
+# --- reads no hand could make (control-panel.md s19) ---------------------------
+
+def bits_line(bits):
+    return f'RAW seq=0 bits={"".join(bits)} adc={BOTTOM_MV},{BOTTOM_MV},{BOTTOM_MV}'
+
+
+def why(wired, text):
+    return pw.impossible(wired[0], pw.parse_line(text))
+
+
+def test_every_input_pressed_is_no_hands_doing(wired):
+    """The panel turned over, 2026-12-01: all 40 LOW for 40 ms to 0.9 s (s14)."""
+    assert why(wired, bits_line('0' * 40)) == 'every input pressed'
+
+
+def test_the_flexed_boards_read_is_no_hands_doing(wired):
+    """s14's board-flex fault: IR5's own eight right (here switches 2-5 on,
+    the knobs in the middle), every input after them pressed. The sticks,
+    on IR2-IR4, give it away."""
+    bits = ['1'] * 8 + ['0'] * 32
+    for pin in ('IR5.H', 'IR5.E', 'IR5.G', 'IR5.F'):
+        bits[position(pin)] = '0'
+    both = 'up and down, left and right at once'
+    assert why(wired, bits_line(bits)) == f'stick j1 {both}; stick j2 {both}; stick j3 {both}'
+
+
+@pytest.mark.parametrize('chip, caught', [
+    ('IR5', 'the head knob at both ends; the mode knob at both ends'),
+    ('IR4', 'stick j3 up and down, left and right at once'),
+    ('IR3', 'stick j1 up and down, left and right at once'),
+    ('IR2', 'stick j2 up and down, left and right at once'),
+    ('IR1', None),
+])
+def test_one_chip_all_pressed_is_caught_where_it_holds_a_stick_or_the_knobs(wired, chip, caught):
+    """s12's IR1 with its load pin loose read all eight pressed. IR1 holds
+    the gripper's two buttons, forward and backward and the encoder: all of
+    them a hand can press at once, so that one is not caught."""
+    assert why(wired, line(*(f'{chip}.{letter}' for letter in 'ABCDEFGH'))) == caught
+
+
+@pytest.mark.parametrize('stick', sorted(MEASURED_STICKS))
+def test_a_stick_two_opposite_ways_is_no_hands_doing_and_a_diagonal_is(wired, stick):
+    up, down, left, right = MEASURED_STICKS[stick]
+    assert why(wired, line(up, down)) == f'stick {stick} up and down at once'
+    assert why(wired, line(left, right)) == f'stick {stick} left and right at once'
+    for diagonal in ((up, left), (up, right), (down, left), (down, right)):
+        assert why(wired, line(*diagonal)) is None, diagonal
+
+
+@pytest.mark.parametrize('knob', sorted(MEASURED_KNOBS))
+def test_a_knob_at_both_ends_is_no_hands_doing(wired, knob):
+    assert why(wired, line(*MEASURED_KNOBS[knob])) == f'the {knob} knob at both ends'
+
+
+def test_a_busy_panel_is_still_a_hands_doing(wired, reader):
+    """Every button and switch at once, every stick on a diagonal, each knob
+    at one end, the encoder's pins both low: a lot, but all of it a hand's.
+    And at rest, nothing pressed at all."""
+    pins = (list(MEASURED_BUTTONS.values()) + list(MEASURED_KNOB)
+            + [p for up, down, left, right in MEASURED_STICKS.values() for p in (up, left)]
+            + [left for left, right in MEASURED_KNOBS.values()])
+    assert len(pins) == len(set(pins)) == 15 + 2 + 6 + 2
+    assert why(wired, line(*pins)) is None
+    assert why(wired, line()) is None
+    # Read as it is: every button held (switch 6 is flipped, so not it).
+    buttons = set(MEASURED_BUTTONS) - {'switch_6'}
+    assert buttons <= held(wired, *reader.joy(pw.parse_line(line(*pins))))[0]
+
+
+def test_a_line_of_the_wrong_length_is_left_to_the_reader(wired, reader):
+    assert why(wired, 'RAW seq=1 bits=0000 adc=1,2,3') is None
+    assert reader.joy(pw.parse_line('RAW seq=1 bits=0000 adc=1,2,3')) is None
+
+
 # --- the knob ------------------------------------------------------------------
 
 def test_the_driver_tells_the_pi_where_the_knob_is(wired):
@@ -346,6 +420,17 @@ def test_no_count_means_no_turn(wired, reader):
     knob_held(wired, reader, 0, 0.0)
     assert knob_held(wired, reader, None, 1.0) == []
     assert knob_held(wired, reader, 8, 1.1) == []                # a baseline again
+
+
+def test_a_skipped_line_starts_the_knobs_count_again(wired, reader):
+    """What the Pi counted through a bad read is not a turn (s19)."""
+    unskipped = pw.PanelReader(*wired)
+    knob_held(wired, unskipped, 0, 0.0)
+    assert knob_held(wired, unskipped, 4, 1.0) == ['knob_cw']    # without it, a turn
+    knob_held(wired, reader, 0, 0.0)
+    reader.skip()
+    assert knob_held(wired, reader, 4, 1.0) == []                # a baseline again
+    assert knob_held(wired, reader, 6, 1.1) == ['knob_cw']
 
 
 def panel_data(**changes):
@@ -1169,6 +1254,171 @@ def test_lost_lines_are_counted_across_the_wrap():
     counter.restart()
     counter.saw(100)
     assert counter.lost == 2
+
+
+# --- bad reads: dropped, and logged (control-panel.md s19) -------------------------
+
+WALL = 1764707190.125      # what BadReads is told the wall clock says
+
+
+def bad_run(watch, reasons, start=10.0, every=0.02):
+    """Feed one line a step; what it logged, and the time after the last."""
+    logged, now = [], start
+    for reason in reasons:
+        logged += watch.step(reason, now)
+        now += every
+    return logged, now
+
+
+def test_a_short_run_is_one_line_when_it_ends():
+    watch = panel_node.BadReads(wall=lambda: WALL)
+    assert bad_run(watch, [None] * 5)[0] == []
+    logged, now = bad_run(watch, ['every input pressed'] * 15)
+    assert logged == []                                       # nothing while it lasts
+    logged = watch.step(None, now)
+    assert logged == [f'the panel read what no hand can make from '
+                      f'{panel_node.clock_time(WALL)} for 0.30 s (15 lines, none used), '
+                      'until it read right again: every input pressed']
+    assert watch.step(None, now + 0.02) == [] and watch.runs == 1
+
+
+def test_the_clock_time_has_its_milliseconds():
+    assert panel_node.clock_time(WALL).endswith('.125')
+    assert panel_node.clock_time(WALL) == time.strftime(
+        '%H:%M:%S', time.localtime(WALL)) + '.125'
+
+
+def test_a_run_that_stays_is_logged_while_it_stays_once():
+    watch = panel_node.BadReads(wall=lambda: WALL)
+    logged, now = bad_run(watch, ['every input pressed'] * 100)    # 2 s
+    assert len(logged) == 1, logged
+    assert logged[0].startswith(f'the panel has read what no hand can make since '
+                                f'{panel_node.clock_time(WALL)}, 1.0 s: every input pressed.')
+    assert 'for 2.00 s (100 lines, none used)' in watch.step(None, now)[0]
+
+
+def test_a_run_says_each_kind_it_held_and_counts_past_three():
+    watch = panel_node.BadReads(wall=lambda: WALL)
+    _, now = bad_run(watch, ['a', 'b', 'a', 'c', 'd', 'e'])
+    assert watch.step(None, now)[0].endswith(': a; b; c; and 2 other kinds')
+
+
+def test_a_run_cut_by_the_link_is_logged_then():
+    watch = panel_node.BadReads(wall=lambda: WALL)
+    _, now = bad_run(watch, ['every input pressed'] * 3)
+    assert watch.end(now, until='the link dropped')[0].endswith(
+        '(3 lines, none used), until the link dropped: every input pressed')
+    assert watch.end(now) == []
+
+
+def test_bad_reads_are_counted_with_the_lines():
+    counter = panel_node.LineCounter()
+    counter.saw(1)
+    counter.saw(2)
+    counter.ignored += 1
+    assert str(counter) == '2 lines, 0 lost, 0 not understood, 1 ignored as bad reads'
+
+
+# A listener on the driver's topic, printing each message's buttons. In a
+# process of its own, with the driver's environment, so the two find each
+# other as the driver finds the GUI.
+LISTENER = '''
+import sys
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import Joy
+rclpy.init()
+node = Node('panel_bad_read_listener')
+node.create_subscription(
+    Joy, sys.argv[1], lambda m: print(''.join(map(str, m.buttons)), flush=True),
+    qos_profile_sensor_data)
+rclpy.spin(node)
+'''
+BAD_LINES = 15
+
+
+def test_the_driver_publishes_no_bad_read_and_logs_it(tmp_path):
+    """A real panel_driver, fed by a local fake panel: good lines, then
+    BAD_LINES with every input LOW (the panel turned over, s14), then good
+    again, while a listener prints every message it publishes. No message
+    holds the big Help / Freeze button, which every bad line presses, and
+    the driver's log says the run's length in lines. Private domain, and
+    nothing here would reach the arm: the GUI reads this topic, not teleop."""
+    big = pw.load()[2]['big']
+    server = socket.socket()
+    server.bind(('127.0.0.1', 0))
+    server.listen(1)
+    heard, after = [], {}
+    sent_bad, done = threading.Event(), threading.Event()
+
+    def serve():
+        conn, _ = server.accept()
+        seq = 0
+
+        def send(text):
+            nonlocal seq
+            conn.sendall((text.replace('seq=0', f'seq={seq}', 1) + '\n').encode('ascii'))
+            seq += 1
+            time.sleep(0.02)
+        with conn:
+            try:
+                while len(heard) < 5 and not done.is_set():      # the listener hears it
+                    send(line())
+                for _ in range(BAD_LINES):
+                    send(bits_line('0' * 40))
+                after['from'] = len(heard)
+                sent_bad.set()
+                while not done.is_set():
+                    send(line())
+            except OSError:
+                return
+    threading.Thread(target=serve, daemon=True).start()
+
+    (tmp_path / 'arm_station').mkdir()
+    (tmp_path / 'arm_station' / 'panel.toml').write_text(
+        f'host = "127.0.0.1"\nport = {server.getsockname()[1]}\n', encoding='utf-8')
+    # Its log in tmp_path, not ~/.ros/log: a search there for a real
+    # panel's bad reads must not find this test's (control-panel.md s19).
+    env = dict(os.environ, XDG_CONFIG_HOME=str(tmp_path), ROS_DOMAIN_ID='89',
+               ROS_AUTOMATIC_DISCOVERY_RANGE='LOCALHOST',
+               ROS_LOG_DIR=str(tmp_path / 'ros_log'))
+    env.pop('FASTRTPS_DEFAULT_PROFILES_FILE', None)
+    import arm_station
+    here = Path(arm_station.__file__).resolve().parents[1]
+    listener = subprocess.Popen([sys.executable, '-c', LISTENER, panel_node.TOPIC],
+                                cwd=here, env=env, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, text=True)
+
+    def listen():
+        for text in iter(listener.stdout.readline, ''):
+            heard.append(text)
+    threading.Thread(target=listen, daemon=True).start()
+    driver = 'import sys; from arm_station.panel import node; sys.exit(node.main())'
+    proc = subprocess.Popen(
+        [sys.executable, '-c', driver],
+        cwd=here, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        assert sent_bad.wait(30), f'the listener heard {len(heard)} messages'
+        end = time.monotonic() + 10
+        while len(heard) < after['from'] + 10 and time.monotonic() < end:
+            time.sleep(0.05)
+        proc.send_signal(signal.SIGINT)
+        _, err = proc.communicate(timeout=5)
+    finally:
+        done.set()
+        server.close()
+        for child in (proc, listener):
+            if child.poll() is None:
+                child.kill()
+        listener.wait(timeout=5)
+    assert proc.returncode == 0, err
+    assert len(heard) >= after['from'] + 10, (len(heard), after)   # heard on both sides
+    assert [m for m in heard if m.strip()[big] != '0'] == []
+    said = f'({BAD_LINES} lines, none used), until it read right again: every input pressed'
+    assert said in err, err
+    logs = list((tmp_path / 'ros_log').glob('*.log'))
+    assert any(said in f.read_text(encoding='utf-8') for f in logs), logs
 
 
 # --- the Pi's end: its line is the one the station reads -----------------------------
