@@ -11,6 +11,8 @@ the two agree, against the GENERATED URDF:
   - fully open, the jaws are where the STEP draws them;
   - fully closed, the gripping faces meet on the centreline, as in Elephant's
     photos;
+  - the team's half digger, which can be fitted in the fins' place
+    (`fingers` in the YAML), closes the same way, and its boxes hold it too;
 
 and the three things the rest of the stack relies on: the hardware interface
 has exactly one command DOF, the guard can see the jaws wherever they are,
@@ -35,6 +37,10 @@ SHARE = pathlib.Path(get_package_share_directory('arm_description'))
 GRIPPER_LINKS = ('gripper_base', 'gripper_finger_left', 'gripper_finger_right')
 JAWS = (('gripper_joint', 'gripper_finger_left', 'finger_left.stl'),
         ('gripper_mirror_joint', 'gripper_finger_right', 'finger_right.stl'))
+# Each set of fingers the gripper can wear: its meshes, (+x jaw, -x jaw), and
+# the YAML keys of its collision boxes (scripts/half_digger_from_solidworks.py).
+FINGERS = {'fin': (('finger_left.stl', 'finger_right.stl'), 'box'),
+           'half_digger': (('half_digger_left.stl', 'half_digger_right.stl'), 'digger_box')}
 
 # In Elephant's STEP, open: fingertips at x = +76.1 / -76.8 mm, 111 mm out from
 # the mounting face. Measured off the file, independently of the script.
@@ -143,11 +149,16 @@ def test_every_gripper_link_has_mass_and_guardable_collision(gripper, cfg):
     assert total + _link(robot, 'tcp').inertial.mass == pytest.approx(cfg['mass'], abs=1e-6)
 
 
-def test_the_visuals_are_the_cad_meshes(gripper):
+def _fitted(cfg):
+    """Return the (link, mesh) pairs of the gripper as the YAML has it fitted."""
+    left, right = FINGERS[cfg['fingers']][0]
+    return (('gripper_base', 'gripper_base.stl'),
+            ('gripper_finger_left', left), ('gripper_finger_right', right))
+
+
+def test_the_visuals_are_the_cad_meshes(gripper, cfg):
     robot, _ = gripper
-    for link_name, mesh in (('gripper_base', 'gripper_base.stl'),
-                            ('gripper_finger_left', 'finger_left.stl'),
-                            ('gripper_finger_right', 'finger_right.stl')):
+    for link_name, mesh in _fitted(cfg):
         filenames = [v.geometry.filename for v in _link(robot, link_name).visuals
                      if hasattr(v.geometry, 'filename')]
         assert filenames == [f'package://arm_description/meshes/flexible_gripper/{mesh}']
@@ -156,16 +167,14 @@ def test_the_visuals_are_the_cad_meshes(gripper):
         assert np.abs(tris).max() < 0.2, f'{mesh} is not in metres'
 
 
-def test_every_collision_box_contains_its_mesh(gripper):
+def test_every_collision_box_contains_its_mesh(gripper, cfg):
     """
     The guard reads the boxes, so a mesh poking out of its box is unguarded.
 
     1 mm of slack for tessellation and rounding in the YAML.
     """
     robot, _ = gripper
-    for link_name, mesh in (('gripper_base', 'gripper_base.stl'),
-                            ('gripper_finger_left', 'finger_left.stl'),
-                            ('gripper_finger_right', 'finger_right.stl')):
+    for link_name, mesh in _fitted(cfg):
         verts = _stl(mesh).reshape(-1, 3)
         inside = np.zeros(len(verts), dtype=bool)
         for c in _link(robot, link_name).collisions:
@@ -186,20 +195,64 @@ def test_fully_open_the_jaws_are_where_the_step_draws_them(gripper):
     assert right[:, 2].max() == pytest.approx(CAD_OPEN_TIP_Z, abs=1.5e-3)
 
 
-def test_fully_closed_the_gripping_faces_meet_on_the_centreline(gripper):
+@pytest.mark.parametrize('fingers', sorted(FINGERS))
+def test_fully_closed_the_gripping_faces_meet_on_the_centreline(gripper, fingers):
+    """The fins' pads, or the half digger's two open sides, as the pads did."""
     robot, _ = gripper
-    left = _in_parent(_joint(robot, 'gripper_joint'), 0.0, _stl('finger_left.stl'))
-    right = _in_parent(_joint(robot, 'gripper_mirror_joint'), 0.0, _stl('finger_right.stl'))
+    left_mesh, right_mesh = FINGERS[fingers][0]
+    left = _in_parent(_joint(robot, 'gripper_joint'), 0.0, _stl(left_mesh))
+    right = _in_parent(_joint(robot, 'gripper_mirror_joint'), 0.0, _stl(right_mesh))
     assert left[:, 0].min() == pytest.approx(0.0, abs=1e-3)
     assert right[:, 0].max() == pytest.approx(0.0, abs=1e-3)
 
 
-def test_the_jaws_clear_the_housing_throughout_the_stroke(gripper, cfg):
+@pytest.mark.parametrize('fingers', sorted(FINGERS))
+def test_each_fingers_yaml_boxes_contain_their_meshes(cfg, fingers):
+    """
+    Both sets, fitted or not: switching `fingers` must not leave a jaw unguarded.
+
+    The URDF test above sees only the fitted set's boxes; this reads the
+    other's from the YAML. Each box holds its bracket too, which is drawn
+    under either set.
+    """
+    meshes, key = FINGERS[fingers]
+    for jaw, mesh in zip(('left', 'right'), meshes):
+        lo = np.array(cfg[jaw][key + '_min'])
+        hi = np.array(cfg[jaw][key + '_max'])
+        verts = _stl(mesh).reshape(-1, 3)
+        assert np.all(verts >= lo - 1e-3) and np.all(verts <= hi + 1e-3), (jaw, mesh)
+        assert np.all(np.array(cfg[jaw]['bracket_min']) >= lo) \
+            and np.all(np.array(cfg[jaw]['bracket_max']) <= hi), (jaw, 'bracket')
+
+
+def test_the_half_diggers_are_two_copies_of_one_part():
+    """
+    "Print this file twice": the -x jaw's half is the +x jaw's turned round.
+
+    Turned half a turn about z, the +x jaw's mesh is the -x jaw's, about
+    each one's own middle. The middles differ only by where the two jaws'
+    own CAD differs (pivots and brackets, about a millimetre); across, both
+    sit on their fins' middles, which are on the same side of y 0.
+    """
+    left, right = (_stl(m).reshape(-1, 3) for m in FINGERS['half_digger'][0])
+    assert len(left) == len(right)
+
+    def middle(v):
+        return (v.min(0) + v.max(0)) / 2.0
+
+    turned = left * np.array([-1.0, -1.0, 1.0])
+    assert np.abs((turned - middle(turned)) - (right - middle(right))).max() < 1e-5
+    gap = middle(right) - middle(left) * np.array([-1.0, 1.0, 1.0])
+    assert np.abs(gap).max() < 1.5e-3, gap
+
+
+@pytest.mark.parametrize('fingers', sorted(FINGERS))
+def test_the_jaws_clear_the_housing_throughout_the_stroke(gripper, cfg, fingers):
     """A jaw swinging through its own housing would be a modelling error."""
     robot, _ = gripper
     top = cfg['housing_box_max'][2]
     upper = _joint(robot, 'gripper_joint').limit.upper
-    for joint_name, _, mesh in JAWS:
+    for (joint_name, _, _), mesh in zip(JAWS, FINGERS[fingers][0]):
         sign = 1.0 if joint_name == 'gripper_joint' else -1.0
         for angle in np.linspace(0.0, upper, 9):
             pts = _in_parent(_joint(robot, joint_name), sign * angle, _stl(mesh))
@@ -226,7 +279,7 @@ def test_tcp_sits_between_the_closed_pads_on_the_mount(gripper, cfg):
     want = np.array([c * tx - s * ty, s * tx + c * ty, tz + cfg['mount_offset']])
     assert [rel.p[i] for i in range(3)] == pytest.approx(want.tolist(), abs=1e-9)
     assert (rel.M.UnitZ() - kdl.Vector(0, 0, 1)).Norm() < 1e-9
-    closed = _in_parent(_joint(robot, 'gripper_joint'), 0.0, _stl('finger_left.stl'))
+    closed = _in_parent(_joint(robot, 'gripper_joint'), 0.0, _stl(_fitted(cfg)[1][1]))
     assert closed[:, 2].min() < cfg['tcp'][2] < closed[:, 2].max()
     assert cfg['tcp'][0] == 0.0
 

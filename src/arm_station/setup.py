@@ -55,6 +55,7 @@ setup(
             'station_supervisor = arm_station.health.supervisor:main',
             'camera_pi_power = arm_station.power.camera_pi_power:main',
             'arm_power = arm_station.power.arm_power:main',
+            'screen_tool = arm_station.power.screen_tool:main',
             'lights = arm_station.lights.node:main',
             'sound = arm_station.sound.node:main',
             'object_radar = arm_station.radar.node:main',

@@ -127,9 +127,9 @@ the twin's views (`docs/assisted-mode.md` s8).
 | `/station/lidar/clear` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (CLEAR SCAN, in the ARM VIEW and, since D-054, on the cameras window's LIDAR side while a tile there draws the cloud, none since D-078); `arm_lidar`'s `cloud_builder` answers by emptying `/lidar/cloud` |
 | `/station/lidar/keep_sweeps` | `std_msgs/Int32` (how many sweeps the lidar's cloud remembers, 0 = every one) | **transient-local**, depth 1 | the GUI (SCAN OPTIONS, D-078); `arm_lidar`'s `cloud_builder` keeps only what its last n kept sweeps saw |
 | ~~`/station/lidar/step_mode`~~ | ~~`std_msgs/Bool`~~ | | **Retired 2026-10-31 (D-054).** Was the Step & scan box (D-031). Every scanning mode now keeps still scans only, so the GUI no longer publishes it and `cloud_builder` no longer listens |
-| `/station/arm/tool_request` | `std_msgs/String` (`flexible_gripper`, `lidar` or `none`) | reliable, depth 1, **volatile** | the GUI's TOOL dropdown (D-031); `arm_power` answers |
-| `/station/arm/tool` | `std_msgs/String` | transient-local, depth 1 | `arm_power`: the tool the station runs with; since D-057 the arm on the screen's own tool while block code has given it one |
-| `/station/arm/fitted_tool` | `std_msgs/String` | transient-local, depth 1 | `arm_power` (D-057): the tool on the real arm, as the TOOL dropdown saved it; the dropdown shows this one |
+| `/station/arm/tool_request` | `std_msgs/String` (`flexible_gripper`, `lidar` or `none`) | reliable, depth 1, **volatile** | the GUI's TOOL dropdown (D-031); `arm_power` answers, or `screen_tool` where no real arm is configured (D-083) |
+| `/station/arm/tool` | `std_msgs/String` | transient-local, depth 1 | `arm_power`: the tool the station runs with; since D-057 the arm on the screen's own tool while block code has given it one. Where no real arm is configured, `screen_tool` (D-083): the arm on the screen's |
+| `/station/arm/fitted_tool` | `std_msgs/String` | transient-local, depth 1 | `arm_power` (D-057): the tool on the real arm, as the TOOL dropdown saved it; the dropdown shows this one. Where no real arm is configured, `screen_tool` (D-083) says the same word as on `/station/arm/tool` |
 | `/station/arm/screen_tool_request` | `std_msgs/String` (`flexible_gripper`, `magnet`, `none`; `''` = the fitted one again) | reliable, depth 1, **volatile** | `block_bridge`'s "use the" block (D-057). `arm_power` restarts the screen arm's stack with it, saves nothing, and only while it is on the screen arm with `/station/code/enabled` true; BLOCK CODE going off puts the fitted tool back. Not a way to drive: the tool's own blocks still go through `/station/code/joy` and `/joy` |
 | `/station/gamepad/joy` | `sensor_msgs/Joy` (6 axes, 21 buttons on the F310) | sensor data (best-effort) | `game_controller_node`, started by `run_station.sh` |
 | `/station/panel/joy` | `sensor_msgs/Joy` (9 axes, 27 buttons, named by `resources/gamepads/panel.yaml`; the startup switches `switch_1`-`switch_6` among them since D-072) | sensor data (best-effort) | `panel_driver`, started by `run_station.sh` where `~/.config/arm_station/panel.toml` exists (D-047); or `panel_keeper`, the same program started with the desktop session, which `run_station.sh` then leaves it to (D-072) |
@@ -253,9 +253,9 @@ off, `1` on, `s` slow, `b` blink, `f` fast), on each change and twice a
 second, and the Pi does the blinking. Switch 1 is on the Pi's own wake pin,
 not a chip: with `--wake-pin` its RAW line carries `wake=0` (on) or
 `wake=1`, and a line without it reads as switch 1 on. A sender from
-D-083 on adds `asked=0` or `asked=1` after it (switch 1 on with no
+D-084 on adds `asked=0` or `asked=1` after it (switch 1 on with no
 computer to see it; `control-panel.md` s15), and a line without it reads
-as 0; a station before D-083 refuses a line that has it. A station
+as 0; a station before D-084 refuses a line that has it. A station
 `panel_keeper` starts has `ARM_STATION_FROM_SWITCHES=1` in its
 environment, and the GUI leaves `/run/user/<uid>/arm_station_closed_by_switch`
 as it closes after a SHUT DOWN a switch asked for; the keeper reads it,

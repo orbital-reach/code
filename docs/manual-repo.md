@@ -137,6 +137,18 @@ objects and from the simulation's things: do not link them. Since
 its name and words with its own picture and tag, and no file shared: a
 part renamed here is renamed there by hand, if at all.
 
+**The STEP and SolidWorks files are still owed (2026-12-01).** Only
+the STLs are in the manual. The team's OneDrive download came as three
+zips (still in the user's Windows `Downloads`): the STLs, 169 MB, and
+`OneDrive_2026-12-01.zip` (142 bytes) and `OneDrive_2026-12-01 (1).zip`
+(138 bytes), each holding one EMPTY folder, `.SLDPRT files/` and
+`.STEP files/`. The user checked: the folders are empty on OneDrive
+too, and has asked the group member who made them. When they come,
+`scripts/parts.py sort --dry-run <unzipped folder>` in the manual, then
+without `--dry-run`, files each one beside the part's STL of the same
+name (`add-a-part.md` there, "STEP and SolidWorks files for parts
+already here"); then tick its "Still to come" box.
+
 Both were written from the team's 3D Model Catalog (2026-11-16), kept
 here at `additional cad/3D_Model_Catalog.docx`: each part's size,
 material, source and pictures, and the Moon floor's laying steps.

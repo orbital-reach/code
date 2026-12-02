@@ -738,7 +738,11 @@ def main(argv=None) -> int:
         # The tool on the flange (D-031): the dropdown asks arm_power, is
         # drawn from its answer, and waits while arm_power is busy. It shows
         # what the real arm has; the scan controls follow the tool flown,
-        # which block code may change on the screen arm (D-057).
+        # which block code may change on the screen arm (D-057). Where no
+        # real arm is configured, screen_tool answers instead, for the arm
+        # on the screen, and says nothing of power (D-083).
+        shell.ops_view.real_arm_possible = (
+            os.environ.get('ARM_STATION_REAL_ARM') != 'false')
         bridge.connect_latched('tool_changed', shell.ops_view.set_tool)
         bridge.connect_latched('fitted_tool_changed', shell.ops_view.set_fitted_tool)
         bridge.connect_latched(

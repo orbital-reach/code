@@ -2876,7 +2876,7 @@ does for the icon's.
   same way (`systemd-run --user --wait --pipe busctl call ...`) says what
   it may do.
 
-## 15. Switches flipped at any moment (D-083, BUILT 2026-12-01)
+## 15. Switches flipped at any moment (D-084, BUILT 2026-12-01)
 
 **Status: built and tested offscreen, on branch `switch-flips`. Nothing
 here has been run on the panel, its Pi or the OptiPlex, and the Pi still
