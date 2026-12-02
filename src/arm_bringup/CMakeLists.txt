@@ -34,11 +34,16 @@ if(BUILD_TESTING)
   # the watchdog's asymmetric restart policy and holds its camera list against
   # cameras.launch.py's.
   ament_add_pytest_test(test_camera_service test/test_camera_service.py)
+  # control.launch.xml's spawners run again when they fail (2026-12-02):
+  # the wrapper's rules, and that every spawner in the stack uses it.
+  ament_add_pytest_test(test_spawner_retry test/test_spawner_retry.py)
 endif()
 
 # config/ holds ros2_controllers.yaml, the single source of truth for the
 # controller set. It lived in arm_moveit_config, which meant every runtime
 # path depended on that package - and so on all of MoveIt - for one file.
 install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME})
+# control.launch.xml's spawners run through this (2026-12-02).
+install(PROGRAMS scripts/spawner_retry.py DESTINATION lib/${PROJECT_NAME})
 
 ament_package()

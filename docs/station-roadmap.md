@@ -4342,6 +4342,24 @@ once settled 0.5 s, so the views and the room's lights never flash.
 - [ ] Flip the switches at the panel through each window of s15's table
 - [ ] The master switch: guard it, hide it, or a read-only card on the Pi
 
+## A TOOL change that left the arm on the screen frozen · `BUILT 2026-12-02`, not yet seen from the icon
+
+The user: "earlier i tried to switch end effectors (the arm not
+connected, so just for sim) and the station froze out". At 00:32 the
+stack's controller manager lost its reply to the load of
+`joint_state_broadcaster`; the spawner gave up with it loaded and never
+active, and the supervisor held the splash for 23 minutes. The stack's
+spawners now run through `arm_bringup`'s `spawner_retry.py`, which runs a
+failed spawner again unless its controller is active
+(`station-gui-testing.md` s4, "A tool change left the arm on the screen
+frozen").
+
+- [x] Measured against the real controller manager on a private domain
+- [ ] A TOOL change from the icon, the stack coming up as before
+- [ ] Why the reply is lost (3 of 593 controller manager logs, each
+  within 6 s of its start): not looked into
+- [ ] A stack that never becomes ready holds the splash with no word of why
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

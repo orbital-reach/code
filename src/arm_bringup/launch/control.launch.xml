@@ -56,6 +56,15 @@
   <!-- Spawners: each blocks until controller_manager is up, then loads
        and activates the named controller.
 
+       Each runs through spawner_retry.py, which runs the real spawner again
+       if it fails, unless the controller is active by then. On 2026-12-02 a
+       TOOL change's stack lost the controller manager's reply to the load of
+       joint_state_broadcaster; the spawner asked again, was told it was
+       already loaded, and quit, leaving it never activated: no joint states,
+       and the station held on its splash for 23 minutes. A second spawner
+       finishes the job from there (measured; the script says how, and
+       docs/station-gui-testing.md s4 has the logs).
+
        The two timeouts are not decoration. sim.launch.xml needed them because
        activating joint_state_broadcaster measured 4.84-4.85 s against the
        spawner's 5.00 s default, and roughly one launch in three tipped over
@@ -71,13 +80,13 @@
        controller, which makes it look like a harmless warning rather than a
        dead spawner. (An XML comment also cannot contain a double hyphen, so
        the flags cannot be quoted here even to explain themselves.) -->
-  <node pkg="controller_manager" exec="spawner" name="joint_state_broadcaster_spawner"
+  <node pkg="arm_bringup" exec="spawner_retry.py" name="joint_state_broadcaster_spawner"
         args="joint_state_broadcaster --switch-timeout 30 --service-call-timeout 40"/>
 
-  <node pkg="controller_manager" exec="spawner" name="arm_trajectory_controller_spawner"
+  <node pkg="arm_bringup" exec="spawner_retry.py" name="arm_trajectory_controller_spawner"
         args="arm_trajectory_controller --switch-timeout 30 --service-call-timeout 40"/>
 
-  <node pkg="controller_manager" exec="spawner" name="gripper_controller_spawner"
+  <node pkg="arm_bringup" exec="spawner_retry.py" name="gripper_controller_spawner"
         args="gripper_controller --switch-timeout 30 --service-call-timeout 40"
         unless="$(equals $(var end_effector) none)"/>
 

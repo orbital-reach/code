@@ -51,6 +51,8 @@ SIM_ALL_EXES='(ros_gz_bridge/bridge_node|ros_gz_sim/gzserver|robot_state_publish
 # and not the exe one above - it is matched by argv[0]==python3 plus its
 # path in the args. Spawners exit on their own once the controller is
 # active; they are here so a launch killed mid-startup leaves none behind.
+# arm_bringup's spawner_retry.py runs each spawner, and again if it fails
+# (2026-12-02): it is here so one waiting between two runs is taken too.
 # twin_follower.py, twin_scene.py, sim_objects.py and sim_view_objects.py
 # are the station's SIMULATION-views twin (D-019, D-038, D-053). The station
 # stops the twin itself, and its gzserver and bridge are matched above; this
@@ -63,7 +65,7 @@ SIM_ALL_EXES='(ros_gz_bridge/bridge_node|ros_gz_sim/gzserver|robot_state_publish
 # that run_station.sh's teardown - which is this list - takes them too. It
 # has to find them by name: they are started with `ros2 run`, whose node is
 # a CHILD of the PID the script holds, and outlives that wrapper's kill.
-SIM_ALL_PY='(scene_object_markers[.]py|(twin_follower|twin_scene|sim_objects|sim_view_objects)[.]py|arm_teleop/((cartesian|keyboard|gripper)_teleop|joint_edit_markers|enclosure_markers)|arm_hardware/(mycobot_(state_)?bridge|flashlight_driver|jetson_cameras)|arm_station/(station|station_supervisor|camera_pi_power|arm_power|screen_tool|lights|sound|object_radar|shake_view|panel_driver|panel_speaker|block_bridge)|arm_vision/tag_(detector|objects)|controller_manager/spawner|rqt_image_view|ros2 launch arm_(gazebo|bringup|hardware))'
+SIM_ALL_PY='(scene_object_markers[.]py|(twin_follower|twin_scene|sim_objects|sim_view_objects)[.]py|arm_teleop/((cartesian|keyboard|gripper)_teleop|joint_edit_markers|enclosure_markers)|arm_hardware/(mycobot_(state_)?bridge|flashlight_driver|jetson_cameras)|arm_station/(station|station_supervisor|camera_pi_power|arm_power|screen_tool|lights|sound|object_radar|shake_view|panel_driver|panel_speaker|block_bridge)|arm_vision/tag_(detector|objects)|controller_manager/spawner|arm_bringup/spawner_retry[.]py|rqt_image_view|ros2 launch arm_(gazebo|bringup|hardware))'
 
 # sim_find_procs <exe_regex> <python_regex> -> PIDs, one per line.
 # Skips this shell and its parent so a script never matches itself.
