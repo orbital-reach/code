@@ -236,6 +236,57 @@ def test_a_box_takes_the_ring_and_back_shuts_it_with_no(qapp, clock):
     assert pointer.ring_widget is b['missionGoButton']
 
 
+def standing_box(win):
+    """A box as ui/startup_link.py puts up "The arm is still standing": not
+    modal, deleted on close, its WAIT the default and the escape."""
+    box = QMessageBox(QMessageBox.Warning, 'The arm is still standing', 'Rest it first?',
+                      parent=win)
+    anyway = box.addButton('SHUT DOWN ANYWAY', QMessageBox.DestructiveRole)
+    wait = box.addButton('WAIT', QMessageBox.RejectRole)
+    box.setDefaultButton(wait)
+    box.setEscapeButton(wait)
+    box.setWindowModality(Qt.NonModal)
+    box.setAttribute(Qt.WA_DeleteOnClose)
+    pressed = []
+    anyway.clicked.connect(lambda: pressed.append('anyway'))
+    wait.clicked.connect(lambda: pressed.append('wait'))
+    return box, anyway, wait, pressed
+
+
+def test_a_box_that_is_not_modal_takes_the_ring_and_is_drawn_over(qapp, clock):
+    """The user, 2026-12-01: the standing arm's box could not be reached."""
+    win, b = page(qapp, [['A', 'missionGoButton']])
+    pointer = make(qapp, clock, [win])
+    box, anyway, wait, pressed = standing_box(win)
+    box.show()
+    settle(qapp)
+    hold(pointer, clock, qapp, ScreenState(), 0.15)
+    assert pointer.ring_widget in (anyway, wait)
+    overlay = pointer.overlay_for(box)
+    assert overlay is not None and overlay.isVisible()
+    for _ in range(3):
+        push(pointer, clock, qapp, jump=(-1.0, 0.0))
+        assert pointer.ring_widget in (anyway, wait)
+    pointer._put_ring(sp.Target(anyway))
+    press(pointer, qapp)
+    assert pressed == ['anyway']
+
+
+def test_back_shuts_a_box_that_is_not_modal_with_its_escape(qapp, clock):
+    win, b = page(qapp, [['A', 'missionGoButton']])
+    pointer = make(qapp, clock, [win])
+    box, anyway, wait, pressed = standing_box(win)
+    box.show()
+    settle(qapp)
+    hold(pointer, clock, qapp, ScreenState(), 0.15)
+    pointer.feed(ScreenState(back=True))
+    pointer.feed(ScreenState())
+    settle(qapp)
+    assert pressed == ['wait']
+    hold(pointer, clock, qapp, ScreenState(), 0.15)
+    assert pointer.ring_widget is b['missionGoButton']
+
+
 def test_a_box_is_answered_with_a_press_on_its_ringed_button(qapp, clock):
     win, _ = page(qapp, [['A']])
     pointer = make(qapp, clock, [win])

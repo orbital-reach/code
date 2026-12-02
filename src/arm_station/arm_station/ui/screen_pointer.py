@@ -26,7 +26,13 @@ was (the same stack of pages): otherwise the ARM VIEW drawer's tab, which
 comes out with the mission list, took the ring from an empty list.
 
 While a box (a QMessageBox, the PIN) is up, only its buttons can be jumped
-to, as only they can be pressed.
+to, as only they can be pressed. **So also while the station's one box that
+is not modal is up**, "The arm is still standing" (ui/startup_link.py),
+which switch 1 or 2 puts up: a window of its own over the page, its buttons
+were within reach but the ring was drawn on the page under it, where nobody
+could see it, and Back could not shut it (the user, 2026-12-01: "i couldnt
+highlight a certain force off box"). Its WAIT shuts it, and the page is
+there again.
 
 **Back** shuts a box (ESC: its No or Cancel), else presses the page's BACK
 (`BACK_NAMES`). With nothing to go back to the ring gives a small bump, as
@@ -61,7 +67,8 @@ from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, QT
 from PyQt5.QtGui import (QColor, QFont, QKeyEvent, QMouseEvent, QPainter, QPainterPath, QPen,
                          QPolygonF, QRegion, QWheelEvent)
 from PyQt5.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractScrollArea,
-                             QApplication, QListView, QScrollArea, QSlider, QStackedWidget,
+                             QApplication, QListView, QMessageBox, QScrollArea, QSlider,
+                             QStackedWidget,
                              QTabBar, QWidget)
 
 from arm_station.control import screen_nav as sn
@@ -473,7 +480,7 @@ class ScreenPointer(QObject):
         return rows
 
     def _roots(self) -> list:
-        if self._scope is not None:
+        if self._scope is not None and not sip.isdeleted(self._scope):
             return [self._scope]
         return [w for w in self._windows if not sip.isdeleted(w) and w.isVisible()]
 
@@ -481,7 +488,23 @@ class ScreenPointer(QObject):
         popup = QApplication.activePopupWidget()
         if popup is not None:
             return popup
-        return QApplication.activeModalWidget()
+        modal = QApplication.activeModalWidget()
+        if modal is not None:
+            return modal
+        return self._loose_box()
+
+    def _loose_box(self):
+        """The newest box the station's windows have up that is not modal
+        (the standing arm's), or None."""
+        found = None
+        for window in self._windows:
+            if sip.isdeleted(window):
+                continue
+            for box in window.findChildren(QMessageBox):
+                if (not sip.isdeleted(box) and box.isWindow() and box.isVisible()
+                        and not box.isModal()):
+                    found = box
+        return found
 
     def _shown(self, widget) -> bool:
         if not (widget.isVisible() and widget.isEnabled() and widget.window().isVisible()):
@@ -768,7 +791,7 @@ class ScreenPointer(QObject):
         if popup is not None:
             popup.close()
             return
-        modal = QApplication.activeModalWidget()
+        modal = QApplication.activeModalWidget() or self._loose_box()
         if modal is not None:
             # ESC, as a keyboard would: a QMessageBox presses the No or
             # Cancel it works out for itself (escapeButton() is only one the

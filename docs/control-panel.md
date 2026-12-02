@@ -2285,16 +2285,29 @@ unplugged (the user: expected, not a fault), so no plug answered.
   on); switch 2 on at 20:04:30, `monitors_on` and the station again, its
   windows up 22 s into a check begun after. The user: "station was off and
   on properly with switch 2".
-- **FORCE SHUT DOWN from the panel cannot be finished.** The user turned
-  SCREENS off "with the arm still coming on" and pressed FORCE SHUT DOWN;
-  the box that came up could not be reached with the sticks. FORCE asks
-  for the PIN first (D-051), and `pin_dialog.py` takes the PIN as typed
-  text in a `QLineEdit`, which no stick can fill: the ring can reach only
-  its buttons. Without FORCE, the switch's SHUT DOWN waits for whatever is
-  busy (D-051) and goes on by itself. A box opened by a SCREEN MODE press
-  was checked offscreen and takes the ring as any box does (a script, not
-  a test: a `QMessageBox.exec_()` from the pointer's own press, the ring
-  on its buttons 1.2 s later).
+- **The standing arm's box could not be reached from the panel.** The
+  user turned SCREENS off "with the arm still coming on": "i couldnt high
+  a certain force off box (the once generated because the arm is still
+  booting on)". An arm switching on is not known to be resting, so switch
+  2 put up "The arm is still standing" (D-072, `ui/startup_link.py`), and
+  that box is the station's one that is **not modal**, so that GO TO REST
+  POSE can still be pressed under it. SCREEN MODE looked only in the
+  station's windows and in a modal box: the box's buttons were in reach,
+  as children of the Operations window, but the ring was drawn on the page
+  under the box, and Back could not shut it. **Fixed**
+  (`ui/screen_pointer.py`): that box counts as a modal one while it is
+  up, with an overlay of its own, the ring on its buttons, and Back
+  pressing its WAIT. Held by two tests in `test_screen_pointer.py`; on a
+  copy with the old rule both failed, the other 25 passing. Not yet tried
+  on the panel. It was first taken for the PIN box, and the user said
+  which it was.
+- **SHUT DOWN ANYWAY, and FORCE SHUT DOWN, ask for the PIN** (D-072,
+  D-051), which `pin_dialog.py` takes as typed text in a `QLineEdit`: no
+  stick can fill it, so from the panel alone a standing arm's SHUT DOWN
+  waits for the arm (an arm whose switching on fails goes OFF, and the
+  station then shuts down by itself). Without FORCE, the switch's SHUT
+  DOWN waits for whatever is busy and goes on by itself. A keypad the
+  sticks can press is the user's to decide.
 
 ### Volume in SCREEN MODE (2026-12-01)
 
@@ -2369,9 +2382,9 @@ be set up. The teammate's own scripts in `~pi` are untouched.
 - Switch 1 end to end, automatic login on the OptiPlex, and whether it
   wakes to the Pi's packet (above).
 - The Pi's lights: the sender drives none until the 595 pins are checked.
-- FORCE SHUT DOWN from the panel: the PIN is typed. A keypad the sticks
-  can press, or no PIN for a force that the panel's switch asked for, is
-  the user's call.
+- FORCE SHUT DOWN and SHUT DOWN ANYWAY from the panel: the PIN is typed.
+  An on-screen keypad the sticks can press is waiting on the user's
+  decision.
 
 ### Lessons (2026-12-01)
 
