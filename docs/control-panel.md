@@ -17,6 +17,10 @@
 > (2026-12-02): a logout left the old `panel_keeper` running beside the
 > next login's (EMPIRICAL); the keeper now stops with its desktop session
 > (BUILT, tested offscreen, never through a real logout).**
+> **Section 19 (2026-12-02): a read no hand could make (every input
+> pressed, a stick two opposite ways, a knob at both ends) is dropped
+> by `panel_driver` and logged (BUILT, tested offscreen, never run
+> against the panel).**
 > **Section 20 (2026-12-02): switch 1's loading screen says STANDBY until
 > switch 2's station starts, overtaking section 16's words (BUILT, tested
 > offscreen, never on the monitors).**
@@ -2193,7 +2197,8 @@ glitches on the way, on the recorder's clock:
   on: neither `panel_sender.py` nor `PanelReader.joy` (`panel/wiring.py`)
   sets aside a read with all 40 LOW (read from the code). The sticks,
   both directions of each down, read 0, and the 3-way knobs, both ends
-  down, no position.
+  down, no position. **Since 2026-12-02** `panel_driver` drops such a
+  read and logs it (s19).
 
 ### SCREEN MODE on the Operations window (2026-12-01)
 
@@ -2831,8 +2836,9 @@ does for the icon's.
 ### Not done
 
 - The board-flex fault, above, and the sliders' offset.
-- A loose 3.3 V or ground wire (turned over, above), and a guard against a
-  read with every input LOW: neither looked into.
+- A loose 3.3 V or ground wire (turned over, above): not looked into.
+  ~~A guard against a read with every input LOW~~ **Built 2026-12-02**:
+  s19.
 - ~~The station's start of the sender reads the ADC on bus 1~~ **Changed
   2026-12-01:** `panel_sender.py`'s `--i2c-bus` defaults to 3, so the
   station's start of it (`--port` alone) reads the sliders' bus, and
@@ -3490,6 +3496,138 @@ log out; or log out and in, and stop the old keeper by its PID.
   explain it.** Two keepers were found first; that the station never
   started needed the keeper's first action set against the closing
   station's last moment.
+
+## 19. A read no hand could make: dropped, and logged (BUILT 2026-12-02)
+
+The user, 2026-12-02: "do we need to write a catch in the software in case
+the panel board drops briefly? should we write a log for that or
+something?", and "yes" to the plan below.
+
+**Two kinds of drop, and only one was caught.** A dropped link (the cable,
+the network, the sender stopping) was already handled: no lines arrive,
+the GUI lets go of everything after 0.5 s (`control/gamepad.py`,
+`STALE_AFTER_S`), and `panel_driver` logs `not reachable` and connects
+again. A drop on the panel's own board was not: the Pi keeps sending, and
+what it sends is wrong. Turned over on 2026-12-01 the panel read all 40
+inputs pressed for between 40 ms and 0.9 s (s14, "Turned over"), and
+`panel_driver` would have published that as every button pressed, Go
+home, Go to rest and Help / Freeze among them, and switches 2-6 on. The
+sender's 20 ms debounce does not stop a read that long.
+
+### What counts
+
+`wiring.impossible()` names a read no hand on the panel could make:
+
+- **every input pressed**;
+- **a stick pushed two opposite ways at once** (up and down, or left and
+  right; a diagonal is a hand's);
+- **a 3-way knob at both ends.**
+
+From `panel.yaml`'s map (s14), that catches all 40 pressed, the
+board-flex fault of s14 (every input after IR5's own eight: the sticks on
+IR2-IR4), and any one chip all pressed but IR1 (IR5 holds both knobs,
+IR2-IR4 a stick each). **Not caught:** IR1 all pressed (s12's Lessons,
+its load pin loose), which holds the gripper's two buttons, forward, backward and the
+encoder, all of which a hand can press together; and every input
+released, s12's clock-inhibit fault, which reads as nothing pressed and
+switches 2-5 off, a state a hand can also make. A rewiring that moves a
+stick or a knob moves what is caught; the tests below say which chip
+catches what.
+
+### What `panel_driver` does with one
+
+The line is not published, the keeper's switches never see it, the
+lights' echo of the buttons is not told, and the knob's count starts
+again from the next good line (`PanelReader.skip`), so steps the Pi
+counted through it are not a turn. It is counted with the lines, so
+`not reachable (... so far)` says how many were ignored. To the GUI a run
+of them is a gap like a dropped link: it keeps the last good message, and
+lets go of everything once the gap passes 0.5 s (read from the code, not
+tried with the GUI).
+
+### The log
+
+One line when a run ends, at WARNING, with when it began (this
+computer's clock), how long it lasted from the first bad line to the
+first good one, how many lines it held, and what was wrong. As
+`BadReads` printed them, fed 15 all-pressed lines and then 60 of s14's
+board-flex pattern, 20 ms apart (a script, 2026-12-02 11:32):
+
+```
+the panel read what no hand can make from 11:32:54.170 for 0.30 s (15 lines, none used), until it read right again: every input pressed
+```
+
+A run still going after 1 s (`STILL_BAD_S`, past the longest measured) is
+logged then as well, so a fault that stays shows while it stays:
+
+```
+the panel has read what no hand can make since 11:32:54.170, 1.0 s: stick j1 up and down, left and right at once; stick j2 up and down, left and right at once; stick j3 up and down, left and right at once. Nothing from it is used until it reads right (a loose wire on the panel? control-panel.md s19)
+```
+
+and, when that run ended, a line like the first, `for 1.20 s (60
+lines, none used)`.
+
+A run cut short by the link dropping or the node stopping ends `until the
+link dropped` or `until panel_keeper stopped`. Lines come 50 a second, so
+a length is good to about 20 ms.
+
+**Where to find it.** `panel_keeper` writes it to
+`/tmp/arm_station_keeper.log`, which `run_panel_keeper.sh` empties at each
+keeper start, and ROS writes the same lines to
+`~/.ros/log/python3_<PID>_<ms>.log`, which stays (the keeper running on
+2026-12-02, PID 1960: 1603 bytes in each, the same first lines). To list
+every one, from a terminal:
+
+```bash
+find ~/.ros/log -maxdepth 1 -name 'python3_*.log' -mtime -7 -exec grep -H "no hand can make" {} +
+```
+
+(1.8 s over the 79,596 `python3_*` files there on 2026-12-02, tried with
+another phrase.) The new driver test logs into its own temporary folder
+(`ROS_LOG_DIR`), so anything found there is the panel's; four earlier
+runs of it, before that, were removed from `~/.ros/log`.
+
+### Evidence (2026-12-02, the OptiPlex, offscreen, the branch's worktree)
+
+- `test_panel.py`, 22 new (167 in the file): what counts and what does not,
+  with the board-flex pattern of s14 and each chip all pressed; a busy but
+  possible panel (every button, every stick on a diagonal, each knob at an
+  end) not refused; the knob's count restarted by a skip, against a reader
+  not skipped; the log's lines, their length and count, the early line
+  once, a run cut by the link; and a real `panel_driver` fed by a fake
+  panel (good lines, 15 lines all LOW, good again), domain 89, with a
+  listener on `/station/panel/joy` in a process of its own: no message
+  holds Help / Freeze, the listener heard lines on both sides of the run,
+  and the log says `(15 lines, none used)`.
+- One break, on a scratch copy whose unbroken run passed: the driver's
+  check switched off (`why = None`): 166 passed and the driver test
+  failed, its listener having heard 15 messages with Help / Freeze held,
+  as many as bad lines were sent. Run on the final code; the unbroken
+  copy, 167 passed.
+- `panel_driver` calling `PanelReader.skip()` is read from the code; the
+  driver test sends no knob count.
+- The whole `arm_station` suite, on the branch from `main` (`3281feb`),
+  `~/arm_ws/install` linked into the worktree, domain 97: 3848 passed.
+  A run before the link failed 24, all in `test_station_launcher.py`
+  (`install is missing`), as s18's did.
+
+### Not done, and not known
+
+- **Never run against the panel.** Whether a flexed or turned-over board
+  is caught is from the patterns s14 recorded, not from flexing it with
+  this running.
+- A glitch under 20 ms is the sender's debounce's to drop (s14, "Turned
+  over"); this check sees only what gets past it. One whose pattern a
+  hand could make (above) still goes through.
+- Nothing on the screen says the panel's reads are being ignored, beyond
+  what a dropped link shows after 0.5 s.
+
+### When it is live
+
+As s16 and s18: `arm_station` is a copy on the OptiPlex, so the icon's
+next start builds it (D-081), and `panel_keeper` runs the new code from
+its next start after that build: restart the computer (switch 1 off and
+on), not a logout (s18).
 
 ## 20. Switch 1's loading screen says STANDBY until a station starts (BUILT 2026-12-02)
 

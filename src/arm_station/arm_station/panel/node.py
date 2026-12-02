@@ -29,6 +29,11 @@ It publishes one message per line, so at the sender's rate (50 a second),
 and nothing while the panel is unreachable: the GUI lets go of everything
 after 0.5 s of silence and logs CONTROL PANEL DISCONNECTED. The station half
 of the panel (lights, displays, T1-T4) is the planned `panel` node, not this.
+**Nor while the panel reads what no hand could make** (`wiring.impossible`:
+every input pressed, a stick two opposite ways, a knob at both ends), a
+fault in reading the panel and not a press: those lines are dropped, the
+switches never see them, and each run of them is logged (`BadReads`,
+control-panel.md s19).
 
 On connecting it tells the Pi where the knob is (wiring.hello), and once the
 knob has been still for KNOB_STILL_S after turning it logs the count and the
@@ -144,6 +149,7 @@ class LineCounter:
         self.lines = 0
         self.lost = 0
         self.bad = 0
+        self.ignored = 0     # of `lines`: reads no hand could make (BadReads)
         self._seq = None
 
     def saw(self, seq):
@@ -156,7 +162,70 @@ class LineCounter:
         self._seq = None
 
     def __str__(self):
-        return f'{self.lines} lines, {self.lost} lost, {self.bad} not understood'
+        return (f'{self.lines} lines, {self.lost} lost, {self.bad} not understood, '
+                f'{self.ignored} ignored as bad reads')
+
+
+# A run of bad reads still going after this long is logged then as well as
+# when it ends, so a fault that stays shows while it stays. Longer than the
+# longest one measured, at most about 0.9 s (control-panel.md s14).
+STILL_BAD_S = 1.0
+
+
+def clock_time(wall: float) -> str:
+    """A wall-clock time as the log's reader matches it: 15:46:30.125."""
+    return time.strftime('%H:%M:%S', time.localtime(wall)) + f'.{int(wall % 1 * 1000):03d}'
+
+
+class BadReads:
+    """Runs of panel reads that no hand could make (wiring.impossible).
+
+    panel_driver publishes none of them, so a run is a gap like a dropped
+    link: the GUI keeps the last good line and lets go of everything once
+    the gap passes its 0.5 s. `step()` takes each line's reason (None for a
+    good line) and returns what to log: one line when a run ends, with when
+    it began, how long it lasted and how many lines it held, and one more
+    if it is still going after STILL_BAD_S (control-panel.md s19).
+    """
+
+    def __init__(self, wall=time.time):
+        self._wall = wall
+        self.runs = 0
+        self._run = None
+
+    def step(self, reason, now: float) -> list:
+        if reason is None:
+            return self.end(now)
+        run = self._run
+        if run is None:
+            run = self._run = {'start': now, 'wall': self._wall(), 'lines': 0,
+                               'reasons': [], 'told': False}
+            self.runs += 1
+        run['lines'] += 1
+        if reason not in run['reasons']:
+            run['reasons'].append(reason)
+        if not run['told'] and now - run['start'] >= STILL_BAD_S:
+            run['told'] = True
+            return [f'the panel has read what no hand can make since '
+                    f'{clock_time(run["wall"])}, {now - run["start"]:.1f} s: '
+                    f'{self._reasons(run)}. Nothing from it is used until it reads '
+                    'right (a loose wire on the panel? control-panel.md s19)']
+        return []
+
+    def end(self, now: float, until='it read right again') -> list:
+        """The run, if one is going, ended now: its line for the log."""
+        run, self._run = self._run, None
+        if run is None:
+            return []
+        return [f'the panel read what no hand can make from {clock_time(run["wall"])} '
+                f'for {now - run["start"]:.2f} s ({run["lines"]} lines, none used), '
+                f'until {until}: {self._reasons(run)}']
+
+    @staticmethod
+    def _reasons(run):
+        shown = run['reasons'][:3]
+        more = len(run['reasons']) - len(shown)
+        return '; '.join(shown) + (f'; and {more} other kinds' if more else '')
 
 
 def keeper_main(args=None):
@@ -208,6 +277,7 @@ def main(args=None, keeper=False):
                     'the panel program has to be started by hand')
     reader = panel_wiring.PanelReader(wiring, axes_index, buttons_index)
     counter = LineCounter()
+    bad_reads = BadReads()
 
     # The panel's lights (D-072), where the wiring maps them.
     lights_out = None
@@ -352,12 +422,25 @@ def main(args=None, keeper=False):
     def on_line(text):
         now = time.monotonic()
         reading = panel_wiring.parse_line(text)
+        # A read no hand could make (a fault on the panel's board) is not
+        # published: every button pressed in it would be a press, Go home
+        # among them (control-panel.md s19).
+        why = panel_wiring.impossible(wiring, reading) if reading is not None else None
+        if why is not None:
+            counter.saw(reading.seq)
+            counter.ignored += 1
+            reader.skip()
+            for message in bad_reads.step(why, now):
+                log.warning(message)
+            return
         joy = reader.joy(reading, now) if reading is not None else None
         if joy is None:
             if counter.bad == 0:
                 log.warning(f'not a line this wiring understands: {text[:120]!r}')
             counter.bad += 1
             return
+        for message in bad_reads.step(None, now):
+            log.warning(message)
         counter.saw(reading.seq)
         if reading.enc is not None:
             if reading.enc != knob['seen']:
@@ -395,6 +478,8 @@ def main(args=None, keeper=False):
             knob.update(seen=None, logged=None)
             log.info(f'control panel at {host}:{port}: connected')
         else:
+            for message in bad_reads.end(time.monotonic(), until='the link dropped'):
+                log.warning(message)
             log.info(f'control panel at {host}:{port}: not reachable ({counter} so far)')
 
     def keep_going():
@@ -412,6 +497,8 @@ def main(args=None, keeper=False):
                  on_retry=starter.poke if starter is not None else None,
                  outgoing=outgoing)
     finally:
+        for message in bad_reads.end(time.monotonic(), until=f'{node.get_name()} stopped'):
+            log.warning(message)
         if starter is not None:
             starter.stop()
         if executor is not None:
