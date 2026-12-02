@@ -2422,7 +2422,13 @@ the OptiPlex's clock by `/proc/uptime` read over SSH (to within 0.7 s).
   sudo sh -c 'cd /sys/class/firmware-attributes/dell-wmi-sysman/attributes; for a in WakeOnLan DeepSleepCtrl EmbNic1; do echo "$a=$(cat $a/current_value)"; done'
   ```
 
-  Reboot once, read them again, then switch 1 off and on. Not yet done.
+  **Then switch 1 worked both ways.** The OptiPlex was restarted (up at
+  21:14:46; `pending_reboot`, which any user can read, said 0 after), and
+  the user turned switch 1 off and on: `The system will power off now!`
+  at 21:18:39, and the next boot's first journal line at 21:20:33. The
+  user: "key (switch 1) was able to shut down and turn back on optiplex!"
+  Not read: the settings after the restart, and the Pi's side (its link
+  while the OptiPlex was off, and which wake packet went).
 - **Automatic login worked**: 21:00:07, `gdm-autologin ... session opened
   for user orbitalreach`, with `gkr-pam: couldn't unlock the login
   keyring` (no password at an automatic login: anything that wants the
@@ -2433,6 +2439,57 @@ the OptiPlex's clock by `/proc/uptime` read over SSH (to within 0.7 s).
   (no `ddcutil`) and `run_station.sh`, which built the workspace first
   (`src/` had changed); the station's nodes started at 21:02:19 and RViz
   at 21:02:46.
+
+### Switch 2 slow after a boot: the keeper's wait for the Archer (2026-12-01)
+
+The user: "when i flip switch 2, it takes FOREVER to turn the station back
+on". The boot of 21:20, on the OptiPlex's clock:
+
+| Time | What |
+|---|---|
+| 21:20:38 | automatic login |
+| 21:20:40 | `panel_keeper`'s autostart launched (its `ps` start time) |
+| 21:22:43 | the keeper's first log lines: the panel connected, switch 2 on, `monitors_on` and `start_station` |
+| 21:22:44 | `arm_power` started; `station` at 21:23:05, `rviz2` at 21:23:09 |
+
+- **The two minutes are `run_panel_keeper.sh`'s wait** for the Fast DDS
+  profile's address, `192.168.0.220`: 60 tries 2 s apart, then on
+  regardless. That address is on the Archer's USB adapter,
+  `enx00e06c0a2cbd`, which was there and `NO-CARRIER` (`ip -br link`, read
+  once the station was up): no cable to a powered Archer. While it waits nothing reads the
+  panel, so switch 2 does nothing. The 21:00 boot waited the same (the
+  keeper connected at 21:02:11, above) and built the workspace after.
+- Which flip the user timed was not asked; the keeper's log held no
+  `monitors_off` from 21:22:43 to 21:24, when it was read.
+- **Not tried with the Archer cabled**: the user could not that night.
+  Expected, not timed: the wait ends once the Archer's DHCP gives the
+  address.
+- **Proposed, not built:** no wait while the adapter has no link, a wait
+  only for an address on a link that is up (the case the wait was written
+  for). The user's to decide.
+
+**A station started without the router.** Read from `station_env.sh` and
+`camera-pipeline.md` s9; nothing was measured on this start.
+
+- The profile is applied only if its address is on the machine when
+  `station_env.sh` is sourced. Without it there is no profile: ROS uses
+  every interface, Wi-Fi and Tailscale included, and the station's nodes
+  hear each other as before (s9). The station of 21:22 ran so:
+  `panel_keeper`, `station` and `rviz2` had no
+  `FASTRTPS_DEFAULT_PROFILES_FILE` in their environment
+  (`/proc/<pid>/environ`, 21:27).
+- The camera Pi's DDS traffic may then come over the home Wi-Fi too: about
+  a third of the bytes did in s9's test (2026-09-28, about 1 MB/s, no
+  cameras). With the cameras on, not measured.
+- The router coming up later changes nothing for nodes already running:
+  each keeps what it started with. `run_station.sh` sources
+  `station_env.sh` itself, so a station started after the address came
+  (switch 2 off and on) would have the profile and the keeper, started
+  before, none. Whether the two still hear each other is not measured; it
+  is what the keeper's wait is there to avoid.
+- The other way round, the router lost while a station with the profile
+  runs, is D-080 (`camera-pipeline.md` s9): its nodes very likely stop
+  hearing each other until the address is back.
 
 ### Not done
 
@@ -2449,9 +2506,10 @@ the OptiPlex's clock by `/proc/uptime` read over SSH (to within 0.7 s).
   otherwise: the map is tested offscreen only.~~ **Changed the same
   evening:** the user flew the screen arm from the panel through the
   station opened from the icon, and switch 2 opened and closed it (above).
-- Waking the OptiPlex from off: its port had no power (above, "Switch 1
-  end to end"). The BIOS is changed, pending a reboot (above); then the
-  test again.
+- ~~Waking the OptiPlex from off~~ **Done 2026-12-01 21:20**, after the
+  BIOS change (above, "Switch 1 end to end").
+- The keeper's wait with the Archer cabled, and the wait skipped when the
+  adapter has no link (below, "Switch 2 slow after a boot"): neither tried.
 - The Pi's lights: the sender drives none until the 595 pins are checked.
 - FORCE SHUT DOWN and SHUT DOWN ANYWAY from the panel: the PIN is typed.
   An on-screen keypad the sticks can press is waiting on the user's
