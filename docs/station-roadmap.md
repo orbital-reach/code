@@ -2757,7 +2757,8 @@ demo laptop; nothing wired or run on the OptiPlex or the panel's Pi.
   across restarts; the freeze working with switch 6 off (`always:`)
 - [x] Startup switches in CONTROLS' mode list, the switches and lights
   on screen (`ef3d25f`, `fa0c925`)
-- [x] Switch 3 CAMERA FEED OFF, switch 4 the room dark, switch 5 the real
+- [x] Switch 3 CAMERA FEED OFF (every tile since 2026-12-01, D-072's
+  amendment), switch 4 the room dark, switch 5 the real
   arm or the screen arm, switches 1 and 2 SHUT DOWN
 - [x] `/station/panel/lights` and the LIGHTS line to the Pi; the Pi's
   sender blinking them, reading switch 1, waking the OptiPlex and halting
