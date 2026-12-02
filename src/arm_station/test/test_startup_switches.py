@@ -1558,3 +1558,78 @@ def test_a_panel_gone_quiet_drops_the_waiting_shut_down(station):
     station.rest = True
     station.link.tick()
     assert station.link.standing_box is None and station.closed == []
+
+
+def _keeper_wait(tmp_path, *, profile, address_up, uptime, devices):
+    """Run run_panel_keeper.sh's own wait for the wired address.
+
+    station_env.sh, nmcli and /proc/uptime are stood in for, and its 2 s
+    sleep only counted. Returns how many times it slept: 0 is no wait, 60
+    the whole two minutes.
+    """
+    import subprocess
+    text = (WS / 'scripts' / 'run_panel_keeper.sh').read_text(encoding='utf-8')
+    found = re.findall(r'^for _ in \$\(seq 60\); do\n.*?^done\n', text, re.M | re.S)
+    assert len(found) == 1, found
+    block = found[0]
+    assert block.count('/proc/uptime') == 1, block
+    assert block.count('sleep 2') == 1, block
+    (tmp_path / 'uptime').write_text(f'{uptime}.42 1.00\n', encoding='utf-8')
+    (tmp_path / 'station_env.sh').write_text(
+        ('export ARM_DDS_PROFILE=/x/fastdds.xml\n' if profile else '')
+        + ('export FASTRTPS_DEFAULT_PROFILES_FILE=/x/fastdds.xml\n' if address_up else ''),
+        encoding='utf-8')
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    (bin_dir / 'nmcli').write_text(
+        '#!/bin/sh\nprintf \'%s\' "' + devices + '"\n', encoding='utf-8')
+    (bin_dir / 'nmcli').chmod(0o755)
+    slept = tmp_path / 'slept'
+    block = block.replace('/proc/uptime', str(tmp_path / 'uptime'))
+    block = block.replace('sleep 2', f'echo >> {slept}')
+    subprocess.run(['bash', '-c', block], check=True, timeout=30,
+                   env={'PATH': f'{bin_dir}:/usr/bin:/bin', 'SCRIPT_DIR': str(tmp_path)})
+    return len(slept.read_text().splitlines()) if slept.exists() else 0
+
+
+ARCHER_OUT = 'ethernet:unavailable\nethernet:connected\nwifi:connected\n'
+
+
+@pytest.mark.parametrize('devices', [
+    ARCHER_OUT,
+    'ethernet:unavailable\nwifi:connecting (getting IP configuration)\n',
+    'ethernet:disconnected\n',
+    '',
+])
+def test_the_keeper_does_not_wait_for_an_address_that_cannot_come(tmp_path, devices):
+    """No address, the boot 30 s gone and no Ethernet device being set up.
+
+    The Archer's cable out, as on 2026-12-01, when the keeper waited two
+    minutes before reading the panel (control-panel.md s14, "Switch 2 slow
+    after a boot"). A Wi-Fi still connecting does not hold it, and no nmcli
+    at all (nothing printed) does not either.
+    """
+    assert _keeper_wait(tmp_path, profile=True, address_up=False, uptime=300,
+                        devices=devices) == 0
+
+
+@pytest.mark.parametrize('uptime, devices', [
+    (5, ARCHER_OUT),
+    (300, 'ethernet:connecting (getting IP configuration)\nethernet:connected\n'),
+])
+def test_the_keeper_waits_for_an_address_that_can_still_come(tmp_path, uptime, devices):
+    """Just after boot, or with a cable being set up, it waits as before.
+
+    The stand-in's uptime and devices stand still, so the wait runs to its
+    two minutes.
+    """
+    assert _keeper_wait(tmp_path, profile=True, address_up=False, uptime=uptime,
+                        devices=devices) == 60
+
+
+@pytest.mark.parametrize('profile, address_up', [(True, True), (False, False)])
+def test_the_keeper_goes_at_once_with_the_address_or_no_profile(tmp_path, profile,
+                                                               address_up):
+    """The address there, or no profile named: no wait, whatever the clock."""
+    assert _keeper_wait(tmp_path, profile=profile, address_up=address_up, uptime=5,
+                        devices='ethernet:connecting (getting IP configuration)\n') == 0

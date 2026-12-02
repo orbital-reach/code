@@ -2461,25 +2461,45 @@ on". The boot of 21:20, on the OptiPlex's clock:
   keeper connected at 21:02:11, above) and built the workspace after.
 - Which flip the user timed was not asked; the keeper's log held no
   `monitors_off` from 21:22:43 to 21:24, when it was read.
-- **Not tried with the Archer cabled**: the user could not that night.
-  Expected, not timed: the wait ends once the Archer's DHCP gives the
-  address.
-- **Proposed, not built:** no wait while the adapter has no link, a wait
-  only for an address on a link that is up (the case the wait was written
-  for). Not chosen: untried with the Archer, and it allows the mix below.
-- **What was done instead (21:31):** the user cannot test with the Archer
-  for a while and asked for the safest option. `ARM_DDS_PROFILE` is
-  commented out in the OptiPlex's `~/.config/arm_station/ros.env` (backup
-  `ros.env.bak-before-dds-off`, the undo in a comment above the line). With
-  no profile named, the keeper's wait ends at its first try (its own test,
-  run in a fresh shell), every program here starts on every interface, as
-  the 21:22 station already did, and `arm_power.network_ready` is always
-  true. **Put the line back once the Archer is cabled again**, or the
-  camera Pi's traffic may use the home Wi-Fi as well. Not yet seen at a
-  boot.
+- **Not tried with the Archer cabled**: the user cannot for a while.
+- ~~**What was done instead (21:31):** `ARM_DDS_PROFILE` commented out in
+  the OptiPlex's `ros.env`~~ **Undone before 21:37**: the user wanted
+  nothing to test or put back later. `ros.env` is back as it was
+  (`cmp`-identical to its backup, which is gone).
+- **The fix: the wait stops once the address cannot come**
+  (`run_panel_keeper.sh`). The address there: no wait, as before. Not
+  there: it waits only while the boot is under 30 s old or an Ethernet
+  device is still being set up (`nmcli -t -f TYPE,STATE device` says
+  `ethernet:connecting`), two minutes at most as before; otherwise it goes
+  on at once, without the profile. Why 30 s: in the six boots of
+  2026-11-20 to 12-01 whose wired link came within a minute, all on the
+  onboard port (`eno1`), its first `carrier: link connected` came 6.2 to
+  7.5 s after the boot's first journal line, and 21.3 s once (2026-11-23). On tonight's
+  boots the login came at 4.0 to 5.3 s, so with the Archer's cable out the
+  keeper should start about 25 s after the login, not 2 minutes (expected,
+  not yet seen). **NetworkManager's own
+  `startup complete` is not enough**: on 2026-11-23 it came at 10:35:03
+  and `eno1`'s link at 10:35:15.
+- **Run with this machine's state** (the block cut from the script,
+  `env -i`, the real `station_env.sh`, `nmcli` and `/proc/uptime`, uptime
+  1340 s, the profile named and its address absent): it slept 0 times and
+  ended in 0.06 s. Not yet seen at a boot.
+- **Held by `test_startup_switches.py`**, which runs the script's own
+  block with `station_env.sh`, `nmcli` and the uptime stood in for: 8
+  cases. On a copy with the old script all 8 failed, but at the helper's
+  own precondition (no `/proc/uptime` in the block), so that copy proved
+  nothing; on a copy of the new script with its `*) break ;;` removed, the
+  4 "does not wait" cases failed (`assert 60 == 0`) and the other 4
+  passed; with `-ge 30` made `-ge 0`, or the `ethernet:connecting` line
+  removed, exactly the one case each guards failed.
+- **What it cannot know:** the USB adapter's link time at a boot (no boot
+  since it came, 2026-11-30, began with it cabled), nor the Archer's when
+  it powers on with the OptiPlex. If either is later than 30 s, that session
+  runs without the profile: it works (below), and the camera Pi's traffic
+  may use the Wi-Fi as well until the next start.
 
 **A station started without the router.** Read from `station_env.sh` and
-`camera-pipeline.md` s9; nothing was measured on this start.
+`camera-pipeline.md` s9, but for the mix, measured below.
 
 - The profile is applied only if its address is on the machine when
   `station_env.sh` is sourced. Without it there is no profile: ROS uses
@@ -2495,8 +2515,23 @@ on". The boot of 21:20, on the OptiPlex's clock:
   each keeps what it started with. `run_station.sh` sources
   `station_env.sh` itself, so a station started after the address came
   (switch 2 off and on) would have the profile and the keeper, started
-  before, none. Whether the two still hear each other is not measured; it
-  is what the keeper's wait is there to avoid.
+  before, none.
+- **That mix works while the address is there** (measured on this
+  OptiPlex, 21:37, domain 97, a talker at 10 Hz for 8 s and a listener
+  started 2 s before it; the profile a copy of `fastdds.xml` with
+  `192.168.0.221`, `panel-direct`'s address on `eno1`, in place of
+  `.220`):
+
+  | Listener | Talker | Heard of 80 |
+  |---|---|---|
+  | no profile | no profile | 79 |
+  | profile | profile | 79 |
+  | no profile | profile | 79 |
+  | profile | no profile | 79 |
+  | no profile | profile naming an absent address (`.220`) | 0, and `All whitelist interfaces were filtered out` |
+
+  The last row is the control: the probe can fail. Not measured with
+  `.220` itself on the USB adapter, nor with the camera Pi.
 - The other way round, the router lost while a station with the profile
   runs, is D-080 (`camera-pipeline.md` s9): its nodes very likely stop
   hearing each other until the address is back.
@@ -2518,8 +2553,8 @@ on". The boot of 21:20, on the OptiPlex's clock:
   station opened from the icon, and switch 2 opened and closed it (above).
 - ~~Waking the OptiPlex from off~~ **Done 2026-12-01 21:20**, after the
   BIOS change (above, "Switch 1 end to end").
-- The keeper's wait with the Archer cabled (below, "Switch 2 slow after a
-  boot"): untried. The OptiPlex's `ARM_DDS_PROFILE` is off until then.
+- The keeper's wait with the Archer cabled (above, "Switch 2 slow after a
+  boot"): untried, and nothing has to change for it.
 - The Pi's lights: the sender drives none until the 595 pins are checked.
 - FORCE SHUT DOWN and SHUT DOWN ANYWAY from the panel: the PIN is typed.
   An on-screen keypad the sticks can press is waiting on the user's
