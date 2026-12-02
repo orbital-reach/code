@@ -5187,3 +5187,6 @@ plug's one evening.
 nothing is put right, and the refusal stands as before); a plug that says
 OFF again after a confirmed ON, with its computer still answering; or the
 reverse lie seen.
+
+### D-083 · The TOOL dropdown on a station without the real arm
+*2026-12-01. Stub: claimed; the entry follows with the change.*
