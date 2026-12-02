@@ -2466,7 +2466,17 @@ on". The boot of 21:20, on the OptiPlex's clock:
   address.
 - **Proposed, not built:** no wait while the adapter has no link, a wait
   only for an address on a link that is up (the case the wait was written
-  for). The user's to decide.
+  for). Not chosen: untried with the Archer, and it allows the mix below.
+- **What was done instead (21:31):** the user cannot test with the Archer
+  for a while and asked for the safest option. `ARM_DDS_PROFILE` is
+  commented out in the OptiPlex's `~/.config/arm_station/ros.env` (backup
+  `ros.env.bak-before-dds-off`, the undo in a comment above the line). With
+  no profile named, the keeper's wait ends at its first try (its own test,
+  run in a fresh shell), every program here starts on every interface, as
+  the 21:22 station already did, and `arm_power.network_ready` is always
+  true. **Put the line back once the Archer is cabled again**, or the
+  camera Pi's traffic may use the home Wi-Fi as well. Not yet seen at a
+  boot.
 
 **A station started without the router.** Read from `station_env.sh` and
 `camera-pipeline.md` s9; nothing was measured on this start.
@@ -2508,8 +2518,8 @@ on". The boot of 21:20, on the OptiPlex's clock:
   station opened from the icon, and switch 2 opened and closed it (above).
 - ~~Waking the OptiPlex from off~~ **Done 2026-12-01 21:20**, after the
   BIOS change (above, "Switch 1 end to end").
-- The keeper's wait with the Archer cabled, and the wait skipped when the
-  adapter has no link (below, "Switch 2 slow after a boot"): neither tried.
+- The keeper's wait with the Archer cabled (below, "Switch 2 slow after a
+  boot"): untried. The OptiPlex's `ARM_DDS_PROFILE` is off until then.
 - The Pi's lights: the sender drives none until the 595 pins are checked.
 - FORCE SHUT DOWN and SHUT DOWN ANYWAY from the panel: the PIN is typed.
   An on-screen keypad the sticks can press is waiting on the user's
