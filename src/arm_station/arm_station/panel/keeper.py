@@ -19,7 +19,8 @@ control-panel.md s8 question 6):
 
 - **Switches 1 and 2 come to both on, or are found so when this starts**
   (the computer has just booted): the screens on, then the station,
-  unless it is running.
+  unless it is running, with its loading screen up at once
+  (`station_command`).
 - **Switch 2 turned off**: the GUI runs SHUT DOWN itself (it reads the
   same switch); once the station has closed, the screens off.
 - **Switch 1 turned off**: the GUI runs SHUT DOWN; once the station has
@@ -81,6 +82,17 @@ def closed_by_switch_path(uid=None, run_base='/run/user') -> Path:
     if base.is_dir():
         return base / CLOSED_BY_SWITCH
     return Path(tempfile.gettempdir()) / f'{CLOSED_BY_SWITCH}_{uid}'
+
+
+# run_station.sh's flag for the loading screen at once, before the
+# stack it starts first (ui/early_splash.py): the user, 2026-12-01, for
+# some sign that switch 2 had done anything.
+SPLASH_FLAG = '--splash'
+
+
+def station_command(station_script: str):
+    """What switch 2 runs to start the station, or None with no script."""
+    return [station_script, SPLASH_FLAG] if station_script else None
 
 
 class Keeper:

@@ -1275,7 +1275,7 @@ the panel to go dark, then the master switch.
 | Switch | The user's words | What the station does | Where |
 |---|---|---|---|
 | 1 POWER | Wired to the panel Pi's wake pin: on wakes the Pi, which wakes the OptiPlex; off shuts the OptiPlex down, confirms, then the Pi | The Pi sends Wake-on-LAN; off, the GUI runs SHUT DOWN (with the real arm standing, a box first: below), the OptiPlex powers off once the station has closed, and the Pi halts once the OptiPlex has gone | GPIO 3, not the chips: `wake=` on the RAW line. `panel_sender.py`, `panel_keeper` |
-| 2 SCREENS | Turns the monitors on, and once they are on launches the GUI; off is a full shutdown (the user, 2026-11-18) | On: screens on, then `run_station.sh`. Off: SHUT DOWN (with the real arm standing, a box first), then the screens off | `panel_keeper`; the GUI |
+| 2 SCREENS | Turns the monitors on, and once they are on launches the GUI; off is a full shutdown (the user, 2026-11-18) | On: screens on, then `run_station.sh --splash`, its loading screen up at once (s14, "Switch 2's loading screen"). Off: SHUT DOWN (with the real arm standing, a box first), then the screens off | `panel_keeper`; the GUI |
 | 3 CAMERA FEED | Toggles showing the camera feed in the GUI; the cameras start with the GUI anyway | Off: every tile in the cameras window says CAMERA FEED OFF: the real cameras, the SIMULATION and LIDAR sides, and the drawings (the user, 2026-12-01; until then the real cameras' tiles only). The cameras and the twin run on | the GUI |
 | 4 LIGHTS | The lights to whatever the GUI has set; they start with the GUI anyway | Off: every strip sent dark, TEST LIGHTS too; on: what was asked for, again. The strips' plug stays on | the GUI's lighting director |
 | 5 REAL ARM | Off: the sim arm and the GUI's simulation view; on: the real arm and the camera view | On: TURN ARM ON from off, SWITCH TO REAL ARM from the screen arm; off: SWITCH TO SIMULATION. The cameras window follows the arm flown, as it already did. Acted on once per move, never retried by itself | the GUI |
@@ -1373,7 +1373,8 @@ the station's 1260x350: it fits with no scrolling.
 ```
 switch 1 on  -> GPIO 3 low -> the Pi boots -> panel_sender (its service) -> Wake-on-LAN, every 10 s
              -> the OptiPlex boots -> the desktop session -> panel_keeper connects: A steady
-switch 2 on  -> panel_keeper: xset dpms force on, then run_station.sh -> the GUI ready: F steady
+switch 2 on  -> panel_keeper: xset dpms force on, then run_station.sh --splash
+             -> the loading screen at once -> the GUI's windows (it ends the loading screen) -> ready: F steady
 switch 2 off -> the GUI: SHUT DOWN -> the station closes -> panel_keeper: screens off
 switch 1 off -> the GUI: SHUT DOWN -> the station closes -> panel_keeper: systemctl poweroff
              -> the Pi: its link closed and two pings unanswered -> halts; dark
@@ -2536,6 +2537,111 @@ on". The boot of 21:20, on the OptiPlex's clock:
   runs, is D-080 (`camera-pipeline.md` s9): its nodes very likely stop
   hearing each other until the address is back.
 
+### Switch 2's loading screen (2026-12-01)
+
+The user: "when i flip switch 2, it takes FOREVER ... could we at least
+launch like the loading screen so there is some indication the switch
+actually did what it was supposed to?" The station's windows show their
+splash (ARM STATION, PLEASE WAIT, Loading Program...) from the moment they
+open, but `run_station.sh` opens them last: after `install_sync.py` (a
+build, whenever `src/` has changed), the power nodes, and the control stack
+with its `sleep 20`. On the boot of 21:20 that was 22 s from the keeper's
+`start_station` to the `station` process (the table above), and more with
+a build. Until then the screens showed the desktop.
+
+**What was built.** `panel_keeper` now starts `run_station.sh --splash`
+(`keeper.station_command`). With `--splash` the script's first act, before
+ROS is sourced or anything built, is `arm_station/ui/early_splash.py`, run
+from `src/` by `PYTHONPATH`: the station's own `SplashScreen`, in a window
+maximized on every monitor, as the station's are. It goes:
+
+- **once the station's windows are up**: `station_app` ends it
+  (`early_splash.hand_over`), by the PID in `ARM_STATION_SPLASH_PID`, 1 s
+  after every station window is first on the screen, or 10 s after the
+  first look, whichever is sooner. Both numbers CHOSEN, not measured. The
+  PID is signalled only while its command line is still the splash's;
+- **with `run_station.sh`**: `end_splash` is the first step of `cleanup()`
+  and of `hold_window()` (so a failed start's reason is never under it),
+  and the splash looks every 0.5 s whether the script that started it has
+  gone (its parent PID changes), and ends itself if so;
+- **15 s after a process named `station` appears**, whatever else
+  happens. `arm_station` is installed here as a copy (the build of
+  21:54:56, `log/build_2026-12-01_21-54-56`, had `symlink_install=False`
+  for it, read in its `logger_all.log`), so a build that
+  could not finish leaves a station from before `hand_over`, which would
+  never end it, and it would stand over (or under) that station all
+  session. 15 s is CHOSEN.
+
+The desktop icon does not pass `--splash`: its terminal window is its sign.
+`--check` never starts it.
+
+**Evidence, all offscreen, none on the monitors yet.**
+
+- `test_early_splash.py`, 23 tests: the window is the station's splash,
+  one per monitor left to right; `hand_over`'s timing on a fake clock; the
+  PID check against a fake `/proc` (an unset, empty or garbage variable, a
+  shell whose arguments only mention the module, another program, no such
+  process: none signalled); the keeper's command; and `run_station.sh`'s
+  own block and `end_splash`, cut from the script and run as real
+  processes: the splash comes up from `src/` and says so in its log,
+  `end_splash` ends it, it ends itself once its script has exited, and
+  `end_splash` leaves a `sleep` that holds the PID alone. And the whole
+  script with no ROS (`die` before the trap is set): its log never says
+  its script had gone, so `hold_window` took it down rather than its own
+  watch.
+- **Negative controls**, each on a scratch copy with the siblings linked,
+  the unbroken copy run first (20, then 23 passed): `end_splash` taken out
+  of `hold_window`; the parent check out of the watch (twice, once per
+  version of the watch); `is_splash` always true; `end_splash`'s
+  command-line check out; `--splash` out of the keeper's command; the
+  hand-over out of `station_app`; the 1 s settle made 0; the 15 s
+  fallback out; a zombie counted as a station. Each failed its own test
+  and no other.
+- `test_station_launcher.py`'s two harnesses that cut `cleanup()` and
+  `hold_window()` out of the script now cut `end_splash` too: before that
+  the reaping test failed (`the reaper was killed before it finished`), as
+  `cleanup()` called a function its cut-down script did not have
+  (inferred; cutting it too made it pass).
+- The whole `arm_station` suite from the branch's worktree, `install/`
+  linked from `~/arm_ws`, domain 97, on the code as committed: 3713
+  passed.
+- A `grab()` of the window, offscreen at 960x540: the station's splash,
+  title, rule, PLEASE WAIT and Loading Program....
+
+**When it is live.** `run_station.sh` and `early_splash.py` are read at
+each start, but `panel_keeper` runs from the installed copy and was
+started at 21:53 with its old command. So the next start of the station
+builds `arm_station` (`install_sync.py`), and the keeper passes
+`--splash` from its first start after that build (it starts with the
+desktop session: switch 1 off and on). From then on every switch 2
+start shows it.
+
+**Not covered.** After a boot, the keeper reads nothing until its wait
+for the Archer's address ends (above, "Switch 2 slow after a boot",
+about 25 s after the login expected with the Archer's cable out), so
+those seconds still show the desktop. Whether the station's windows open
+above or below the splash on Mutter is not known; either way the station
+ends it.
+
+**Lessons.**
+
+- **Read the install before saying when a change is live.** The plan
+  was that a merge makes the keeper's change live at its next start,
+  from the 2026-11-22 finding that every package here is linked to
+  `src/`. `install/arm_station/lib/python3.12/site-packages/` held plain
+  files: a build is needed first, and a failed one leaves an older
+  station, which is why the 15 s fallback exists.
+- **An edit and the check of it, sent side by side, run without the
+  edit.** A test-file edit was refused (the file had changed on disk,
+  by this session's own Bash edit), and three negative controls sent
+  in the same batch ran against the file without the new tests: two
+  breaks "passed". The count, 20 where 23 were due, showed it; they
+  were run again after the edit, and each failed its test.
+- **A test that starts a real process must not need a watch to end
+  it.** The PID-reuse test started a splash it did not use and left it
+  to its parent watch; with that watch broken in a copy, it stayed (an
+  offscreen one, stopped by its PID). It now starts none.
+
 ### Not done
 
 - The board-flex fault, above, and the sliders' offset.
@@ -2556,6 +2662,7 @@ on". The boot of 21:20, on the OptiPlex's clock:
 - The keeper's wait with the Archer cabled (above, "Switch 2 slow after a
   boot"): untried, and nothing has to change for it.
 - The Pi's lights: the sender drives none until the 595 pins are checked.
+- Switch 2's loading screen on the monitors (above): not yet seen.
 - FORCE SHUT DOWN and SHUT DOWN ANYWAY from the panel: the PIN is typed.
   An on-screen keypad the sticks can press is waiting on the user's
   decision.
@@ -2717,8 +2824,9 @@ says it is needed. Either way, switch 1 off and on again wakes it, as on
 
 - `test_startup_switches.py`, `test_station_shutdown.py`, `test_panel.py`
   and `test_control_panel.py`: 540 passed. The whole `arm_station` suite,
-  on the branch with `main` (`c9b829c`) merged in and `~/arm_ws/install`
-  linked into the worktree for `test_station_launcher.py`: 3723 passed.
+  on the branch with `main` (`ea57c48`, the switch 2 loading screen)
+  merged in and `~/arm_ws/install` linked into the worktree for
+  `test_station_launcher.py`: 3746 passed.
 - Thirteen breaks, each on a copy whose unbroken run passed (296, then 301
   with the settle's tests), each failed its own test: the hold at 0; no
   reopen; `asked` ignored by the keeper; a start on switch 2 alone;

@@ -24,6 +24,7 @@
 #   scripts/run_station.sh                    # the whole exhibit, built first if src/ changed (D-081)
 #   scripts/run_station.sh --check            # verify the environment, start nothing, build nothing
 #   scripts/run_station.sh --no-stack         # GUI only, against a stack already up
+#   scripts/run_station.sh --splash           # the loading screen first (switch 2, panel_keeper)
 #   scripts/run_station.sh --install-launcher # icon on the desktop AND in the menu
 #
 # WHICH ARM is per machine, like the ROS domain: ARM_HARDWARE in ros.env.
@@ -52,12 +53,14 @@ DESKTOP_FILE="$DESKTOP_DIR/arm-station.desktop"
 CHECK_ONLY=0
 WITH_STACK=1
 INSTALL_LAUNCHER=0
+SPLASH=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --check) CHECK_ONLY=1; shift ;;
     --no-stack) WITH_STACK=0; shift ;;
     --install-launcher) INSTALL_LAUNCHER=1; shift ;;
+    --splash) SPLASH=1; shift ;;
     -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
     *) echo "error: unknown argument $1" >&2; exit 2 ;;
   esac
@@ -71,7 +74,11 @@ done
 # Terminal=true in the .desktop file is there for. Never under --check, and never without a terminal, so tests
 # and scripts are not held. 129, 130 and 143 are the window being closed,
 # Ctrl-C and kill_sim.sh: someone meant those.
+#
+# The loading screen goes first (end_splash, below), so it never stands over
+# the reason.
 hold_window() {
+  end_splash
   case "$1" in 0|129|130|143) return 0 ;; esac
   { [ "$CHECK_ONLY" -eq 0 ] && [ -t 0 ] && [ -t 2 ]; } || return 0
   echo >&2
@@ -81,6 +88,19 @@ hold_window() {
 }
 
 die() { echo "error: $*" >&2; hold_window 1; exit 1; }
+
+# The loading screen --splash puts up (below), ended by its PID, and only
+# while that PID is still it: the station ends it once its windows are up,
+# and by the time this runs the PID may be another program's.
+SPLASH_PID=
+end_splash() {
+  if [ -n "${SPLASH_PID:-}" ]; then
+    case "$(cat "/proc/$SPLASH_PID/cmdline" 2>/dev/null | tr '\0' ' ')" in
+      *arm_station.ui.early_splash*) kill "$SPLASH_PID" 2>/dev/null || true ;;
+    esac
+    SPLASH_PID=
+  fi
+}
 
 # ---- install the desktop entry, then stop ----------------------------------
 # Done before the ROS checks on purpose: putting the icon in the menu is
@@ -125,6 +145,23 @@ if [ "$INSTALL_LAUNCHER" -eq 1 ]; then
     echo "  (no desktop folder at $DESKTOP_HOME - menu entry only)"
   fi
   exit 0
+fi
+
+# ---- the loading screen, for switch 2 --------------------------------------
+# panel_keeper starts the station with --splash. The station's own windows,
+# which show the same splash, open only at the end of this script, after any
+# build and the stack's 20 s, and until then nothing showed that the switch
+# had worked (the user, 2026-12-01). From src/, as install/ is not sourced
+# yet and may be about to be built; -P keeps the working folder off its
+# path. It ends itself once this script has gone (--parent), and the
+# station ends it once its windows are up (ARM_STATION_SPLASH_PID,
+# arm_station/ui/early_splash.py). Its log: arm_station_splash.log.
+if [ "$SPLASH" -eq 1 ] && [ "$CHECK_ONLY" -eq 0 ]; then
+  PYTHONPATH="$WS_ROOT/src/arm_station${PYTHONPATH:+:$PYTHONPATH}" \
+    python3 -P -m arm_station.ui.early_splash --parent $$ \
+    > "${TMPDIR:-/tmp}/arm_station_splash.log" 2>&1 < /dev/null &
+  SPLASH_PID=$!
+  export ARM_STATION_SPLASH_PID="$SPLASH_PID"
 fi
 
 # ---- the environment a desktop icon does not give us -----------------------
@@ -291,6 +328,9 @@ cleanup() {
   # child, and the ros2 daemon kill_sim.sh restarts would then shrug off
   # SIGTERM at logout.
   trap : INT TERM HUP
+  # The loading screen first, if the station has not ended it: the
+  # screens should not say PLEASE WAIT while the rest is reaped.
+  end_splash
   # The stack first, by the PID arm_stack.sh recorded: whichever stack is up
   # NOW, which arm_power may have swapped since launch. kill_sim.sh then
   # sweeps everything by name, the station included.
