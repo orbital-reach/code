@@ -59,11 +59,11 @@ SIM_ALL_EXES='(ros_gz_bridge/bridge_node|ros_gz_sim/gzserver|robot_state_publish
 # not yet in this list, ran on with no parent.
 # The station's gamepad reader, joy/game_controller_node, is in the exe list
 # above so that run_station.sh's teardown takes it too (D-027).
-# The operator station's GUI, supervisor, camera_pi_power, arm_power, lights, sound, object_radar (D-064), shake_view (D-065), panel_driver, panel_speaker (D-060) and block_bridge, its tag detectors (D-052), its tag localiser (D-053), its flashlight_driver (D-056) and its jetson_cameras (D-071) are here so
+# The operator station's GUI, supervisor, camera_pi_power, arm_power, screen_tool (D-083), lights, sound, object_radar (D-064), shake_view (D-065), panel_driver, panel_speaker (D-060) and block_bridge, its tag detectors (D-052), its tag localiser (D-053), its flashlight_driver (D-056) and its jetson_cameras (D-071) are here so
 # that run_station.sh's teardown - which is this list - takes them too. It
 # has to find them by name: they are started with `ros2 run`, whose node is
 # a CHILD of the PID the script holds, and outlives that wrapper's kill.
-SIM_ALL_PY='(scene_object_markers[.]py|(twin_follower|twin_scene|sim_objects|sim_view_objects)[.]py|arm_teleop/((cartesian|keyboard|gripper)_teleop|joint_edit_markers|enclosure_markers)|arm_hardware/(mycobot_(state_)?bridge|flashlight_driver|jetson_cameras)|arm_station/(station|station_supervisor|camera_pi_power|arm_power|lights|sound|object_radar|shake_view|panel_driver|panel_speaker|block_bridge)|arm_vision/tag_(detector|objects)|controller_manager/spawner|rqt_image_view|ros2 launch arm_(gazebo|bringup|hardware))'
+SIM_ALL_PY='(scene_object_markers[.]py|(twin_follower|twin_scene|sim_objects|sim_view_objects)[.]py|arm_teleop/((cartesian|keyboard|gripper)_teleop|joint_edit_markers|enclosure_markers)|arm_hardware/(mycobot_(state_)?bridge|flashlight_driver|jetson_cameras)|arm_station/(station|station_supervisor|camera_pi_power|arm_power|screen_tool|lights|sound|object_radar|shake_view|panel_driver|panel_speaker|block_bridge)|arm_vision/tag_(detector|objects)|controller_manager/spawner|rqt_image_view|ros2 launch arm_(gazebo|bringup|hardware))'
 
 # sim_find_procs <exe_regex> <python_regex> -> PIDs, one per line.
 # Skips this shell and its parent so a script never matches itself.
