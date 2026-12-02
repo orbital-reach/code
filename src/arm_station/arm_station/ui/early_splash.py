@@ -23,8 +23,15 @@ maximized on every monitor, the way the station's windows are. It goes:
   and a build install_sync.py could not finish leaves one from before
   `hand_over`, which would never end this.
 
-Only PyQt5, splash.py and theme.py: it starts before install/ is sourced,
-from src/ by PYTHONPATH, while a build may be under way.
+**`--standby`** (panel_keeper's, for switch 1, control-panel.md s20): it
+says STANDBY and Waiting for program start, not Loading Program..., while
+no station has been started, and changes to the loading words by itself
+once one has (`Starting`, from /proc): switch 2's station takes it over,
+and the icon's has it ended by the keeper.
+
+Only PyQt5, splash.py, theme.py and panel/keeper.py (the standard library
+alone): it starts before install/ is sourced, from src/ by PYTHONPATH,
+while a build may be under way.
 """
 
 import argparse
@@ -38,6 +45,7 @@ from PyQt5.QtCore import QEvent, Qt, QTimer
 from PyQt5.QtGui import QGuiApplication
 from PyQt5.QtWidgets import QApplication, QVBoxLayout, QWidget
 
+from arm_station.panel.keeper import station_here
 from arm_station.ui.splash import SplashScreen
 from arm_station.ui.theme import load_stylesheet
 
@@ -60,12 +68,32 @@ STATION_GRACE_S = 15.0
 HANDOVER_CHECK_MS = 100
 HANDOVER_SETTLE_S = 1.0
 HANDOVER_CAP_S = 10.0
+# What it says (ui/splash.py): while it stands for switch 1 with no
+# station started (the user, 2026-12-02: "it should not say loading
+# program. it should say like standby for program start or something"),
+# and once one starts, the station's own splash's words.
+STANDBY_HEADLINE = 'STANDBY'
+STANDBY_MESSAGE = 'Waiting for program start'
+LOADING_HEADLINE = 'PLEASE WAIT'
+LOADING_MESSAGE = 'Loading Program...'
+
+
+def say(text: str) -> None:
+    """One line of its log. One it cannot write is dropped: `look` says
+    why it ends before it quits, and a print that raised there (its output
+    a pipe nobody read any more) kept it up, ticking, for good; and
+    `follow`'s, before the parent check, would stop that check
+    (control-panel.md s20)."""
+    try:
+        print(f'early_splash: {text}', flush=True)
+    except OSError:
+        pass
 
 
 class SplashWindow(QWidget):
     """One monitor's loading screen: the station's splash, on its own."""
 
-    def __init__(self, parent=None, on_click=None):
+    def __init__(self, parent=None, on_click=None, standby=False):
         super().__init__(parent)
         self.setWindowTitle(WINDOW_TITLE)
         # Over every ordinary window (_NET_WM_STATE_ABOVE). It was put
@@ -80,11 +108,19 @@ class SplashWindow(QWidget):
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.on_click = on_click
         self.splash = SplashScreen()
+        if standby:
+            self.splash.set_headline(STANDBY_HEADLINE)
+            self.splash.set_message(STANDBY_MESSAGE)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.splash)
         self.resize(*WINDOW_SIZE)
         self._maximize_on_expose = None
+
+    def to_loading(self) -> None:
+        """From STANDBY to the station's own loading words."""
+        self.splash.set_headline(LOADING_HEADLINE)
+        self.splash.set_message(LOADING_MESSAGE)
 
     def mousePressEvent(self, event) -> None:
         """A click anywhere on it, its labels included (they pass the
@@ -126,7 +162,7 @@ class SplashWindow(QWidget):
         return super().eventFilter(watched, event)
 
 
-def show_on(screens) -> list:
+def show_on(screens, standby=False) -> list:
     """A splash window maximized on each of `screens`, left to right. A
     click on any of them sends them all behind the other windows."""
     windows = []
@@ -136,12 +172,39 @@ def show_on(screens) -> list:
             return
         for window in windows:
             window.send_behind()
-        print('early_splash: clicked, so sent behind the other windows', flush=True)
+        say('clicked, so sent behind the other windows')
     for screen in sorted(screens, key=lambda s: (s.geometry().x(), s.geometry().y())):
-        window = SplashWindow(on_click=behind)
+        window = SplashWindow(on_click=behind, standby=standby)
         window.show_maximized_on(screen)
         windows.append(window)
     return windows
+
+
+class Starting:
+    """Whether a station has been started since this came up: `tick` is
+    True once, the first time one is found (keeper.station_here: its
+    launcher, by its arguments, or its GUI), and False ever after."""
+
+    def __init__(self, found=station_here):
+        self._found = found
+        self.seen = False
+
+    def tick(self) -> bool:
+        if self.seen or not self._found():
+            return False
+        self.seen = True
+        return True
+
+
+def follow(windows, starting) -> bool:
+    """STANDBY on `windows` until `starting` says a station has started,
+    then the loading words, once, and said in the log."""
+    if not starting.tick():
+        return False
+    for window in windows:
+        window.to_loading()
+    say(f'a station is starting, so it says {LOADING_MESSAGE}')
+    return True
 
 
 def parent_gone(parent: int, getppid=os.getppid) -> bool:
@@ -152,9 +215,8 @@ def parent_gone(parent: int, getppid=os.getppid) -> bool:
 
 def process_running(name: str, proc=Path('/proc')) -> bool:
     """Whether a process of that name runs, by its /proc comm, a zombie
-    not counted: panel/node.py's script_running, which has the reasons.
-    Copied, as that module needs rclpy, and this starts before ROS is
-    sourced."""
+    not counted: panel/keeper.py's script_running, which has the reasons.
+    Copied when that was in panel/node.py, which needs rclpy."""
     for comm in proc.glob('[0-9]*/comm'):
         try:
             if comm.read_text().strip() != name[:15]:
@@ -284,6 +346,8 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog='early_splash', description=__doc__.split('\n')[0])
     parser.add_argument('--parent', type=int, default=None,
                         help='end when this process is no longer the parent')
+    parser.add_argument('--standby', action='store_true',
+                        help='say STANDBY until a station starts (switch 1, panel_keeper)')
     args = parser.parse_args(argv)
 
     # X11 wherever there is an X display, as the station does
@@ -296,15 +360,20 @@ def main(argv=None) -> int:
     app = QApplication([sys.argv[0]])
     app.setApplicationName('Arm Station')
     app.setStyleSheet(load_stylesheet())
-    windows = show_on(QGuiApplication.screens())
-    print(f'early_splash: on {len(windows)} screen(s)', flush=True)
+    windows = show_on(QGuiApplication.screens(), standby=args.standby)
+    say(f'on {len(windows)} screen(s)')
+    if args.standby:
+        say('standing by until a station starts')
 
     watch, timer = Watch(args.parent), QTimer()
+    starting = Starting() if args.standby else None
 
     def look():
+        if starting is not None:
+            follow(windows, starting)
         why = watch.tick()
         if why is not None:
-            print(f'early_splash: {why}', flush=True)
+            say(why)
             timer.stop()
             app.quit()
     timer.timeout.connect(look)

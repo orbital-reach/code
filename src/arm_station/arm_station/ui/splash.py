@@ -10,7 +10,7 @@ from PyQt5.QtWidgets import QFrame, QLabel, QVBoxLayout, QWidget
 
 class SplashScreen(QWidget):
 
-    def __init__(self, message='Loading Program...', parent=None):
+    def __init__(self, message='Loading Program...', parent=None, headline='PLEASE WAIT'):
         super().__init__(parent)
         self.setObjectName('splash')
 
@@ -22,9 +22,9 @@ class SplashScreen(QWidget):
         rule.setObjectName('splashRule')
         rule.setFrameShape(QFrame.HLine)
 
-        headline = QLabel('PLEASE WAIT')
-        headline.setObjectName('splashHeadline')
-        headline.setAlignment(Qt.AlignCenter)
+        self._headline = QLabel(headline)
+        self._headline.setObjectName('splashHeadline')
+        self._headline.setAlignment(Qt.AlignCenter)
 
         self._message = QLabel(message)
         self._message.setObjectName('splashMessage')
@@ -36,10 +36,13 @@ class SplashScreen(QWidget):
         layout.addSpacing(20)
         layout.addWidget(rule)
         layout.addSpacing(20)
-        layout.addWidget(headline)
+        layout.addWidget(self._headline)
         layout.addSpacing(8)
         layout.addWidget(self._message)
         layout.addStretch(1)
 
     def set_message(self, text: str) -> None:
         self._message.setText(text)
+
+    def set_headline(self, text: str) -> None:
+        self._headline.setText(text)

@@ -71,6 +71,10 @@ from arm_station.panel import outputs as panel_outputs
 from arm_station.panel import startup
 from arm_station.panel import starter as panel_starter
 from arm_station.panel import wiring as panel_wiring
+# Whether a station runs here, from /proc: in keeper.py since 2026-12-02,
+# with no rclpy, so the loading screen can ask too (ui/early_splash.py).
+from arm_station.panel.keeper import (launcher_running, script_running,  # noqa: F401
+                                      station_here, STATION_PROCESS, STATION_SCRIPT_NAME)
 
 TOPIC = '/station/panel/joy'
 DEFAULT_PORT = 9200
@@ -93,9 +97,6 @@ KEEPER_DEFAULTS = {
 }
 # How often panel_keeper asks whether the station runs.
 STATION_CHECK_S = 1.0
-STATION_SCRIPT_NAME = 'run_station.sh'
-# The station's GUI, by its entry point's name (`ps -C station`).
-STATION_PROCESS = 'station'
 
 
 def panel_path() -> Path:
@@ -134,72 +135,6 @@ def read_keeper(path: Path, defaults=None) -> dict:
         value = table.get(key, default)
         out[key] = shlex.split(value) if isinstance(value, str) else shlex.split(default)
     return out
-
-
-def script_running(name=STATION_SCRIPT_NAME, proc=Path('/proc')) -> bool:
-    """Whether a process of that name runs: by /proc/<pid>/comm, the
-    process's own name, never a pattern over command lines (CLAUDE.md:
-    a pattern matches its own shell).
-
-    A zombie does not count. One that has exited keeps its comm until its
-    parent waits on it: the station panel_keeper started, closed, kept
-    the computer from ever powering off in the first end-to-end run
-    (2026-11-18), until this looked at the state as well.
-    """
-    for comm in proc.glob('[0-9]*/comm'):
-        try:
-            if comm.read_text().strip() != name[:15]:
-                continue
-        except OSError:
-            continue
-        if _not_a_zombie(comm.parent):
-            return True
-    return False
-
-
-def _not_a_zombie(pid_dir: Path) -> bool:
-    try:
-        stat = (pid_dir / 'stat').read_text()
-    except OSError:
-        return False
-    # "pid (comm) state ...": the comm may hold spaces and brackets.
-    return stat.rsplit(')', 1)[-1].split()[:1] != ['Z']
-
-
-SHELLS = ('bash', 'sh', 'dash')
-
-
-def launcher_running(script=STATION_SCRIPT_NAME, proc=Path('/proc')) -> bool:
-    """Whether run_station.sh runs, by its arguments: `bash <path>/run_station.sh ...`.
-
-    Its comm is `bash`, not its own name: its `#!/usr/bin/env bash` has
-    env exec bash last, and a process is named after the last program it
-    exec'd (ps on the OptiPlex, 2026-12-01). script_running never found
-    it, and a keeper restarted under a running station, before the
-    station's topics were discovered, started a second station beside
-    it (control-panel.md s14). The script must be the shell's first
-    argument exactly, never a pattern: a shell whose own command line
-    only names the script (`bash -c '... run_station.sh'`) has `-c` there.
-    """
-    for cmdline in proc.glob('[0-9]*/cmdline'):
-        try:
-            args = cmdline.read_bytes().split(b'\0')
-        except OSError:
-            continue
-        if (len(args) >= 2 and Path(os.fsdecode(args[0])).name in SHELLS
-                and Path(os.fsdecode(args[1])).name == script
-                and _not_a_zombie(cmdline.parent)):
-            return True
-    return False
-
-
-def station_here(proc=Path('/proc')) -> bool:
-    """Whether a station runs on this computer, whatever started it:
-    its launcher, by its arguments or (a direct shebang) its name, or the
-    GUI itself. From /proc, so it answers at once, where the station's
-    topics take a moment to be discovered after this starts."""
-    return (launcher_running(proc=proc) or script_running(proc=proc)
-            or script_running(STATION_PROCESS, proc))
 
 
 class LineCounter:

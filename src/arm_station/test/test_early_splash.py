@@ -12,6 +12,8 @@ from pathlib import Path
 import re
 import signal
 import subprocess
+import sys
+import threading
 import time
 
 from PyQt5.QtCore import QRect
@@ -92,6 +94,75 @@ def test_one_window_on_each_monitor_left_to_right(qapp):
     finally:
         for w in windows:
             w.close()
+
+
+# --- switch 1's loading screen says STANDBY until a station starts (s20) ----
+
+
+def labels(window):
+    from PyQt5.QtWidgets import QLabel
+    return {label.text() for label in window.splash.findChildren(QLabel)}
+
+
+def test_switch_1s_loading_screen_says_standby_not_loading(qapp):
+    """The user, 2026-12-02: "when loading screen is up but gui switch not
+    turned on, it should not say loading program"."""
+    window = early_splash.SplashWindow(standby=True)
+    try:
+        assert {'ARM STATION', early_splash.STANDBY_HEADLINE,
+                early_splash.STANDBY_MESSAGE} <= labels(window)
+        assert not {early_splash.LOADING_HEADLINE, early_splash.LOADING_MESSAGE} & labels(window)
+    finally:
+        window.close()
+
+
+def test_the_loading_words_are_the_stations_own(qapp):
+    stations = SplashScreen()
+    assert early_splash.LOADING_MESSAGE == stations._message.text()
+    assert early_splash.LOADING_HEADLINE == stations._headline.text()
+
+
+def test_once_a_station_starts_every_monitor_says_loading_once(qapp, capsys):
+    windows = early_splash.show_on([FakeScreen(0), FakeScreen(1920)], standby=True)
+    found = [False]
+    starting = early_splash.Starting(found=lambda: found[-1])
+    try:
+        assert not early_splash.follow(windows, starting)
+        assert all(early_splash.STANDBY_MESSAGE in labels(w) for w in windows)
+        found.append(True)
+        assert early_splash.follow(windows, starting)
+        for window in windows:
+            assert {early_splash.LOADING_HEADLINE, early_splash.LOADING_MESSAGE} <= labels(window)
+            assert early_splash.STANDBY_HEADLINE not in labels(window)
+        # The launcher gone again (a start that failed): it does not go back.
+        found.append(False)
+        assert not early_splash.follow(windows, starting)
+        assert all(early_splash.LOADING_MESSAGE in labels(w) for w in windows)
+        assert capsys.readouterr().out.count('a station is starting') == 1
+    finally:
+        for window in windows:
+            window.close()
+
+
+def test_without_standby_it_says_loading_from_the_start(qapp):
+    """run_station.sh's own, for the icon and for a keeper's that went."""
+    windows = early_splash.show_on([FakeScreen(0)])
+    try:
+        assert {early_splash.LOADING_HEADLINE, early_splash.LOADING_MESSAGE} <= labels(windows[0])
+    finally:
+        windows[0].close()
+
+
+def test_a_station_starting_is_the_keepers_station_here():
+    """Its launcher by its arguments, or its GUI: what the keeper asks too."""
+    assert early_splash.Starting()._found is panel_keeper.station_here
+
+
+def test_main_asks_it_only_when_standing_by():
+    text = Path(early_splash.__file__).read_text(encoding='utf-8')
+    assert 'show_on(QGuiApplication.screens(), standby=args.standby)' in text
+    assert 'starting = Starting() if args.standby else None' in text
+    assert len(re.findall(r'^\s+follow\(windows, starting\)$', text, re.M)) == 1
 
 
 def test_its_parent_gone_is_a_new_parent_pid():
@@ -280,7 +351,11 @@ def test_the_keepers_names_are_the_splash_modules():
     assert panel_keeper.SPLASH_PID_ENV == early_splash.ENV_PID
     assert panel_keeper.SPLASH_MODULE == early_splash.MODULE
     assert panel_keeper.splash_command(42, python='/usr/bin/python3') == [
-        '/usr/bin/python3', '-m', early_splash.MODULE, '--parent', '42']
+        '/usr/bin/python3', '-m', early_splash.MODULE, '--parent', '42', '--standby']
+
+
+# What a loading screen started with --standby says after it is up.
+STANDING_BY = 'early_splash: standing by until a station starts'
 
 
 def says_up(child, lines=20):
@@ -307,6 +382,62 @@ def test_the_keepers_command_starts_a_splash_the_station_can_end(tmp_path):
         assert early_splash.end({early_splash.ENV_PID: str(child.pid)})
         assert child.wait(timeout=5) == -signal.SIGTERM
     finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+
+
+def killed_after(child, seconds=10.0):
+    """A timer that kills `child` if the test still reads it after
+    `seconds`: its next readline() is then '' and the test fails, where a
+    line that never came hung the run (2026-12-02, s20)."""
+    watchdog = threading.Timer(seconds, child.kill)
+    watchdog.daemon = True
+    watchdog.start()
+    return watchdog
+
+
+def test_its_end_needs_no_one_reading_its_log():
+    """Its output a pipe nobody reads any more (a killed test's): it ends
+    when its parent goes, all the same. A print of why kept it up for
+    good, as it raised before the quit (s20). `--parent 1` is not its
+    parent, so its first look ends it."""
+    env = {k: v for k, v in os.environ.items() if k not in SNAP_VARS}
+    env.update(QT_QPA_PLATFORM='offscreen',
+               PYTHONPATH=str(WS_ROOT / 'src' / 'arm_station'))
+    child = subprocess.Popen([sys.executable, '-m', early_splash.MODULE, '--parent', '1',
+                              '--standby'], env=env,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    watchdog = killed_after(child)
+    try:
+        assert says_up(child)
+        assert child.stdout.readline().strip() == STANDING_BY
+        child.stdout.close()
+        child.wait(timeout=5)
+    finally:
+        watchdog.cancel()
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+
+
+def test_the_keepers_command_stands_by(tmp_path):
+    """Started as the keeper starts it, it says it stands by. Offscreen, on
+    this computer's own /proc: a station running here would change its
+    words, which this does not read."""
+    env = {k: v for k, v in os.environ.items() if k not in SNAP_VARS}
+    env.update(QT_QPA_PLATFORM='offscreen',
+               PYTHONPATH=str(WS_ROOT / 'src' / 'arm_station'))
+    child = subprocess.Popen(panel_keeper.splash_command(os.getpid()), env=env,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    watchdog = killed_after(child)
+    try:
+        assert says_up(child)
+        assert child.stdout.readline().strip() == STANDING_BY
+        assert early_splash.end({early_splash.ENV_PID: str(child.pid)})
+        assert child.wait(timeout=5) == -signal.SIGTERM
+    finally:
+        watchdog.cancel()
         if child.poll() is None:
             child.kill()
             child.wait()

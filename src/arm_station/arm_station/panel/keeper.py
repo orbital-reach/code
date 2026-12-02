@@ -23,7 +23,7 @@ switch 1 turns everything including monitors off"; control-panel.md s16):
 - **Switch 1 turned on, or found on when this starts** (the computer has
   just booted): the screens on, and the loading screen on every monitor
   (`splash_command`), which stands as long as switch 1 is on and no
-  station runs.
+  station runs. It says STANDBY until a station starts (s20).
 - **Switch 2 turned on with switch 1 on**: the station, unless it is
   running. It takes the loading screen over (`station_command`'s
   `splash_pid`) and ends it once its windows are up.
@@ -135,6 +135,80 @@ class ParentWatch:
         return self._getppid() != self.parent
 
 
+# Whether a station runs on this computer, from /proc (moved here from
+# panel/node.py on 2026-12-02, so ui/early_splash.py, which has no rclpy,
+# can ask too: control-panel.md s20).
+STATION_SCRIPT_NAME = 'run_station.sh'
+# The station's GUI, by its entry point's name (`ps -C station`).
+STATION_PROCESS = 'station'
+
+
+def script_running(name=STATION_SCRIPT_NAME, proc=Path('/proc')) -> bool:
+    """Whether a process of that name runs: by /proc/<pid>/comm, the
+    process's own name, never a pattern over command lines (CLAUDE.md:
+    a pattern matches its own shell).
+
+    A zombie does not count. One that has exited keeps its comm until its
+    parent waits on it: the station panel_keeper started, closed, kept
+    the computer from ever powering off in the first end-to-end run
+    (2026-11-18), until this looked at the state as well.
+    """
+    for comm in proc.glob('[0-9]*/comm'):
+        try:
+            if comm.read_text().strip() != name[:15]:
+                continue
+        except OSError:
+            continue
+        if _not_a_zombie(comm.parent):
+            return True
+    return False
+
+
+def _not_a_zombie(pid_dir: Path) -> bool:
+    try:
+        stat = (pid_dir / 'stat').read_text()
+    except OSError:
+        return False
+    # "pid (comm) state ...": the comm may hold spaces and brackets.
+    return stat.rsplit(')', 1)[-1].split()[:1] != ['Z']
+
+
+SHELLS = ('bash', 'sh', 'dash')
+
+
+def launcher_running(script=STATION_SCRIPT_NAME, proc=Path('/proc')) -> bool:
+    """Whether run_station.sh runs, by its arguments: `bash <path>/run_station.sh ...`.
+
+    Its comm is `bash`, not its own name: its `#!/usr/bin/env bash` has
+    env exec bash last, and a process is named after the last program it
+    exec'd (ps on the OptiPlex, 2026-12-01). script_running never found
+    it, and a keeper restarted under a running station, before the
+    station's topics were discovered, started a second station beside
+    it (control-panel.md s14). The script must be the shell's first
+    argument exactly, never a pattern: a shell whose own command line
+    only names the script (`bash -c '... run_station.sh'`) has `-c` there.
+    """
+    for cmdline in proc.glob('[0-9]*/cmdline'):
+        try:
+            args = cmdline.read_bytes().split(b'\0')
+        except OSError:
+            continue
+        if (len(args) >= 2 and Path(os.fsdecode(args[0])).name in SHELLS
+                and Path(os.fsdecode(args[1])).name == script
+                and _not_a_zombie(cmdline.parent)):
+            return True
+    return False
+
+
+def station_here(proc=Path('/proc')) -> bool:
+    """Whether a station runs on this computer, whatever started it:
+    its launcher, by its arguments or (a direct shebang) its name, or the
+    GUI itself. From /proc, so it answers at once, where the station's
+    topics take a moment to be discovered after this starts."""
+    return (launcher_running(proc=proc) or script_running(proc=proc)
+            or script_running(STATION_PROCESS, proc))
+
+
 # run_station.sh's flag for the loading screen at once, before the
 # stack it starts first (ui/early_splash.py): the user, 2026-12-01, for
 # some sign that switch 2 had done anything.
@@ -161,9 +235,10 @@ def splash_command(keeper_pid: int, python=sys.executable):
 
     From this keeper's own install, as it runs. `--parent` is this keeper,
     so a keeper that stops takes its loading screen with it, and the next
-    one puts up its own.
+    one puts up its own. `--standby`: it says STANDBY until a station
+    starts, and Loading Program... from then (control-panel.md s20).
     """
-    return [python, '-m', SPLASH_MODULE, '--parent', str(keeper_pid)]
+    return [python, '-m', SPLASH_MODULE, '--parent', str(keeper_pid), '--standby']
 
 
 def station_command(station_script: str, terminal=None, splash_pid=None):

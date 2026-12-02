@@ -17,6 +17,9 @@
 > (2026-12-02): a logout left the old `panel_keeper` running beside the
 > next login's (EMPIRICAL); the keeper now stops with its desktop session
 > (BUILT, tested offscreen, never through a real logout).**
+> **Section 20 (2026-12-02): switch 1's loading screen says STANDBY until
+> switch 2's station starts, overtaking section 16's words (BUILT, tested
+> offscreen, never on the monitors).**
 > **Section 13 (D-079, built 2026-11-22) is BUILT, tested offscreen, and
 > in `main`, so live at the station's next start: switch 6 is SCREEN MODE,
 > overtaking section 11's switch 6. Never run with the panel, and never
@@ -2727,7 +2730,8 @@ its 1.5 minutes is not known: it wrote the same log files from the start
 line, at 22:34:39, was `no answer to read 2 of 4`, from which of the two
 nodes is not known, and nothing says what it read before.
 
-**The fix** (`panel/node.py`): `station_here()`, read from `/proc`,
+**The fix** (`panel/node.py`; in `panel/keeper.py` since 2026-12-02,
+s20): `station_here()`, read from `/proc`,
 which answers at once: the launcher by its arguments (a shell whose first
 argument is exactly a `run_station.sh`; `bash -c '... run_station.sh'`
 has `-c` there and is not it), or by its name for a direct shebang, or the
@@ -3162,6 +3166,10 @@ as switch 2 is off**, as the user asked for "loading screen". If it should
 say something else while it waits (turn on switch 2, say), that is a small
 change.
 
+**Superseded 2026-12-02 (s20):** switch 1's loading screen says STANDBY
+and Waiting for program start until switch 2's station starts, then
+PLEASE WAIT and Loading Program....
+
 ### How it works
 
 ```
@@ -3482,3 +3490,157 @@ log out; or log out and in, and stop the old keeper by its PID.
   explain it.** Two keepers were found first; that the station never
   started needed the keeper's first action set against the closing
   station's last moment.
+
+## 20. Switch 1's loading screen says STANDBY until a station starts (BUILT 2026-12-02)
+
+**Status: BUILT and tested offscreen on branch `standby-splash`, on the
+OptiPlex, 2026-12-02. Never seen on the monitors.**
+
+The user, 2026-12-02: "when loading screen is up but gui switch not turned
+on, it should not say loading program. it should say like standby for
+program start or something".
+
+### What it says
+
+| Started by | Until a station starts | Once one does |
+|---|---|---|
+| `panel_keeper`, for switch 1 (`--standby`) | ARM STATION, **STANDBY**, *Waiting for program start* | PLEASE WAIT, *Loading Program...*, on every monitor, said once in its log |
+| `run_station.sh --splash` (the icon, a terminal) | PLEASE WAIT, *Loading Program...*, as before | the same |
+
+"A station starts" is the keeper's own `station_here()` (s14): the
+`run_station.sh` launcher by its arguments, or the GUI, `station`. The
+loading screen asks it on its timer, every 0.5 s (`PARENT_CHECK_MS`, a
+setting; the change was not timed on a monitor), so the words change as
+switch 2's launcher appears, well before the station's windows take the
+screen over (s16).
+
+It never goes back to STANDBY by itself, and does not need to. A start
+that fails ends the keeper's loading screen too (`run_station.sh`'s
+`end_splash` ends the one named in `ARM_STATION_SPLASH_PID`), a station
+that opens ends it at the hand-over, and either way the keeper then puts
+up a fresh one, which says STANDBY, once no station runs (s16).
+
+### What changed
+
+- `ui/splash.py`: `SplashScreen` takes its headline (`headline=`, PLEASE
+  WAIT unless told otherwise) and has `set_headline`. The station's own
+  splash is unchanged.
+- `ui/early_splash.py`: `--standby`; `SplashWindow(standby=)`,
+  `to_loading()`, `Starting` and `follow`; and `say()`, below.
+- `panel/keeper.py`: `splash_command` adds `--standby`. `station_here()`
+  and the checks under it (`script_running`, `launcher_running`) moved here
+  from `panel/node.py`, which imports them: `keeper.py` is the standard
+  library alone, so the loading screen, which `run_station.sh` starts
+  before ROS is sourced, asks the keeper's own question. Checked: imported
+  under `env -i` with only `PYTHONPATH` set to `src/arm_station`, and
+  `rclpy` not loaded.
+
+### A loading screen nobody read stayed up for good
+
+Found when a negative control (below) hung: the loading screen its test
+had started, whose output was a pipe to the pytest the control's timeout
+had killed, was still up minutes later, its `--parent` long gone. Probed
+on a copy, with `--parent 1` so that its first look ends it:
+
+| Its output | What it did |
+|---|---|
+| a pipe still read | exited 0 after 0.7 s, its last line `early_splash: its run_station.sh has gone` |
+| the same pipe, closed after its first line | still running 5 s later, when the probe killed it |
+
+Inferred, as its traceback went into that pipe: `look()` printed why
+before `app.quit()`, the print raised `BrokenPipeError`, and the timer
+fired on. That `look()` is `main`'s, unchanged; the new `follow()` printed
+in the same timer before the parent check, so a print of its failing
+would have stopped that check too. Every line now goes through `say()`,
+which drops an `OSError`. Running for the keeper or `run_station.sh`, its
+output is a file (`/tmp/arm_station_keeper_runs.log`, as the live one's
+fd 1 showed; `arm_station_splash.log`), so there only a write that fails,
+a full `/tmp` say, could have done it. Not seen.
+
+### A crash once, not found again
+
+The first run of `test_early_splash.py`, `test_startup_switches.py` and
+`test_panel.py` together, at 11:05, ended in
+`test_once_a_station_starts_every_monitor_says_loading_once`, at
+`self.winId()`:
+
+```
+Fatal Python error: Segmentation fault
+```
+
+```
+  File "/home/orbitalreach/arm_ws_branches/standby-splash/src/arm_station/arm_station/ui/early_splash.py", line 139 in show_maximized_on
+```
+
+Not again in 11 more runs of the same three files on the branch, 8 on
+`main`, `test_early_splash.py` with Python's garbage collector at
+threshold 1 on each checkout's own code, or the whole suite. The guess
+was a reference cycle (each window's click handler holds the list of
+windows) letting the collector free an old window inside a new one's
+`winId()`; the stress run did not bear it out. Cause not found. One test
+was found leaning on another, `test_the_loading_words_are_the_stations_own`
+making a widget without the `qapp` fixture; it has it now. That it caused
+the crash is not shown.
+
+### Evidence (2026-12-02, the OptiPlex, offscreen, the branch's worktree)
+
+- `test_early_splash.py`: 51 passed, `main`'s 43 and 8 new: STANDBY on
+  switch 1's screen; the loading words the station's own; every monitor
+  to the loading words once, never back; no STANDBY without `--standby`;
+  `Starting` asking `station_here`; `main` following only when standing
+  by; the keeper's command, run as a real process, saying it stands by;
+  and its end with nobody reading its output. The keeper's command test
+  now expects `--standby`.
+- Eight breaks, each on a scratch copy with the sibling packages,
+  `scripts`, `docs` and `install` linked beside it, whose unbroken run of
+  `test_early_splash.py` and `test_startup_switches.py` passed 294, run on
+  the final code: `to_loading` doing nothing (1 failed); the keeper's
+  command without `--standby` (2); `Starting` never true (1); the window
+  ignoring `standby` (2); `main` never calling `follow` (1, the source
+  check alone: no real-process test sees a station start); `Starting`
+  asking something else (1); `main` not saying it stands by (2); `say`
+  letting the error through (1). Nothing of theirs was left running (read
+  with `ps -C python3`).
+- The whole `arm_station` suite, on the branch from `main` (`3281feb`),
+  `~/arm_ws/install` linked into the worktree, domain 79 (another
+  session's tests were on 97): 3834 passed.
+- `ament_flake8` on the five changed files: no finding past `main`'s but
+  the D codes, which `arm_station`'s docstrings do not follow anywhere.
+  Two new E501s were fixed first.
+- Drawn offscreen at 1920x1080 with `QWidget.grab()`: STANDBY and Waiting
+  for program start in the places of PLEASE WAIT and Loading Program....
+
+### When it is live
+
+As s16 and s18: `arm_station` is a copy on the OptiPlex, so the next
+start of the station (the icon, or switch 2) builds it (D-081), and the
+keeper runs the new code from its next start after that build. The
+keeper running when this was written (PID 1960) started at 10:55:55, 23 s
+before the builds that installed `3281feb` (`log/build_2026-12-02_10-56-18`
+to `-24`), so, inferred from those times, it runs neither `3281feb` nor
+this: until it restarts, its loading screen says Loading Program..., as
+before. After the build, switch 1 off and on.
+
+### Lessons (2026-12-02)
+
+- **A program that says why it quits, before quitting, can be kept up by
+  the saying.** A print in a Qt timer, ahead of `app.quit()`, raised on a
+  pipe nobody read, and the loading screen ticked on with its parent
+  gone. Decide the quit first, or log through a call that cannot raise.
+- **A test that reads a child's line with no deadline hangs where it
+  should fail.** The keeper's command without `--standby` hung the
+  controls' run for its whole 300 s and left that child running, found
+  with `ps -C python3` and ended by its PID. `killed_after` now kills the
+  child after 10 s, so the read returns nothing and the test fails.
+- **A stress script in the scratchpad imported the installed
+  `arm_station`** (CLAUDE.md's trap table, the `arm_station` row, once
+  more): `TypeError: SplashWindow.__init__() got an unexpected keyword
+  argument 'standby'` on the branch, and a pass for `main` that tested
+  the install. Redone with the row's `sys.path.insert` and an assert on
+  `__file__`.
+- **A break written before an edit found its line gone.** One control's
+  text was a `print` that `say()` had replaced; its count assert read 0
+  and it stopped before writing. Write a break against the file as it is.
+- **Three edit gates fired**, all stopped before writing (CLAUDE.md's
+  list). The third renumbered this section from 19 to 20: another
+  session's s19 (`5ff85db`) reached `main` while this was on its branch.
