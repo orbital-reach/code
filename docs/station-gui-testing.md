@@ -4892,6 +4892,137 @@ error: /home/orbitalreach/arm_ws_branches/frame-mailbox/install is missing - run
 With `install` linked to `~/arm_ws/install` for the run, and removed
 after, all 108 passed.
 
+### A tool change left the arm on the screen frozen (2026-12-02)
+
+The user: "earlier i tried to switch end effectors (the arm not connected,
+so just for sim) and the station froze out". The OptiPlex had been
+powered off at 00:56 and booted again at 08:42, so every
+`/tmp/arm_station_*.log` was the new run's. `~/.ros/log` keeps each
+node's lines across a reboot, one file per process, named
+`<exe>_<pid>_<ms since 1970>.log`: the number gives the start time.
+
+Three TOOL changes went through `arm_power` that night: 23:19:52 (to the
+flexible gripper), 00:17:30 (adaptive gripper) and 00:32:28 (lidar). At
+00:32 the stack's controller manager loaded `joint_state_broadcaster`
+2.6 s after it started, and 0.25 s later its reply to the spawner was
+lost:
+
+```
+[WARN] [1796189554.780901142] [controller_manager.rclcpp]: failed to send response to /controller_manager/load_controller (timeout): client will not receive response, at ./src/rmw_response.cpp:153, at ./src/rcl/service.c:400
+```
+
+The spawner waited its 40 s (`--service-call-timeout 40`), sent the load
+again, was told the controller was loaded already, and quit:
+
+```
+[WARN] [1796189594.435897913] [joint_state_broadcaster_spawner]: Failed getting a result from calling /controller_manager/load_controller in 40.0. (Attempt 1 of 3.)
+```
+```
+[ERROR] [1796189594.436555165] [controller_manager]: A controller named 'joint_state_broadcaster' was already loaded inside the controller manager
+```
+```
+[FATAL] [1796189594.437917420] [joint_state_broadcaster_spawner]: Failed loading controller joint_state_broadcaster
+```
+
+`joint_state_broadcaster` stayed loaded and never active, so nothing sent
+`/joint_states`. The supervisor wants it active, and held the splash over
+both windows (`shell.py`, `_show`) from 00:32:31 until the stack was
+stopped at 00:55:43, 20 s before the OptiPlex powered off:
+
+```
+[INFO] [1796189551.423153168] [station_supervisor]: Stack NOT ready - splash held
+```
+
+`lidar_cloud_builder` said the same thing 138 times, about every 10 s:
+
+```
+[WARN] [1796189554.952345108] [lidar_cloud_builder]: no base_link -> lidar_link yet (LookupException): is the arm up and the lidar mounted?
+```
+
+The arm's trajectory controller came up at 00:33:19, after 41 s waiting
+for the spawners' file lock (`~/.ros/locks`, shared by every spawner on
+the machine), which the broadcaster's spawner held while it waited.
+
+**The installed spawner (ros2_control 4.48.0) does not look before its
+retry.** `service_caller` resends the same request, and a second
+`load_controller` of a loaded controller is refused. Its own docstring
+says why it retries at all: "With some middlewares it can happen, that
+the service response doesn't reach the client". A spawner started
+afresh does look (`is_controller_loaded`), and skips the load.
+
+**Measured 2026-12-02** against the real `ros2_control_node` with this
+repo's `ros2_controllers.yaml` and the lidar's description, on domain 91,
+localhost, its own `ROS_HOME` (for the lock), the binaries started through
+renamed links so that `lib_sim_procs.sh` cannot match them: a spawner for
+`joint_state_broadcaster`, with the controller left in each state first.
+
+| Left in | Spawner | Then |
+|---|---|---|
+| not loaded | exit 0 | active |
+| loaded, unconfigured (00:33's state) | exit 0, `Controller already loaded, skipping load_controller` | active |
+| inactive | exit 0 | active |
+| active | exit 1, `Failed to configure controller` | active |
+
+So `control.launch.xml`'s three spawners now run through
+`arm_bringup/scripts/spawner_retry.py`. It passes the launch's arguments
+to the real spawner unchanged; when one fails it asks `list_controllers`,
+is done if every controller named is active, and otherwise runs the
+spawner again, three runs in all. A stop signal is passed on to the
+spawner, and after one it starts no other. Its lines reach `~/.ros/log`
+as `spawner_retry_<controller>`. With the same rig: last night's case (a
+stand-in first run that loads the controller and exits 1, then the real
+spawner) ended active, exit 0, two runs; the script as launched, with the
+controller active already, exit 0 and one run (`they are active already,
+done`); from nothing, exit 0 and one run; SIGINT while its spawner waited
+for a controller manager on an empty domain, both gone in 0.19 s, and no
+second spawner.
+
+Not changed: `arm_gazebo`'s `sim.launch.xml` and `gravity_drop.launch.xml`
+(the development simulator) still run the spawner bare. Not measured: why
+the reply is lost. The same `failed to send response` is in 3 of the 593
+`ros2_control_node` logs in `~/.ros/log`, each 2.9-5.4 s after its
+controller manager started: 2026-11-05 21:42 and 2026-12-01 23:19 (the
+first of the three TOOL changes above) on `list_controllers`, which the spawner can
+ask again harmlessly, and 00:32 on `load_controller`. Not changed either:
+a stack that never becomes ready holds the splash with no word of why.
+
+**Lessons**
+
+- **A glob over `~/.ros/log` searches nothing, and says nothing.** It held
+  81,133 files. `/usr/bin/grep -l '<the error>' *.log 2>/dev/null \| wc -l`
+  printed 0, minutes after the file it named had been read. Run again
+  without the `2>/dev/null`: `/usr/bin/grep: Argument list too long`, exit
+  126. `find . -name
+  '<pattern>' -print0 \| xargs -0 grep -l` found 3. A count of 0 is a
+  finding only from a search that ran.
+- **Stand-ins can pass while the program cannot start.** The wrapper's 16
+  tests, stand-ins for the spawner and the controller manager, all passed;
+  its first run as a script died making its logger, before any
+  spawner, `AttributeError: module 'rclpy' has no attribute 'logging'` (a
+  plain `import rclpy` does not load `rclpy.logging`). A 17th test now
+  makes the logger as the script does. Run the program once as it will
+  be run.
+- The bracket-free `pgrep -a -f 'probe/(cm_probe|desc_pub)|spawner-retry/src'`,
+  run to check that the probe had left nothing behind, printed its own
+  `bash -c`: the "A `-f` process pattern matches its own shell" row of
+  CLAUDE.md's table, read-only. `ps -C cm_probe,spawner_probe` (by name)
+  said none.
+
+**Evidence (2026-12-02, the OptiPlex, the branch's worktree)**: the new
+`test_spawner_retry.py` 17 passed, and all of `arm_bringup`'s tests 106;
+`ament_flake8`, `ament_pep257`, `ament_xmllint` and `ament_lint_cmake`
+clean on the changed files. Negative controls on a copy of `arm_bringup`
+(with `scripts/` linked beside it), the unbroken copy first, 16 passed:
+no look at the states, 1 failed; one run only (`ATTEMPTS = 1`), 6
+failed; the broadcaster's launch line back to `controller_manager`'s
+spawner, 1 failed; and on the 17-test version, the logger made through
+`import rclpy`, 1 failed. `arm_station`'s files that read
+`lib_sim_procs.sh`: `test_station_launcher.py` 109 passed with `install`
+linked to `~/arm_ws/install` for the run, the other five 364 passed and
+1 skipped. `arm_bringup` built from the branch into a scratch install:
+`spawner_retry.py` installed executable, and `ros2 pkg executables
+arm_bringup` lists it.
+
 ## 5. What the Pi actually has
 
 ```
