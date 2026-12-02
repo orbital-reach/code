@@ -11,7 +11,7 @@ the light beside it but the first:
                      chips. On: the Pi boots and wakes the station computer.
                      Off: everything shuts down, the computer last.
     2  SCREENS       the monitors and the station's GUI. Off: SHUT DOWN.
-    3  CAMERA FEED   the real cameras' pictures shown, or not.
+    3  CAMERA FEED   every view in the cameras window shown, or not.
     4  LIGHTS        the room's lights as the station has them set, or dark.
     5  REAL ARM      on: the real arm. Off: the arm on the screen.
     6  SCREEN MODE   on: the arm frozen, and the panel drives the screen
@@ -417,7 +417,7 @@ class StartupController:
     `set_screen_switch` and `set_screen_first`. It answers through the
     callbacks, each called only on a change:
 
-        on_feed(on)       switch 3: the real cameras' pictures, or not
+        on_feed(on)       switch 3: the cameras window's pictures, or not
         on_lights(on)     switch 4: the room's lights as set, or dark
         on_arm(action)    switch 5: TURN_ON, TO_REAL or TO_SCREEN
         on_power_off(n)   switch 1 or 2 turned off: SHUT DOWN

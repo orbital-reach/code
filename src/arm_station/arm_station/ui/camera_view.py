@@ -1195,10 +1195,12 @@ class CamerasPanel(QWidget):
                 and tile.camera.source != SOURCE_RENDER]
 
     def set_feed_on(self, on: bool) -> None:
-        """The control panel's switch 3 (D-072): the real cameras' pictures
-        shown, or each tile saying CAMERA FEED OFF. The cameras keep running,
-        and the simulation's views and the drawings are not touched."""
-        for tile in self.real_tiles():
+        """The control panel's switch 3 (D-072): every tile's picture shown,
+        or each tile saying CAMERA FEED OFF: the real cameras, the
+        SIMULATION and LIDAR sides, and the drawings (the user, 2026-12-01).
+        The cameras and the twin keep running; only the window stops
+        showing them."""
+        for tile in self._tiles.values():
             tile.set_feed_off(not on)
 
     def real_feed_shown(self) -> bool:
