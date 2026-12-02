@@ -112,6 +112,9 @@ screen:
 levels:
   pot_1: volume
   pot_3: flashlight
+# Volume works in SCREEN MODE too (the user, 2026-12-01: "regardless" of
+# switch 6); the Flashlight's slider waits until switch 6 is off.
+screen_levels: [volume]
 
 modes:
   # Point the head: the plan's three sticks, Move, Aim, and Tilt and turn,

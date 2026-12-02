@@ -60,9 +60,11 @@ its on-screen slider in CONTROLS by that slider's own `set_level`, as a
 finger on it does. `Output.station_levels` carries a level only when the
 slider has moved LEVEL_STEP since it was last sent, or reached an end, so a
 slider left alone leaves the on-screen one to whoever moves it; and all of
-them once the layout switches on, where its sliders are. Never in SCREEN
-MODE, never while ignored, and never a slider its reader has not read yet
-(NaN on the topic, `panel/wiring.py`).
+them once the layout switches on, where its sliders are. Never while
+ignored, and never a slider its reader has not read yet (NaN on the topic,
+`panel/wiring.py`). In SCREEN MODE only those `screen_levels` names: the
+panel's Volume, which the user wanted to work "regardless" of switch 6
+(2026-12-01); the Flashlight's slider waits, like the arm.
 
 **A layout can name presses that work whether it is on or not, `always`:**
 the panel's freeze button (D-072, the user 2026-11-18: "freezes arm if any
@@ -228,6 +230,8 @@ class Layout:
     screen: ScreenLayout | None = None
     # slider axis -> one of LEVEL_TARGETS (control-panel.md s14)
     levels: dict = field(default_factory=dict)
+    # Which of those targets also move in SCREEN MODE (the panel's Volume)
+    screen_levels: tuple = ()
 
 
 @dataclass
@@ -468,12 +472,23 @@ def from_dict(data, contract=None) -> Layout:
         else:
             levels[str(axis)] = str(target)
 
+    raw_screen_levels = data.get('screen_levels') or []
+    screen_levels = []
+    if not isinstance(raw_screen_levels, list):
+        problems.append('screen_levels must be a list of station controls')
+        raw_screen_levels = []
+    for target in raw_screen_levels:
+        if target not in levels.values():
+            problems.append(f'screen_levels: no slider in levels: moves {target!r}')
+        else:
+            screen_levels.append(str(target))
+
     layout = Layout(name=name.strip(), axes=axes, buttons=buttons,
                     invert=invert, modes=modes,
                     on_off=str(on_off) if on_off is not None else None,
                     on_while=str(on_while) if on_while is not None else None,
                     always=always, screen_while=screen_while, screen=screen,
-                    levels=levels)
+                    levels=levels, screen_levels=tuple(screen_levels))
     if contract is not None:
         problems.extend(check_against(layout, contract))
     if problems:
@@ -651,7 +666,8 @@ class GamepadMapper:
         if self._screen:
             # Nothing drives the arm: every axis at zero lets go of it.
             return Output(levels=self._zeros(), screen=self._screen_state(pressed),
-                          screen_always=always)
+                          screen_always=always,
+                          station_levels=self._station_levels(self.layout.screen_levels))
 
         out = Output(levels=self._levels(), presses=list(always),
                      station_levels=self._station_levels())
@@ -727,11 +743,14 @@ class GamepadMapper:
     def _zeros(self) -> dict:
         return {s: 0.0 for s in self.mode_layout.axis_semantics()}
 
-    def _station_levels(self) -> dict:
-        """Each of `levels` that has moved LEVEL_STEP since it was last sent,
-        or reached an end. Never one the reader has not read (NaN)."""
+    def _station_levels(self, only=None) -> dict:
+        """Each of `levels` (of `only`, where given) that has moved LEVEL_STEP
+        since it was last sent, or reached an end. Never one the reader has
+        not read (NaN)."""
         out = {}
         for axis, target in self.layout.levels.items():
+            if only is not None and target not in only:
+                continue
             value = self._axis(axis)
             if math.isnan(value):
                 continue

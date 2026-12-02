@@ -782,11 +782,16 @@ def test_a_slider_not_yet_read_sends_nothing(mapper, reader):
     assert sliders(mapper, reader, 0.5, None) == {'volume': 0.5}
 
 
-def test_the_sliders_do_nothing_in_screen_mode_or_ignored(mapper, reader):
+def test_in_screen_mode_only_volume_moves_and_ignored_nothing(mapper, reader):
+    """The user, 2026-12-01: Volume "regardless" of switch 6."""
     on(mapper, reader)
     sliders(mapper, reader, 0.5, 0.5)
     feed(mapper, reader, SCREEN)
-    assert sliders(mapper, reader, 0.9, 0.9, SCREEN) == {}
+    assert sliders(mapper, reader, 0.9, 0.9, SCREEN) == {'volume': 0.9}
+    assert sliders(mapper, reader, 0.0, 0.1, SCREEN) == {'volume': 0.0}
+    # Switch 6 off, that message alone; then the Flashlight's slider catches up.
+    assert sliders(mapper, reader, 0.0, 0.1) == {}
+    assert sliders(mapper, reader, 0.0, 0.1) == {'flashlight': 0.1}
     mapper.set_ignored(True)
     mapper.refeed()
     assert sliders(mapper, reader, 0.1, 0.1) == {}
@@ -808,6 +813,20 @@ def test_heard_again_the_sliders_say_where_they_are_again(mapper, reader):
 def test_a_levels_section_that_cannot_work_is_refused(contract, levels, problem):
     with pytest.raises(gp.GamepadError, match=problem):
         gp.from_dict(panel_data(levels=levels), contract)
+
+
+@pytest.mark.parametrize('screen_levels, problem', [
+    (['lights'], "no slider in levels: moves 'lights'"),
+    ('volume', 'screen_levels must be a list'),
+])
+def test_a_screen_levels_list_that_cannot_work_is_refused(contract, screen_levels, problem):
+    with pytest.raises(gp.GamepadError, match=problem):
+        gp.from_dict(panel_data(levels={'pot_1': 'volume'}, screen_levels=screen_levels),
+                     contract)
+
+
+def test_the_panel_names_volume_alone_for_screen_mode(layout):
+    assert layout.screen_levels == ('volume',)
 
 
 # --- through the on-screen panel, and the MISSION LOG -------------------------------
