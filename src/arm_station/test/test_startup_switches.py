@@ -296,8 +296,8 @@ def test_no_arm_power_here_and_nothing_is_asked():
 class Ctl:
     """A controller on the panel's real layout, every call it makes caught."""
 
-    def __init__(self, layout):
-        self.c = open_controller(layout)
+    def __init__(self, layout, from_switches=False):
+        self.c = open_controller(layout, from_switches=from_switches)
         self.buttons = layout.buttons
         self.calls = []
         self.c.on_feed = lambda on: self.calls.append(('feed', on))
@@ -313,11 +313,26 @@ class Ctl:
             row[self.buttons[name]] = 1
         self.c.panel_joy(row, self.now)
 
+    def held(self, *held):
+        """A line, and the same line once the hold has passed: a switch
+        left where it is (control-panel.md s15)."""
+        self.joy(*held)
+        self.joy(*held, dt=HOLD)
+
+    def settled(self, *held):
+        """A line, and the same line once switches 3-5 have settled."""
+        self.joy(*held)
+        self.joy(*held, dt=SETTLE)
+
     def took(self, kind):
         return [v for k, v in self.calls if k == kind]
 
 
 ALL_ON = ('switch_1', 'switch_2', 'switch_3', 'switch_4', 'switch_5', 'switch_6')
+# A turn to off counts once it has held this long, here and in panel_keeper.
+HOLD = su.panel_keeper.OFF_HOLD_S
+# A switch 3-5 moved counts once it has stayed put this long.
+SETTLE = su.SWITCH_SETTLE_S
 
 
 @pytest.fixture
@@ -338,16 +353,44 @@ def test_started_with_no_panel_the_feed_and_lights_are_on(ctl):
 
 def test_switch_2_turned_off_shuts_down_once(ctl):
     ctl.joy(*ALL_ON)
-    ctl.joy(*[n for n in ALL_ON if n != 'switch_2'])
+    ctl.held(*[n for n in ALL_ON if n != 'switch_2'])
     ctl.joy(*[n for n in ALL_ON if n != 'switch_2'])
     assert ctl.took('power_off') == [2]
 
 
 def test_a_switch_first_seen_off_shuts_nothing_down(ctl):
     """Only a turn to off counts (control-panel.md s8, question 6)."""
-    ctl.joy('switch_3', 'switch_6')
-    ctl.joy('switch_3', 'switch_6')
+    ctl.held('switch_3', 'switch_6')
     assert ctl.took('power_off') == []
+
+
+@pytest.mark.parametrize('number', ['switch_1', 'switch_2'])
+def test_a_flick_off_and_on_shorter_than_the_hold_shuts_nothing_down(ctl, number):
+    """A child's flick (control-panel.md s15)."""
+    off = [n for n in ALL_ON if n != number]
+    ctl.joy(*ALL_ON)
+    ctl.joy(*off)
+    ctl.joy(*off, dt=HOLD - 0.1)
+    assert ctl.took('power_off') == []
+    ctl.joy(*ALL_ON)
+    ctl.joy(*off)                                 # the hold starts again
+    ctl.joy(*off, dt=HOLD - 0.1)
+    assert ctl.took('power_off') == [] and ctl.c.lights()['A'] == su.ON
+    ctl.joy(*off, dt=0.2)
+    assert ctl.took('power_off') == [int(number[-1])]
+
+
+def test_a_station_the_keeper_started_counts_a_switch_first_seen_off(layout):
+    """Turned off while the station was still starting (s15)."""
+    started = Ctl(layout, from_switches=True)
+    started.held(*[n for n in ALL_ON if n != 'switch_2'])
+    assert started.took('power_off') == [2]
+    started = Ctl(layout, from_switches=True)
+    started.held(*ALL_ON[1:])
+    assert started.took('power_off') == [1]
+    started = Ctl(layout, from_switches=True)
+    started.held(*ALL_ON)
+    assert started.took('power_off') == []
 
 
 def test_a_panel_gone_quiet_shuts_nothing_down(ctl):
@@ -359,7 +402,7 @@ def test_a_panel_gone_quiet_shuts_nothing_down(ctl):
 
 def test_switch_1_off_shuts_down_and_blinks_a_until_it_is_on_again(ctl):
     ctl.joy(*ALL_ON)
-    ctl.joy(*ALL_ON[1:])
+    ctl.held(*ALL_ON[1:])
     assert ctl.took('power_off') == [1]
     assert ctl.c.lights()['A'] == su.BLINK
     ctl.joy(*ALL_ON)
@@ -371,7 +414,7 @@ def test_a_panel_found_with_switch_5_on_asks_for_the_real_arm(ctl):
     ctl.c.arm_reported(arm.ON_SCREEN)
     ctl.c.start()
     assert ctl.took('arm') == []
-    ctl.joy(*ALL_ON)
+    ctl.settled(*ALL_ON)
     assert ctl.took('arm') == [su.TO_REAL]
 
 
@@ -385,9 +428,53 @@ def test_a_panel_found_with_switch_5_off_leaves_the_arm_on_the_screen(ctl):
 def test_switch_3_and_4_off_say_so_once(ctl):
     ctl.c.start()
     ctl.joy(*ALL_ON)
-    ctl.joy('switch_1', 'switch_2', 'switch_5', 'switch_6')
+    ctl.settled('switch_1', 'switch_2', 'switch_5', 'switch_6')
     ctl.joy('switch_1', 'switch_2', 'switch_5', 'switch_6')
     assert ctl.took('feed') == [True, False] and ctl.took('lights') == [True, False]
+
+
+def _flick(ctl, kind, off, held_s, flicks):
+    """Switch flicked `flicks` times, each position held `held_s`, with the
+    panel's line every 0.02 s: when each change of `kind` was made."""
+    changed_at, before = [], len(ctl.took(kind))
+    for i in range(flicks):
+        for _ in range(round(held_s / 0.02)):
+            ctl.joy(*(off if i % 2 == 0 else ALL_ON))
+            if len(ctl.took(kind)) != before:
+                changed_at.append(ctl.now)
+                before = len(ctl.took(kind))
+    return changed_at
+
+
+@pytest.mark.parametrize('switch, kind', [('switch_3', 'feed'), ('switch_4', 'lights')])
+def test_switch_3_or_4_flicked_never_flashes_the_views_or_the_room(ctl, switch, kind):
+    """Three flashes a second and more can trigger seizures (s15):
+    flicked faster than the settle, nothing changes; flicked slower, each
+    position held SWITCH_SETTLE_S, at most two changes (one flash) a second."""
+    ctl.c.start()
+    ctl.joy(*ALL_ON)
+    off = [n for n in ALL_ON if n != switch]
+    assert _flick(ctl, kind, off, 0.2, 20) == []          # five flicks a second
+    assert _flick(ctl, kind, off, 0.4, 10) == []
+    changed_at = _flick(ctl, kind, off, 0.6, 20)
+    assert len(changed_at) >= 10
+    for at in changed_at:
+        assert sum(at <= other < at + 1.0 for other in changed_at) <= 2, changed_at
+
+
+def test_a_flick_of_switch_5_turns_no_arm_on(ctl):
+    ctl.c.arm_reported(arm.OFF)
+    ctl.c.start()
+    no_arm = [n for n in ALL_ON if n != 'switch_5']
+    ctl.joy(*no_arm)
+    ctl.joy(*no_arm, dt=SETTLE)
+    ctl.joy(*ALL_ON)
+    ctl.joy(*ALL_ON, dt=SETTLE - 0.1)
+    ctl.joy(*no_arm)
+    ctl.joy(*no_arm, dt=SETTLE)
+    assert ctl.took('arm') == []
+    ctl.settled(*ALL_ON)
+    assert ctl.took('arm') == [su.TURN_ON]
 
 
 def test_with_the_screen_in_charge_the_panels_switches_3_to_5_do_nothing(ctl):
@@ -749,6 +836,17 @@ class Station:
         self.now += 0.02
         self.ctl.panel_joy(row, self.now)
 
+    def held(self, *held):
+        """A line, and the same line once the hold has passed."""
+        self.joy(*held)
+        self.now += HOLD
+        self.joy(*held)
+
+    def settle(self):
+        """Time enough for a switch 3-5 to settle, and a tick to act on it."""
+        self.now += SETTLE
+        self.link.tick()
+
     def arm(self, state):
         self.panel.set_arm_power(state)
         self.ctl.arm_reported(state)
@@ -770,10 +868,12 @@ def test_the_screens_feed_switch_blanks_every_view(station):
     (the user, 2026-12-01: "turn those other views off as well")."""
     page = station.panel.startup_page
     page.flip(su.CAMERA_FEED)
+    station.settle()
     for camera_id in ALL_TILES:
         assert station.tile(camera_id).state == FEED_OFF_TEXT, camera_id
     assert page.position(su.CAMERA_FEED) is False
     page.flip(su.CAMERA_FEED)
+    station.settle()
     for camera_id in ALL_TILES:
         assert station.tile(camera_id).state != FEED_OFF_TEXT, camera_id
 
@@ -782,12 +882,14 @@ def test_a_picture_arriving_with_the_feed_off_is_not_shown(station):
     from PyQt5.QtGui import QImage
     panel = station.shell.cameras_view.panel
     station.panel.startup_page.flip(su.CAMERA_FEED)
+    station.settle()
     picture = QImage(8, 8, QImage.Format_RGB888)
     for camera_id in ALL_TILES:
         panel.set_frame(camera_id, picture)
         assert not station.tile(camera_id).has_picture, camera_id
     assert not panel.real_feed_shown()
     station.panel.startup_page.flip(su.CAMERA_FEED)
+    station.settle()
     for camera_id in ALL_TILES:
         panel.set_frame(camera_id, picture)
         assert station.tile(camera_id).has_picture, camera_id
@@ -809,9 +911,24 @@ def test_light_g_still_asks_for_a_real_cameras_picture(station):
 
 def test_the_screens_lights_switch_puts_the_room_dark_and_back(station):
     station.panel.startup_page.flip(su.LIGHTS)
+    station.settle()
     assert [r.brightness for r in station.sent[-1]] == [0.0, 0.0]
     station.panel.startup_page.flip(su.LIGHTS)
+    station.settle()
     assert all(r.brightness > 0 for r in station.sent[-1])
+
+
+def test_the_screens_lights_switch_clicked_fast_flashes_nothing(station):
+    """The screen's switch settles as the panel's does (s15)."""
+    sent = len(station.sent)
+    for _ in range(9):
+        station.panel.startup_page.flip(su.LIGHTS)
+        station.now += 0.15
+        station.link.tick()
+    assert len(station.sent) == sent
+    station.settle()
+    assert [r.brightness for r in station.sent[-1]] == [0.0, 0.0]
+    assert len(station.sent) == sent + 1
 
 
 def test_the_screens_arm_switch_asks_switch_to_real_arms_question(station, monkeypatch):
@@ -819,6 +936,7 @@ def test_the_screens_arm_switch_asks_switch_to_real_arms_question(station, monke
     station.shell.ops_view.confirm_screen = lambda to_screen: asked.append(to_screen) or True
     station.arm(arm.ON_SCREEN)
     station.panel.startup_page.flip(su.REAL_ARM)
+    station.settle()
     assert asked == [False] and station.screen_asked == [False]
 
 
@@ -834,6 +952,7 @@ def test_the_screens_arm_switch_turns_an_off_arm_on_after_its_question(station, 
     monkeypatch.setattr(station.panel, '_confirm_arm_power', lambda on: True)
     station.arm(arm.OFF)
     station.panel.startup_page.flip(su.REAL_ARM)
+    station.settle()
     assert station.power_asked == [True]
 
 
@@ -843,8 +962,10 @@ def test_to_the_screen_asks_the_pin_and_the_warning(station, monkeypatch):
     station.shell.ops_view.confirm_screen = lambda to_screen: True
     station.arm(arm.ON_SCREEN)
     station.panel.startup_page.flip(su.REAL_ARM)
+    station.settle()
     station.arm(arm.ON)
     station.panel.startup_page.flip(su.REAL_ARM)
+    station.settle()
     assert pins == ['switch to the simulation'] and station.screen_asked == [False, True]
 
 
@@ -853,14 +974,37 @@ def test_the_panels_switch_2_off_shuts_down_with_no_pin(station, monkeypatch):
         raise AssertionError(f'asked the PIN to {what}')
     monkeypatch.setattr(pin_dialog, 'require', no_pin)
     station.joy(*ALL_ON)
-    station.joy(*[n for n in ALL_ON if n != 'switch_2'])
+    station.held(*[n for n in ALL_ON if n != 'switch_2'])
     # Nothing on this shell reports power, so SHUT DOWN finishes at once.
     assert station.closed == [True]
+
+
+def test_a_switchs_shut_down_leaves_the_file_for_the_keeper(station, tmp_path):
+    """So panel_keeper opens the station again if both switches are on by
+    the time it has closed (control-panel.md s15)."""
+    station.shell.closed_by_switch_file = tmp_path / 'closed_by_switch'
+    station.joy(*ALL_ON)
+    station.held(*[n for n in ALL_ON if n != 'switch_2'])
+    assert station.closed == [True]
+    assert station.shell.closed_by_switch_file.exists()
+
+
+def test_a_flick_shorter_than_the_hold_closes_nothing(station):
+    station.joy(*ALL_ON)
+    station.joy(*[n for n in ALL_ON if n != 'switch_2'])
+    station.now += HOLD - 0.1
+    station.joy(*[n for n in ALL_ON if n != 'switch_2'])
+    station.joy(*ALL_ON)
+    station.now += 10
+    station.joy(*ALL_ON)
+    assert station.closed == []
 
 
 def test_the_panels_switch_5_asks_no_question(station, monkeypatch):
     station.shell.ops_view.confirm_screen = lambda to_screen: pytest.fail('asked')
     station.arm(arm.ON_SCREEN)
+    station.joy(*ALL_ON)
+    station.now += SETTLE
     station.joy(*ALL_ON)
     assert station.screen_asked == [False]
 
@@ -1129,6 +1273,76 @@ def test_switch_1_back_on_cancels_the_halt(sender):
     assert p.step(45, False, False, 0)
 
 
+def test_the_pis_asked_field_is_what_the_station_parses(sender):
+    line = sender.format_line(7, [1] * 40, [400, 400, 400], wake=1, asked=True)
+    assert ' wake=1 asked=1' in line
+    reading = pw.parse_line(line)
+    assert reading is not None and (reading.wake, reading.asked) == (1, 1)
+    assert pw.parse_line(sender.format_line(7, [1] * 40, [400] * 3, wake=0)).asked is None
+
+
+def test_asked_from_switch_1_on_with_nobody_until_a_computer_sees_it_on(sender):
+    """control-panel.md s15: the turn to off a booting computer never saw."""
+    a = sender.Asked(for_s=300, seen_s=2)
+    assert not a.update(0, False, False)
+    assert a.update(1, True, False)               # on, nobody to see it
+    assert a.update(30, False, False)             # off again while it boots
+    assert a.update(90, False, True)              # it connects: still said
+    assert a.update(95, False, True)
+    assert not a.update(96, False, False)         # it read it for 6 s, and went
+
+
+def test_asked_goes_once_a_connected_computer_sees_switch_1_on(sender):
+    a = sender.Asked(for_s=300, seen_s=2)
+    a.update(0, True, False)
+    assert not a.update(40, True, True)
+    assert not a.update(41, False, True)          # its own turn to off now
+    assert not a.update(42, False, False)
+
+
+def test_asked_outlives_a_connection_too_short_to_read_it(sender):
+    """The OptiPlex's link dropped four times in 32 s as it booted (s14)."""
+    a = sender.Asked(for_s=300, seen_s=2)
+    a.update(0, True, False)
+    a.update(10, False, False)
+    a.update(60, False, True)
+    assert a.update(61, False, False)
+
+
+def test_asked_lapses_when_no_computer_comes(sender):
+    a = sender.Asked(for_s=300, seen_s=2)
+    a.update(0, True, False)
+    assert a.update(299, False, False)
+    assert not a.update(300, False, False)
+
+
+def test_the_pi_waits_for_a_computer_it_woke_before_halting(sender):
+    """Switch 1 on and off while the computer boots: halting then would
+    leave it on, with nobody to tell it switch 1 is off (s15)."""
+    p = sender.PowerDown(grace_s=20, wait_s=900)
+    assert not p.step(0, True, False, 0, expecting=True)
+    assert not p.step(10, False, False, 0, expecting=True)
+    assert not p.step(200, False, False, 5, expecting=True)
+    assert not p.step(310, False, False, 0, expecting=False)     # asked lapsed
+    assert p.step(330, False, False, 0, expecting=False)          # its grace
+
+
+def test_the_pi_halts_once_the_woken_computer_has_come_and_gone(sender):
+    p = sender.PowerDown(grace_s=20, wait_s=900)
+    p.step(0, True, False, 0, expecting=True)
+    p.step(10, False, False, 0, expecting=True)
+    assert not p.step(90, False, True, 0, expecting=True)         # connected
+    assert not p.step(100, False, False, 1, expecting=False)      # gone
+    assert p.step(105, False, False, sender.PINGS_GONE, expecting=False)
+
+
+def test_the_sender_tells_and_waits_by_the_same_asked(sender):
+    source = SENDER.read_text(encoding='utf-8')
+    assert 'asked_now = asked.update(now, switch_on, client is not None)' in source
+    assert 'expecting=asked_now' in source
+    assert 'said = None if wake is None else asked_now' in source
+
+
 def test_halting_needs_switch_1(sender, monkeypatch):
     import sys
     monkeypatch.setattr(sys, 'argv', ['panel_sender', '--halt'])
@@ -1252,63 +1466,174 @@ def on(*numbers, off=()):
     return {**{n: True for n in numbers}, **{n: False for n in off}}
 
 
+class Keep:
+    """A Keeper on a clock: each step 0.02 s after the last, as lines come."""
+
+    def __init__(self):
+        self.k = kp.Keeper()
+        self.now = 0.0
+
+    def step(self, switches, running, dt=0.02, **kw):
+        self.now += dt
+        return self.k.step(switches, running, now=self.now, **kw)
+
+    def held(self, switches, running, **kw):
+        """A switch left where it is past the hold: both steps' actions."""
+        return self.step(switches, running, **kw) + self.step(switches, running,
+                                                              dt=kp.OFF_HOLD_S, **kw)
+
+
 def test_found_on_at_boot_the_screens_then_the_station():
-    k = kp.Keeper()
-    assert k.step(on(1, 2), station_running=False) == [kp.MONITORS_ON, kp.START_STATION]
-    assert k.step(on(1, 2), station_running=False) == []          # once
+    k = Keep()
+    assert k.step(on(1, 2), running=False) == [kp.MONITORS_ON, kp.START_STATION]
+    assert k.step(on(1, 2), running=False) == []          # once
 
 
 def test_a_station_already_running_is_not_started_again():
-    assert kp.Keeper().step(on(1, 2), station_running=True) == [kp.MONITORS_ON]
+    assert Keep().step(on(1, 2), running=True) == [kp.MONITORS_ON]
 
 
 def test_switch_2_off_puts_the_screens_off_once_the_station_has_closed():
-    k = kp.Keeper()
+    k = Keep()
     k.step(on(1, 2), True)
-    assert k.step(on(1, off=(2,)), True) == []                     # SHUT DOWN under way
+    assert k.held(on(1, off=(2,)), True) == []                     # SHUT DOWN under way
     assert k.step(on(1, off=(2,)), False) == [kp.MONITORS_OFF]
     assert k.step(on(1, off=(2,)), False) == []
 
 
 def test_switch_2_found_off_does_nothing():
-    assert kp.Keeper().step(on(1, off=(2,)), False) == []
+    assert Keep().held(on(1, off=(2,)), False) == []
 
 
 def test_a_station_closed_on_screen_is_not_started_again_by_itself():
-    k = kp.Keeper()
+    k = Keep()
     k.step(on(1, 2), True)
     assert k.step(on(1, 2), False) == []
-    k.step(on(1, off=(2,)), False)
+    assert k.held(on(1, off=(2,)), False) == [kp.MONITORS_OFF]
     assert k.step(on(1, 2), False) == [kp.MONITORS_ON, kp.START_STATION]
 
 
 def test_switch_1_off_powers_off_once_the_station_has_closed():
-    k = kp.Keeper()
+    k = Keep()
     k.step(on(1, 2), True)
-    assert k.step(on(2, off=(1,)), True) == []
-    assert k.powering_off
+    assert k.held(on(2, off=(1,)), True) == []
+    assert k.k.powering_off
     assert k.step(on(2, off=(1,)), False) == [kp.POWER_OFF]
     assert k.step(on(2, off=(1,)), False) == []
 
 
 def test_switch_1_on_again_in_time_powers_nothing_off():
-    k = kp.Keeper()
+    k = Keep()
     k.step(on(1, 2), True)
-    k.step(on(2, off=(1,)), True)
+    assert k.held(on(2, off=(1,)), True) == []
+    assert k.k.powering_off
     k.step(on(1, 2), True)
-    assert not k.powering_off
+    assert not k.k.powering_off
     assert k.step(on(1, 2), False) == []
 
 
 def test_switch_1_first_seen_off_powers_nothing_off():
     """The maintenance route: a computer started by its own button."""
-    k = kp.Keeper()
-    assert k.step(on(off=(1, 2)), False) == []
+    k = Keep()
+    assert k.held(on(off=(1, 2)), False) == []
     assert k.step(on(off=(1, 2)), False) == []
 
 
 def test_switch_2_turned_on_with_switch_1_off_starts_nothing():
-    assert kp.Keeper().step(on(2, off=(1,)), False) == []
+    assert Keep().held(on(2, off=(1,)), False) == []
+
+
+# --- switches flipped at any moment (control-panel.md s15) ------------------------------------
+
+@pytest.mark.parametrize('number', [1, 2])
+def test_a_flick_shorter_than_the_hold_is_no_turn(number):
+    k = Keep()
+    k.step(on(1, 2), True)
+    flicked = on(*({1, 2} - {number}), off=(number,))
+    assert k.step(flicked, True) == []
+    assert k.step(flicked, True, dt=kp.OFF_HOLD_S - 0.1) == []
+    assert k.step(on(1, 2), True) == []
+    assert not k.k.powering_off
+    assert k.step(on(1, 2), False) == []          # closed on the screen later: nothing
+
+
+@pytest.mark.parametrize('number', [1, 2])
+def test_a_station_a_switch_closed_opens_again_with_both_on(number):
+    """SHUT DOWN cannot be called back: turned on again before it ended,
+    the station opens once it has closed, from the file the GUI left."""
+    k = Keep()
+    k.step(on(1, 2), True)
+    k.held(on(*({1, 2} - {number}), off=(number,)), True)
+    assert k.step(on(1, 2), True) == [kp.MONITORS_ON]
+    assert k.step(on(1, 2), False, closed_by_switch=True) == [kp.START_STATION]
+    assert k.step(on(1, 2), False, closed_by_switch=True) == []          # once
+    assert k.step(on(1, 2), True) == []
+    assert k.step(on(1, 2), False) == []          # its next close is the screen's
+
+
+def test_a_station_a_switch_closed_stays_closed_with_a_switch_still_off():
+    k = Keep()
+    k.step(on(1, 2), True)
+    k.held(on(1, off=(2,)), True)
+    assert k.step(on(1, off=(2,)), False, closed_by_switch=True) == [kp.MONITORS_OFF]
+    k = Keep()
+    k.step(on(1, 2), True)
+    k.held(on(2, off=(1,)), True)
+    assert k.step(on(2, off=(1,)), False, closed_by_switch=True) == [kp.POWER_OFF]
+
+
+def test_switch_1_off_on_and_off_again_still_powers_off():
+    k = Keep()
+    k.step(on(1, 2), True)
+    k.held(on(2, off=(1,)), True)
+    k.step(on(1, 2), True)
+    k.held(on(2, off=(1,)), True)
+    assert k.step(on(2, off=(1,)), False, closed_by_switch=True) == [kp.POWER_OFF]
+
+
+def test_switch_1_turned_on_after_switch_2_starts_the_station():
+    """Found with switch 2 on and switch 1 off (started by its own button),
+    then switch 1 on: both on, the station."""
+    k = Keep()
+    assert k.held(on(2, off=(1,)), False) == []
+    assert k.step(on(1, 2), False) == [kp.MONITORS_ON, kp.START_STATION]
+
+
+def test_switch_1_on_and_off_unseen_while_this_booted_powers_off():
+    """The Pi's asked=1: turned on (and this woken) and off again before
+    this was reading it."""
+    k = Keep()
+    assert k.held(on(2, off=(1,)), False, asked=True) == [kp.POWER_OFF]
+
+
+def test_asked_counts_only_for_the_first_look():
+    """Seen on first, the turn to off is its own; and the maintenance
+    route stays: found off with nothing asked, left alone."""
+    k = Keep()
+    k.step(on(1, 2), True, asked=True)
+    assert k.step(on(1, 2), True, asked=True) == []
+    assert not k.k.powering_off
+    assert Keep().held(on(2, off=(1,)), False, asked=False) == []
+
+
+def test_the_station_is_told_who_started_it_and_the_file_is_read_once():
+    source = (Path(__file__).resolve().parents[1] / 'arm_station' / 'panel'
+              / 'node.py').read_text(encoding='utf-8')
+    assert "env = dict(os.environ, **{panel_keeper.STARTED_ENV: '1'})" in source
+    assert 'start_new_session=True, env=env' in source
+    assert 'asked=bool(reading.asked)' in source
+    assert 'marker.unlink(missing_ok=True)' in source
+    app = (Path(__file__).resolve().parents[1] / 'arm_station'
+           / 'station_app.py').read_text(encoding='utf-8')
+    assert "os.environ.get(panel_keeper.STARTED_ENV) == '1'" in app
+    assert 'shell.closed_by_switch_file = panel_keeper.closed_by_switch_path()' in app
+
+
+def test_the_file_is_in_the_logins_runtime_folder(tmp_path):
+    (tmp_path / '1000').mkdir()
+    assert kp.closed_by_switch_path(1000, tmp_path) == tmp_path / '1000' / kp.CLOSED_BY_SWITCH
+    elsewhere = kp.closed_by_switch_path(1001, tmp_path)
+    assert elsewhere.name == f'{kp.CLOSED_BY_SWITCH}_1001'
 
 
 def test_the_keepers_commands_default_and_can_be_changed(tmp_path):
@@ -1492,7 +1817,7 @@ def test_standing_puts_up_the_box_and_shuts_nothing_down(station):
     station.rest = False
     station.link.tick()
     station.joy(*ALL_ON)
-    station.joy(*OFF_2)
+    station.held(*OFF_2)
     box = station.link.standing_box
     assert box is not None and box.isVisible() and not box.isModal()
     assert 'turn switch 2 back on' in box.text() and 'GO TO REST POSE' in box.text()
@@ -1504,7 +1829,7 @@ def test_the_switch_turned_back_on_takes_the_box_away(station):
     station.rest = False
     station.link.tick()
     station.joy(*ALL_ON)
-    station.joy(*OFF_2)
+    station.held(*OFF_2)
     station.joy(*ALL_ON)
     station.link.tick()
     assert station.link.standing_box is None and station.closed == []
@@ -1515,7 +1840,7 @@ def test_coming_to_rest_with_the_switch_off_goes_on_to_shut_down(station):
     station.rest = False
     station.link.tick()
     station.joy(*ALL_ON)
-    station.joy(*OFF_2)
+    station.held(*OFF_2)
     station.link.tick()
     assert station.closed == []
     station.rest = True
@@ -1528,7 +1853,7 @@ def test_resting_shuts_down_at_once(station):
     station.rest = True
     station.link.tick()
     station.joy(*ALL_ON)
-    station.joy(*OFF_2)
+    station.held(*OFF_2)
     assert station.link.standing_box is None and station.closed == [True]
 
 
@@ -1537,7 +1862,7 @@ def test_shut_down_anyway_asks_the_pin(station, monkeypatch):
     station.rest = False
     station.link.tick()
     station.joy(*ALL_ON)
-    station.joy(*OFF_2)
+    station.held(*OFF_2)
     monkeypatch.setattr(pin_dialog, 'require', lambda parent, what: False)
     assert not station.link.shut_down_anyway() and station.closed == []
     asked = []
@@ -1550,7 +1875,7 @@ def test_a_real_arm_never_seen_from_the_screen_arm_counts_as_standing(station):
     station.arm(arm.ON_SCREEN)
     station.link.tick()
     station.joy(*ALL_ON)
-    station.joy(*[n for n in ALL_ON if n != 'switch_1'])
+    station.held(*[n for n in ALL_ON if n != 'switch_1'])
     assert 'SWITCH TO REAL ARM' in station.link.standing_box.text()
     assert 'switch 1' in station.link.standing_box.text()
     assert station.closed == []
@@ -1566,7 +1891,7 @@ def test_a_real_arm_left_resting_for_the_screen_arm_is_still_resting(station):
     station.arm(arm.ON_SCREEN)
     station.link.tick()
     station.joy(*ALL_ON)
-    station.joy(*OFF_2)
+    station.held(*OFF_2)
     assert station.closed == [True]
 
 
@@ -1574,7 +1899,7 @@ def test_no_real_arm_on_no_box(station):
     station.arm(arm.OFF)
     station.link.tick()
     station.joy(*ALL_ON)
-    station.joy(*OFF_2)
+    station.held(*OFF_2)
     assert station.link.standing_box is None and station.closed == [True]
 
 
@@ -1653,7 +1978,7 @@ def test_a_panel_gone_quiet_drops_the_waiting_shut_down(station):
     station.rest = False
     station.link.tick()
     station.joy(*ALL_ON)
-    station.joy(*OFF_2)
+    station.held(*OFF_2)
     station.now += su.PANEL_STALE_S + 0.1
     station.link.tick()
     station.rest = True

@@ -19,6 +19,9 @@ knob is (`hello()`, sent on connecting), the line ends
 the Pi at its scan rate, and how many steps went by unseen. Run with its
 wake pin read (`--wake-pin 3`, D-072), it also says `wake=0` or `wake=1`
 after `adc`: switch 1, wired to the Pi's GPIO 3 rather than to the chips.
+A sender from 2026-12-01 on adds `asked=0` or `asked=1` after it: 1 while
+switch 1 has been on with no station computer connected, and no computer
+has seen it on since (`panel_sender.py`'s `Asked`, control-panel.md s15).
 
 **The lights go the other way**, from the station to the Pi (D-072): the
 map of which 74HC595 output drives which light is `wiring:`'s `outputs:`,
@@ -58,6 +61,7 @@ CHIP_PINS = 'HGFEDCBA'
 PIN_RE = re.compile(r'^(IR\d+)\.([A-H])$')
 LINE_RE = re.compile(r'^RAW seq=(\d+) bits=([01]+) adc=(\S+)'
                      r'(?: wake=([01]))?'
+                     r'(?: asked=([01]))?'
                      r'(?: enc=(-?\d+) encmiss=(\d+))?$')
 
 # Switch 1, on the Pi's own wake pin rather than a chip (D-072). Its place
@@ -122,6 +126,7 @@ class Reading:
     enc: int | None = None         # the knob's running count of steps
     enc_missed: int | None = None  # steps that went by between two scans
     wake: int | None = None        # the wake pin's level, where it is read
+    asked: int | None = None       # switch 1 on unseen by any computer (s15)
 
 
 @dataclass(frozen=True)
@@ -180,13 +185,15 @@ def parse_line(line: str):
             adc.append(int(field_))
         else:
             return None
-    wake, enc, missed = match.group(4), match.group(5), match.group(6)
+    wake, asked = match.group(4), match.group(5)
+    enc, missed = match.group(6), match.group(7)
     return Reading(seq=int(match.group(1)),
                    bits=tuple(int(b) for b in match.group(2)),
                    adc_mv=tuple(adc),
                    enc=int(enc) if enc is not None else None,
                    enc_missed=int(missed) if missed is not None else None,
-                   wake=int(wake) if wake is not None else None)
+                   wake=int(wake) if wake is not None else None,
+                   asked=int(asked) if asked is not None else None)
 
 
 def lights_line(wiring, patterns: dict) -> str:

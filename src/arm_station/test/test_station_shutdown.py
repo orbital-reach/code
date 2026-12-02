@@ -849,3 +849,56 @@ def test_every_busy_state_has_words_for_the_busy_box():
                            (sd.LIGHTS, lights.BUSY | {lights.UNKNOWN})):
         for state in states:
             assert BUSY_WORDS[device].get(state), f'{device} {state}'
+
+
+# --- the file panel_keeper reads: a switch asked for this close (control-panel.md s15) ----------
+
+def _switch_everything_off(station):
+    station.shell.set_arm_power(arm.CHECKING)
+    station.shell.set_arm_power(arm.STOPPING)
+    station.shell.set_arm_power(arm.OFF)
+    station.shell.set_camera_pi_power(camera.STOPPING)
+    station.shell.set_camera_pi_power(camera.OFF)
+
+
+def test_a_switchs_run_leaves_the_file_as_it_closes(station, tmp_path):
+    station.shell.closed_by_switch_file = tmp_path / 'closed_by_switch'
+    assert station.shell.shutdown_from_switch()
+    assert not station.shell.closed_by_switch_file.exists()      # only as it closes
+    _switch_everything_off(station)
+    assert station.closed == [True]
+    assert station.shell.closed_by_switch_file.exists()
+
+
+def test_the_buttons_run_leaves_no_file(station, tmp_path):
+    """Closed on the screen, it stays closed (panel/keeper.py)."""
+    station.shell.closed_by_switch_file = tmp_path / 'closed_by_switch'
+    station.shell.ops_view.shutdown_button.click()
+    _switch_everything_off(station)
+    assert station.closed == [True]
+    assert not station.shell.closed_by_switch_file.exists()
+
+
+def test_a_switch_turned_off_during_the_buttons_run_counts(station, tmp_path):
+    station.shell.closed_by_switch_file = tmp_path / 'closed_by_switch'
+    station.shell.ops_view.shutdown_button.click()
+    assert not station.shell.shutdown_from_switch()              # one under way
+    _switch_everything_off(station)
+    assert station.closed == [True]
+    assert station.shell.closed_by_switch_file.exists()
+
+
+def test_a_run_forced_on_the_page_leaves_no_file(station, tmp_path, monkeypatch):
+    """Forcing is a grown-up's, on the page: the switches do not open it."""
+    from arm_station.ui import pin_dialog
+    monkeypatch.setattr(pin_dialog, 'require', lambda parent, what: True)
+    monkeypatch.setattr(station.shell, '_confirm_force', lambda plan: True)
+    station.shell.ask_arm_force_off = lambda: None
+    station.shell.ask_cameras_force_off = lambda: None
+    station.shell.closed_by_switch_file = tmp_path / 'closed_by_switch'
+    station.shell.set_arm_power(arm.STARTING)
+    assert station.shell.shutdown_from_switch()
+    assert station.shell.force_shutdown()
+    _switch_everything_off(station)
+    assert station.closed == [True]
+    assert not station.shell.closed_by_switch_file.exists()

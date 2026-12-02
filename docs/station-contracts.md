@@ -252,7 +252,14 @@ link from the Pi is not ROS: `docs/control-panel.md` s9 has its lines.
 off, `1` on, `s` slow, `b` blink, `f` fast), on each change and twice a
 second, and the Pi does the blinking. Switch 1 is on the Pi's own wake pin,
 not a chip: with `--wake-pin` its RAW line carries `wake=0` (on) or
-`wake=1`, and a line without it reads as switch 1 on. **No pattern flashes
+`wake=1`, and a line without it reads as switch 1 on. A sender from
+D-083 on adds `asked=0` or `asked=1` after it (switch 1 on with no
+computer to see it; `control-panel.md` s15), and a line without it reads
+as 0; a station before D-083 refuses a line that has it. A station
+`panel_keeper` starts has `ARM_STATION_FROM_SWITCHES=1` in its
+environment, and the GUI leaves `/run/user/<uid>/arm_station_closed_by_switch`
+as it closes after a SHUT DOWN a switch asked for; the keeper reads it,
+and removes it, at the close (`panel/keeper.py`). **No pattern flashes
 three times a second or more** (`panel/startup.py`'s
 `MOST_FLASHES_PER_S`; the fastest is 0.4 s a cycle), for the reason
 `Blink.msg` gives the room's strips.

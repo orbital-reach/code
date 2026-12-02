@@ -519,9 +519,17 @@ def main(argv=None) -> int:
         # camera tile, the lighting dark, SWITCH and TURN ARM ON, and SHUT
         # DOWN for switch 1 or 2 turned off. Where the screen is put in
         # charge is kept across restarts.
+        from arm_station.panel import keeper as panel_keeper
         from arm_station.panel import startup as panel_startup
         from arm_station.ui.startup_link import open_controller, StartupLink
-        startup_controller = open_controller(physical_layout)
+        # Started by panel_keeper, with switches 1 and 2 on: one seen off
+        # first was turned off while this started (control-panel.md s15).
+        from_switches = os.environ.get(panel_keeper.STARTED_ENV) == '1'
+        startup_controller = open_controller(physical_layout, from_switches=from_switches)
+        # Left as this closes after a SHUT DOWN a switch asked for; one
+        # left by an earlier station that panel_keeper never read goes.
+        shell.closed_by_switch_file = panel_keeper.closed_by_switch_path()
+        shell.closed_by_switch_file.unlink(missing_ok=True)
         startup_controller.set_screen_first(panel_startup.read_screen_first())
         startup_link = StartupLink(startup_controller, shell, lighting=lighting,
                                    publish_lights=bridge.publish_panel_lights,
