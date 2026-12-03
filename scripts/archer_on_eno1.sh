@@ -9,6 +9,13 @@
 # profile kept in memory only: a reboot forgets it, and panel-direct comes
 # back by itself.
 #
+# Until then it outranks panel-direct (autoconnect priority 20 against 10),
+# so a cable pulled and put back, or the router restarting, brings it back.
+# It did not at first: on 2026-12-03 eno1's link dropped for 1.5 min,
+# NetworkManager put panel-direct on it when the link came back, and the
+# station opened with no way to the router. So the panel Pi's cable goes
+# back in eno1 only after `off` (or a reboot).
+#
 #   scripts/archer_on_eno1.sh on       # the Archer on eno1, now
 #   scripts/archer_on_eno1.sh off      # back to the panel Pi's profile
 #   scripts/archer_on_eno1.sh status   # what eno1 has, and who answers
@@ -20,6 +27,7 @@ TEMP=archer-temp
 PANEL=panel-direct
 PANEL_PI=192.168.0.73
 ADAPTER_PROFILE="Wired connection 1"
+TEMP_PRIORITY=20   # panel-direct's is 10
 HOSTS=(192.168.0.1 192.168.0.246 192.168.50.2)
 NAMES=("router" "camera Pi" "arm's Jetson")
 
@@ -49,8 +57,17 @@ cmd_status() {
     done
 }
 
+# Back by itself after a link drop, ahead of panel-direct. --temporary keeps
+# the change in memory, as the profile is. A profile made by the first
+# version of this script (autoconnect no) gets it from the next `on`.
+keep_coming_back() {
+    nmcli connection modify --temporary "$TEMP" \
+        connection.autoconnect yes connection.autoconnect-priority "$TEMP_PRIORITY"
+}
+
 cmd_on() {
     if [ "$(active_on_iface)" = "$TEMP" ]; then
+        keep_coming_back || exit 1
         echo "$TEMP is already up on $IFACE."
         cmd_status
         return 0
@@ -68,9 +85,11 @@ cmd_on() {
         echo "The panel Pi ($PANEL_PI) answers on $IFACE: its cable is in, not the router's. Nothing changed." >&2
         exit 1
     fi
-    if ! nmcli connection show "$TEMP" >/dev/null 2>&1; then
+    if nmcli connection show "$TEMP" >/dev/null 2>&1; then
+        keep_coming_back || exit 1
+    else
         nmcli connection add save no type ethernet ifname "$IFACE" con-name "$TEMP" \
-            connection.autoconnect no \
+            connection.autoconnect yes connection.autoconnect-priority "$TEMP_PRIORITY" \
             ipv4.method manual ipv4.addresses "192.168.0.220/24,192.168.50.220/24" \
             ipv4.never-default yes ipv4.ignore-auto-dns yes \
             ipv6.method auto ipv6.never-default yes ipv6.ignore-auto-dns yes || exit 1

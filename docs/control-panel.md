@@ -1517,6 +1517,22 @@ other branches against a stub `nmcli`, not on the network. A station
 already open when `on` runs started without `.220`, so without its DDS
 profile: close and reopen it.
 
+**The trap: a link drop gave `eno1` back to the panel Pi's profile**
+(2026-12-03). The first `archer-temp` had `autoconnect no`. At 12:32:47
+`eno1` lost its link for 1.5 min, and at 12:34:16 NetworkManager
+auto-activated `panel-direct` on it (its journal: `policy: auto-activating
+connection 'panel-direct'`). The station opened at 12:39:51 with no route
+to the Archer and loaded without end: `jetson_cameras` said the Jetson
+does not answer (`is the arm on?`), and the arm and the camera Pi each
+ended in `FAILED_BOOT` (a state shown, not a plug switched: both answered
+pings at 12:51). The user's `on` at 12:49:21 put `archer-temp` back.
+Since then `archer-temp` has `autoconnect yes` and priority 20, over
+`panel-direct`'s 10, and `on` gives an existing one the same with
+`nmcli connection modify --temporary`; set on the live profile that day,
+it still had no file in `/etc/netplan`. A link drop with it has not been
+tried. So the panel Pi's cable goes back in `eno1` after `off`, or a
+reboot, not before.
+
 **Wake-on-LAN**: BIOS, Wake on LAN on and Dell's Deep Sleep Control off
 (it cuts the port's standby power); `sudo ethtool eno1 | grep Wake-on`
 says `Wake-on: g` once `panel-direct` is up (its `wake-on-lan magic`
