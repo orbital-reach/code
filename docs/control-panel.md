@@ -1503,6 +1503,20 @@ ipv4.addresses 192.168.50.220/24`, and `Wired connection 2` back to
 autoconnect. Tied by name, the profile follows this adapter only: another
 gets a profile of its own and no `.220` (`demo-laptop.md`, the same trap).
 
+**The Archer on `eno1` for a while, with the adapter away** (2026-11-30
+and 2026-12-03, by hand; a script since 2026-12-03):
+`scripts/archer_on_eno1.sh on` gives `eno1` the adapter's two addresses by
+`archer-temp`, a profile kept in memory only, so a reboot forgets it and
+`panel-direct` comes back by itself; `off` deletes it and brings
+`panel-direct` up now; `status` says which profile `eno1` has and whether
+the router, the camera Pi and the arm's Jetson answer. `on` changes
+nothing while `Wired connection 1` is up (`.220` on two ports), while
+`eno1` has no link, or while the panel Pi answers on it. No sudo. Run on
+2026-12-03 for `status` and for `on` with `archer-temp` already up; its
+other branches against a stub `nmcli`, not on the network. A station
+already open when `on` runs started without `.220`, so without its DDS
+profile: close and reopen it.
+
 **Wake-on-LAN**: BIOS, Wake on LAN on and Dell's Deep Sleep Control off
 (it cuts the port's standby power); `sudo ethtool eno1 | grep Wake-on`
 says `Wake-on: g` once `panel-direct` is up (its `wake-on-lan magic`
