@@ -41,6 +41,11 @@
 # its line there to come back to these.
 cartesian_teleop:
   ros__parameters:
+    # The operator, 2026-12-04: the plate's long edge vs the forearm held joint
+    # 5 at about +53 with the camera near straight (real parts 8-9 mm apart
+    # there, 1.4 mm at +90 by the CAD). Switched off at their request, untested.
+    self_collision_ignore: ['link3 wrist_camera_mount_base:plate',
+                            'link4 wrist_camera_mount_base:plate']
     home_positions: [0.0, -0.3490658503988659, -0.8726646259971648,
                      -0.3490658503988659, 0.0, 0.0]
     park_positions: [-0.04904375198104066, -1.39434353941827,
