@@ -6,7 +6,9 @@ The control panel's switch 6. `GamepadInput` hands over what the layout's
 - **the freeze**: SCREEN MODE on freezes the arm, off lets go of a freeze
   it made (`screen_nav.ScreenFreeze` decides), sent as teleop's absolute
   `/arm_teleop/set_halted`, never /joy's STOP, which toggles. Help pressed
-  in SCREEN MODE keeps the arm frozen after it.
+  in SCREEN MODE toggles Help's freeze, as it does flying: whether the arm
+  stays frozen after SCREEN MODE. `on_help` hears whether Help's freeze is
+  on, SCREEN MODE's own left out, for Help's light (panel/startup.py).
 - **the pointer and ring** over the station's windows (`ScreenPointer`),
 - **or the game**, while Exploration Descent is open: any stick leans and
   pushed up fires, and so does OPEN held; OPEN is START on its start page
@@ -35,6 +37,10 @@ class ScreenMode:
         self._note = note if note is not None else (lambda on: None)
         self._in_game = False
         self._game_click = False
+        # Told ScreenFreeze.help_frozen whenever it changes, and first as
+        # teleop is first heard: the station sets it.
+        self.on_help = lambda frozen: None
+        self._help = None
 
     @property
     def on(self) -> bool:
@@ -45,6 +51,7 @@ class ScreenMode:
     def halted_changed(self, halted: bool) -> None:
         """/arm_teleop/halted, as teleop says it."""
         self._ask(self.freeze.halted_reported(halted))
+        self._tell_help()
 
     # --- the panel ------------------------------------------------------------------
 
@@ -64,6 +71,7 @@ class ScreenMode:
             self._end()
         if FREEZE in always:
             self._ask(self.freeze.freeze_pressed())
+        self._tell_help()
         if state is not None and self.on:
             self._route(state)
 
@@ -98,3 +106,11 @@ class ScreenMode:
     def _ask(self, halted) -> None:
         if halted is not None:
             self._request_halted(halted)
+
+    def _tell_help(self) -> None:
+        if self.freeze.halted is None:
+            return                   # teleop not heard: nothing to tell
+        frozen = self.freeze.help_frozen
+        if frozen != self._help:
+            self._help = frozen
+            self.on_help(frozen)

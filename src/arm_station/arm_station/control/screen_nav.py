@@ -329,21 +329,43 @@ class ScreenFreeze:
       say: then SCREEN MODE leaves it as it is, frozen, when it goes off.
     - While it is on, the arm stays frozen: a teleop that reports itself
       let go (a new arm stack starts unfrozen, or STOP pressed on screen)
-      is frozen again.
-    - Help pressed during it means Help: the arm stays frozen afterwards,
-      until a second Help, as Help always does. (Help's own press toggles,
-      and would otherwise let go of a frozen arm.)
+      is frozen again, and that freeze is SCREEN MODE's own, let go as it
+      ends: whoever let go wanted the arm free.
+    - Help pressed during it toggles Help's freeze, as Help does flying
+      (the user, 2026-12-04: Help to "work regardless" of switch 6). The
+      arm stays frozen while SCREEN MODE is on either way; each press
+      changes whether SCREEN MODE lets it go as it ends. (Help's own press
+      toggles teleop, so it is kept out of /joy here, or it would let go
+      of SCREEN MODE's freeze.)
     - SCREEN MODE off lets go of a freeze it made. The panel lost while it
       was on leaves the arm frozen: STOP on screen lets go.
+
+    `holds` says whether the freeze is SCREEN MODE's own, and `help_frozen`
+    whether Help's is on, for Help's light, which leaves SCREEN MODE's out.
     """
 
     def __init__(self):
         self.screen = False
         self.froze = False
+        # SCREEN MODE off has asked to let go, and teleop not yet said so.
+        self.letting_go = False
         self.halted = None     # what teleop last said; None before it has
+
+    @property
+    def holds(self) -> bool:
+        """The arm's freeze is SCREEN MODE's own: let go as it ends, or
+        just ended and being let go."""
+        return (self.screen and self.froze) or self.letting_go
+
+    @property
+    def help_frozen(self) -> bool:
+        """Help's freeze on: teleop frozen, and not by SCREEN MODE alone.
+        From this one copy of what teleop said, never half-updated."""
+        return self.halted is True and not self.holds
 
     def screen_on(self):
         self.screen = True
+        self.letting_go = False
         if self.halted is True:
             self.froze = False
             return None
@@ -354,23 +376,28 @@ class ScreenFreeze:
         self.screen = False
         if self.froze:
             self.froze = False
+            self.letting_go = True
             return False
         return None
 
     def panel_lost(self):
         self.screen = False
         self.froze = False
+        self.letting_go = False
         return None
 
     def freeze_pressed(self):
-        """Help, pressed while SCREEN MODE is on."""
-        self.froze = False
+        """Help, pressed while SCREEN MODE is on: Help's freeze on or off."""
+        self.froze = not self.froze
         return None if self.halted is True else True
 
     def halted_reported(self, halted: bool):
         self.halted = bool(halted)
-        if self.screen and not self.halted:
-            return True
+        if not self.halted:
+            self.letting_go = False
+            if self.screen:
+                self.froze = True
+                return True
         return None
 
 

@@ -28,6 +28,7 @@ from arm_station.ui import control_panel as cp
 from arm_station.ui import pin_dialog
 from arm_station.ui import startup_page as sp
 from arm_station.ui.camera_view import FEED_OFF_TEXT
+from arm_station.ui.screen_mode import ScreenMode
 from arm_station.ui.shell import ShellController
 from arm_station.ui.startup_link import open_controller, SCREEN_FIRST_PIN, StartupLink
 
@@ -130,6 +131,15 @@ def test_e_and_the_help_light_while_frozen():
     assert su.lights(facts(halted=True))['E'] == su.ON
     assert su.lights(facts(halted=True))[su.HELP_LIGHT] == su.ON
     assert su.lights(facts())['E'] == su.OFF
+    assert su.lights(facts())[su.HELP_LIGHT] == su.OFF
+
+
+def test_screen_modes_own_freeze_is_e_and_not_help():
+    """E shows every freeze; help only Help's, which SCREEN MODE's own is
+    not, as SCREEN MODE's router says (2026-12-04)."""
+    out = su.lights(facts(halted=True, help_frozen=False))
+    assert out['E'] == su.ON and out[su.HELP_LIGHT] == su.OFF
+    assert su.lights(facts(halted=False, help_frozen=True))[su.HELP_LIGHT] == su.ON
 
 
 @pytest.mark.parametrize('light, switch, fact, ready', [
@@ -198,6 +208,20 @@ def test_in_screen_mode_only_press_back_and_freeze_light():
     lit = su.control_lights(held, buttons, [], True, always=('big',), screen_mode=True,
                             screen_buttons=('a4', 'a2'))
     assert lit == {'a4': su.ON, 'a2': su.ON, 'big': su.ON, 'square_3': su.OFF}
+
+
+@pytest.mark.parametrize('panel_on, screen_mode', [
+    (True, False), (True, True), (False, False)])
+def test_the_freeze_button_stays_lit_while_helps_freeze_is_on(panel_on, screen_mode):
+    """"make it stay red when the estop is on" (the user, 2026-12-04):
+    unheld, flying, in SCREEN MODE or ignored; no other button."""
+    lit = su.control_lights(set(), ['big', 'a4'], [], panel_on, always=('big',),
+                            screen_mode=screen_mode, screen_buttons=('a4',),
+                            helping=True)
+    assert lit == {'big': su.ON, 'a4': su.OFF}
+    lit = su.control_lights(set(), ['big', 'a4'], [], panel_on, always=('big',),
+                            screen_mode=screen_mode, screen_buttons=('a4',))
+    assert lit == {'big': su.OFF, 'a4': su.OFF}
 
 
 # --- who is in charge --------------------------------------------------------------------
@@ -516,6 +540,159 @@ def test_with_the_screen_in_charge_only_freeze_lights(ctl):
     assert lights['a4'] == su.OFF and lights['big'] == su.ON
     assert lights['J'] == su.OFF                  # SCREEN MODE ignored too
     assert lights['head'] == su.OFF and lights['mode'] == su.OFF
+
+
+def test_the_freeze_buttons_light_follows_helps_freeze_unheld(ctl):
+    ctl.joy(*ALL_ON)
+    assert ctl.c.lights()['big'] == su.OFF
+    ctl.c.set_fact('halted', True)
+    assert ctl.c.lights()['big'] == su.ON
+    ctl.c.set_fact('help_frozen', False)          # SCREEN MODE's own freeze
+    lights = ctl.c.lights()
+    assert lights['big'] == su.OFF and lights['E'] == su.ON
+    ctl.c.set_fact('help_frozen', True)
+    assert ctl.c.lights()['big'] == su.ON
+    ctl.c.set_fact('help_frozen', False)
+    ctl.c.set_fact('halted', False)
+    assert ctl.c.lights()['big'] == su.OFF
+
+
+# --- Help in either position of switch 6, and its light (2026-12-04) -----------------------
+
+class _Pointer:
+    def set_active(self, on):
+        pass
+
+    def set_paused(self, on):
+        pass
+
+    def feed(self, state):
+        pass
+
+
+class HelpRig:
+    """The panel's real layout from its message to teleop and back.
+
+    The mapper (control/gamepad.py), SCREEN MODE (ui/screen_mode.py) and
+    the lights' controller, wired as station_app.py wires them. Teleop is
+    faked: /joy's halt toggles its freeze, set_halted sets it, and it
+    answers on /arm_teleop/halted when `answer()` is called, as it does a
+    moment later, never inside the call that asked. Its answer reaches
+    SCREEN MODE first and the lights second, the order station_app.py
+    connects them in. `shown` is the big button's light at every redraw,
+    each of which the station publishes to the panel.
+    """
+
+    def __init__(self, layout):
+        self.ctl = Ctl(layout)
+        self.mapper = gp.GamepadMapper(layout)
+        self.mapper.set_mode('HEAD')
+        self.halted = False
+        self.asked = []
+        self.mode = ScreenMode(_Pointer(), self.asked.append)
+        self.mode.on_help = lambda frozen: self.ctl.c.set_fact('help_frozen', frozen)
+        self.shown = []
+        self.ctl.c.on_changed = lambda: self.shown.append(self.light)
+        self.answer()
+
+    def answer(self):
+        for on in self.asked:
+            self.halted = on
+        self.asked.clear()
+        self.mode.halted_changed(self.halted)
+        self.ctl.c.set_fact('halted', self.halted)
+
+    def joy(self, *held, answer=True):
+        self.ctl.joy(*held)
+        row = [0] * (max(self.ctl.buttons.values()) + 1)
+        for name in held:
+            row[self.ctl.buttons[name]] = 1
+        out = self.mapper.feed([0.0] * 9, row, self.ctl.now)
+        for semantic in out.presses:
+            if semantic == 'halt':
+                self.asked.append(not self.halted)
+        if out.screen is not None or out.screen_event is not None or out.screen_always:
+            self.mode.on_screen(out.screen, out.screen_event, list(out.screen_always))
+        if answer:
+            self.answer()
+
+    def press_help(self, *held):
+        """Help pressed and let go, the other inputs as they are."""
+        self.joy(*held, 'big')
+        self.joy(*held)
+
+    @property
+    def light(self):
+        return self.ctl.c.lights()['big']
+
+
+FLYING = ('switch_1', 'switch_2')
+IN_SCREEN_MODE = FLYING + ('switch_6',)
+
+
+@pytest.fixture
+def rig(layout):
+    return HelpRig(layout)
+
+
+def test_help_flying_freezes_and_lets_go_and_its_light_stays_on_between(rig):
+    rig.joy(*FLYING)
+    rig.press_help(*FLYING)
+    assert rig.halted and rig.light == su.ON          # let go of, still lit
+    rig.press_help(*FLYING)
+    assert not rig.halted and rig.light == su.OFF
+
+
+def test_help_in_screen_mode_toggles_and_its_light_shows_each_press(rig):
+    rig.joy(*FLYING)
+    rig.joy(*IN_SCREEN_MODE)
+    assert rig.halted and rig.light == su.OFF         # SCREEN MODE's own freeze
+    assert rig.ctl.c.lights()['E'] == su.ON
+    rig.press_help(*IN_SCREEN_MODE)
+    assert rig.halted and rig.light == su.ON
+    rig.press_help(*IN_SCREEN_MODE)
+    assert rig.halted and rig.light == su.OFF         # frozen still: SCREEN MODE
+    rig.press_help(*IN_SCREEN_MODE)
+    rig.joy(*FLYING)
+    assert rig.halted and rig.light == su.ON          # Help's freeze outlasts it
+    rig.press_help(*FLYING)
+    assert not rig.halted and rig.light == su.OFF
+
+
+def test_a_freeze_from_flying_is_let_go_by_help_in_screen_mode(rig):
+    """"work regardless of if switch 6 is flipped" (the user, 2026-12-04)."""
+    rig.joy(*FLYING)
+    rig.press_help(*FLYING)
+    rig.joy(*IN_SCREEN_MODE)
+    assert rig.halted and rig.light == su.ON
+    rig.press_help(*IN_SCREEN_MODE)
+    assert rig.halted and rig.light == su.OFF
+    rig.joy(*FLYING)
+    assert not rig.halted and rig.light == su.OFF
+
+
+def test_leaving_screen_mode_never_flashes_the_freeze_light(rig):
+    """Between SCREEN MODE's let-go and teleop's answer the arm is still
+    frozen; the light must not say Help froze it."""
+    rig.joy(*FLYING)
+    rig.joy(*IN_SCREEN_MODE)
+    rig.shown.clear()
+    rig.joy(*FLYING, answer=False)
+    assert rig.asked == [False]
+    assert rig.halted and rig.light == su.OFF
+    rig.answer()
+    assert not rig.halted and rig.light == su.OFF
+    assert rig.shown and su.ON not in rig.shown, rig.shown
+
+
+def test_help_with_the_screen_in_charge_still_freezes_and_lights(rig):
+    rig.ctl.c.set_screen_first(True)
+    rig.mapper.set_ignored(True)
+    rig.joy(*IN_SCREEN_MODE)
+    rig.press_help(*IN_SCREEN_MODE)
+    assert rig.halted and rig.light == su.ON
+    rig.press_help(*IN_SCREEN_MODE)
+    assert not rig.halted and rig.light == su.OFF
 
 
 def test_a_pressed_button_redraws_once_not_every_line(ctl):

@@ -4993,6 +4993,17 @@ The user: "can we swtich swtich 6 from on to off funcitonarilty wise?". Done in 
 wire to the switch now freezes the arm rather than letting the panel fly
 it (`docs/control-panel.md` s13, "Switch 6 flipped").
 
+**Amended 2026-12-04: Help in SCREEN MODE toggles, and its light shows
+it.** The user: "can we make help button on panel work regardless of if
+swtich 6 is flipped. and can you make it stay red when the estop is on".
+"Help pressed during it keeps the arm frozen", above, is now one press of
+a toggle: a second undoes it, and a Help there lets go of a freeze from
+before SCREEN MODE, as SCREEN MODE ends. The arm stays frozen while
+SCREEN MODE is on either way. The big button's light stays on while
+Help's freeze is on, SCREEN MODE's own freeze left out, so each press
+shows in SCREEN MODE too; E shows every freeze (`docs/control-panel.md`
+s23).
+
 ### D-080 · A power cut is seen and said: the emergency stop's silence, and RESTART EVERYTHING
 *2026-11-24. Built and tested offscreen on the dev laptop, on the
 `power-cut` branch. Not built into `install/` on the OptiPlex, and never

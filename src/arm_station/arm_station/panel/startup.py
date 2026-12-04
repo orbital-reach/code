@@ -51,6 +51,13 @@ lights, and in SCREEN MODE only freeze, press and back (Open and Close
 gripper); a knob's is lit while the panel flies the arm (the user,
 2026-11-18: while switch 6, then the panel's on, was on).
 
+**The freeze button's light stays on while Help's freeze is on** (the
+user, 2026-12-04: "make it stay red when the estop is on"): the arm
+frozen, SCREEN MODE's own freeze left out, so that in SCREEN MODE, where
+the arm is frozen anyway, each Help press still shows (`help_on`). E shows
+every freeze. The panel has no help light of its own (control-panel.md
+s22); `help` is this light too, for a panel that has one.
+
 **The panel's Pi does the blinking** (control-panel.md s6), so a busy
 station never makes a light stutter. These are the words it is told.
 """
@@ -142,8 +149,8 @@ LIGHT_LABELS = {
 }
 
 # The help light (the user, 2026-11-18): "another led that turns on when the
-# help button is pressed", not yet wired. The help button is the freeze, so
-# until the user says otherwise it shows what E shows.
+# help button is pressed". The panel has none (control-panel.md s22), and the
+# freeze button's own light does its job: both show `help_on`.
 HELP_LIGHT = 'help'
 
 # /arm/contact's levels (arm_interfaces/ArmContact) that mean pushing.
@@ -166,6 +173,9 @@ class Facts:
     arm: str | None = None           # arm_power's state
     contact: str | None = None       # /arm/contact's level
     halted: bool = False             # /arm_teleop/halted
+    # Help's freeze, as SCREEN MODE's router works it out from its own copy
+    # of /arm_teleop/halted (ScreenFreeze.help_frozen); None with no router.
+    help_frozen: bool | None = None
     door: str | None = None          # /station/door/state
     # The switches as they count (effective), by number; None not known.
     switches: dict = field(default_factory=dict)
@@ -201,6 +211,21 @@ def _switch_light(on, ready) -> str:
     return ON if ready else BLINK
 
 
+def help_on(facts: Facts) -> bool:
+    """Help's freeze is on: the arm frozen, and not by SCREEN MODE alone.
+
+    Flying, every freeze is Help's, STOP on screen's included: one button
+    toggles it on /joy. In SCREEN MODE the arm is frozen whatever Help says,
+    so only a freeze that will outlast SCREEN MODE counts. SCREEN MODE's
+    router says which (`help_frozen`), from one copy of teleop's word: the
+    `halted` here comes from another slot on the same signal, so the two
+    read together are half-updated between them. With no router, `halted`.
+    """
+    if facts.help_frozen is not None:
+        return facts.help_frozen
+    return bool(facts.halted)
+
+
 def lights(facts: Facts) -> dict:
     """Every status and switch light, A to J, and the help light."""
     sw = facts.switches
@@ -221,7 +246,7 @@ def lights(facts: Facts) -> dict:
         'H': _switch_light(bool(sw.get(LIGHTS)), facts.lights == 'ONLINE'),
         'I': _switch_light(bool(sw.get(REAL_ARM)), facts.arm in arm.CONNECTED),
         'J': ON if facts.screen_mode else OFF,
-        HELP_LIGHT: frozen,
+        HELP_LIGHT: ON if help_on(facts) else OFF,
     }
 
 
@@ -242,19 +267,22 @@ def boot_lights(switches: dict, host_stopping: bool = False) -> dict:
 
 
 def control_lights(held, buttons, knobs, panel_on: bool, always=(),
-                   screen_mode: bool = False, screen_buttons=()) -> dict:
+                   screen_mode: bool = False, screen_buttons=(),
+                   helping: bool = False) -> dict:
     """The lit buttons' and knobs' lights.
 
     A button's while it is held and the station acts on it: with the panel
     ignored only the `always` ones (the freeze); in SCREEN MODE those and
-    `screen_buttons`, press and back (D-079). A knob's while the panel
-    flies the arm: counted, and not in SCREEN MODE.
+    `screen_buttons`, press and back (D-079). The `always` ones also while
+    `helping`, Help's freeze on (`help_on`), however the panel stands. A
+    knob's while the panel flies the arm: counted, and not in SCREEN MODE.
     """
     out = {}
     for name in buttons:
         acted_on = name in always or (
             panel_on and (not screen_mode or name in screen_buttons))
-        out[name] = ON if name in held and acted_on else OFF
+        out[name] = ON if (name in held and acted_on
+                           or helping and name in always) else OFF
     for name in knobs:
         out[name] = ON if panel_on and not screen_mode else OFF
     return out
@@ -577,7 +605,8 @@ class StartupController:
         out.update(control_lights(self._held, self._lit_buttons, self._knobs,
                                   self.panel_on, self._always,
                                   screen_mode=self.screen_mode,
-                                  screen_buttons=self._screen_buttons))
+                                  screen_buttons=self._screen_buttons,
+                                  helping=help_on(self.facts)))
         return out
 
     def _settled(self, effective: dict) -> dict:

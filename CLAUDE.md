@@ -568,6 +568,13 @@ behind a bare `assert`.
 And renumbering the STANDBY screen's section to s20, once another
 session's s19 had reached `main`: `s20` expected nowhere in CLAUDE.md,
 which holds `lidar.md` s20.
+Once more on 2026-12-04 (Help in either position of switch 6), stopped
+before writing (`git diff --stat` showing only the two files written
+earlier): `help_on(` expected 4 in `panel/startup.py` and there 3, its
+`def` and two calls; the docstring that names it has no bracket. A plain
+miscount, behind an `assert n == 4, n` that printed the 3. And
+`rig.help(` 11 for 10, renaming a method in the session's own new tests,
+stopped the same way: a plain miscount.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 

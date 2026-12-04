@@ -541,6 +541,9 @@ def main(argv=None) -> int:
             # sticks, buttons and SCREEN MODE ignored, its freeze never.
             physical_panel.set_ignored(startup_controller.switches.screen_first)
             startup_link.on_screen_first = physical_panel.set_ignored
+            # Help's light leaves out SCREEN MODE's own freeze (2026-12-04).
+            screen_mode.on_help = (
+                lambda frozen: startup_controller.set_fact('help_frozen', frozen))
 
         # Sound (D-033): the Options song between missions, a mission's own
         # while it is open, silence in one that has none, and its finish
