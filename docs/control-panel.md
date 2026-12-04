@@ -4158,8 +4158,12 @@ What each shows is section 3's, the user's of 2026-10-15:
 ### Making it live
 
 1. **The OptiPlex builds `arm_interfaces` and `arm_station`**
-   (`MissionClock` is new). The icon does it at its next start (D-081);
-   by hand, `colcon build --packages-select arm_interfaces arm_station`.
+   (`MissionClock` is new), with the station closed and before step 2:
+   the keeper runs what is installed when it starts, and the icon's own
+   build (D-081) comes only at the station's start, after the keeper's.
+   From `~/arm_ws`, `colcon build --packages-select arm_interfaces
+   arm_station`, with no `--symlink-install`: `arm_station` is a copy
+   here (2026-12-04, plain files under `install/arm_station`).
    A GUI without the new `arm_interfaces` says so in its terminal and
    leaves the mission display blank; the rest runs.
 2. **`panel_keeper` restarts**: it is `panel_driver`. Reboot; not a logout
