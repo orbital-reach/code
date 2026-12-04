@@ -291,33 +291,35 @@ wiring:
     knob: {a: IR1.C, b: IR1.B, steps_per_click: 2, clockwise: up}
 
   # The lights (D-049, D-072): 74HC595s chained from the Pi's GPIO 17, OR1
-  # first, each driving a ULN2803. PLANNED 2026-11-18, nothing wired or
-  # measured: control-panel.md s10's suggested order, with the user's lights
-  # of 2026-11-18. A-E across the top, F-J beside switches 2-6, `help` the
-  # help light, and a light named after a button or a knob is that
-  # control's own. When the lights are wired, light each output in turn
-  # and correct this from what the user sees.
+  # first, each driving a ULN2803. A-E across the top, F-J beside switches
+  # 2-6, and a light named after a button or a knob is that control's own.
+  # Every output below MEASURED 2026-12-04 (control-panel.md s22): lit one
+  # at a time by scripts/panel_output_check.sh, the user naming what lit;
+  # the comments are the user's words. OR3.QA and OR3.QF-QH lit nothing.
+  # The help light (`help`, the user's "another led that turns on when the
+  # help button is pressed", 2026-11-18) is not on the panel: no output lit
+  # it, so it is left out, and the big button's own light is `big`.
+  # Run the check again after any rewiring.
   outputs:
     chain: [OR1, OR2, OR3]
     lights:
-      A: OR1.QA          # the station computer
-      B: OR1.QB          # the camera computer
-      C: OR1.QC          # the arm
-      D: OR1.QD          # the door
-      E: OR1.QE          # frozen
-      head: OR1.QF       # the left 3-way knob
-      mode: OR1.QG       # the right 3-way knob
-      help: OR1.QH       # the help light, not yet wired
-      F: OR2.QA          # beside switch 2
-      G: OR2.QB          # beside switch 3
-      H: OR2.QC          # beside switch 4
-      I: OR2.QD          # beside switch 5
-      J: OR2.QE          # beside switch 6
-      square_1: OR2.QF   # 13, switch joint
-      square_2: OR2.QG   # 12, go to rest
-      square_3: OR2.QH   # 11, go home
-      a4: OR3.QA         # 7, open
-      a2: OR3.QB         # 8, close
-      forward: OR3.QC    # 9
-      backward: OR3.QD   # 10
-      big: OR3.QE        # 14, help and freeze
+      F: OR1.QA          # F, beside switch 2
+      a4: OR1.QB         # open gripper (7)
+      a2: OR1.QC         # close gripper (8)
+      forward: OR1.QD    # forward (9)
+      backward: OR1.QE   # backward (10)
+      square_3: OR1.QF   # go home (11)
+      C: OR1.QG          # C, the arm
+      square_2: OR1.QH   # go rest (12)
+      A: OR2.QA          # A, the station computer
+      mode: OR2.QB       # control mode toggle switch: the right 3-way knob
+      big: OR2.QC        # help/freeze (14)
+      square_1: OR2.QD   # switch joint button (13)
+      G: OR2.QE          # typed "3": G, beside switch 3, by elimination
+      B: OR2.QF          # light B, the camera computer
+      D: OR2.QG          # D, the door
+      head: OR2.QH       # arm position head mode switch: the left 3-way knob
+      E: OR3.QB          # E, frozen
+      J: OR3.QC          # J, beside switch 6
+      I: OR3.QD          # I, beside switch 5
+      H: OR3.QE          # H, beside switch 4

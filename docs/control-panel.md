@@ -27,6 +27,9 @@
 > **Section 21 (2026-12-04) is EMPIRICAL: a teammate's solder repair
 > rotated the wires of switches 2, 4 and 6; its three pins overtake
 > section 14's for those switches, and are in `panel.yaml`.**
+> **Section 22 (2026-12-04) is EMPIRICAL: every light's 595 output, lit
+> one at a time and named by the user; its map overtakes the plan of
+> 2026-11-18 in `panel.yaml`. The panel has no help light.**
 > **Section 13 (D-079, built 2026-11-22) is BUILT, tested offscreen, and
 > in `main`, so live at the station's next start: switch 6 is SCREEN MODE,
 > overtaking section 11's switch 6. Never run with the panel, and never
@@ -3894,3 +3897,74 @@ follow from its rest line reading SCREEN MODE on).
   `ui/startup_link.py`), and whether its box showed nobody looked.
   Before working switches whose wires may have moved, turn switch 5
   off.
+
+## 22. The lights, measured (EMPIRICAL, 2026-12-04)
+
+`scripts/panel_output_check.sh`, run by the user from the OptiPlex with
+the station open, lit each of the 24 outputs in turn from the panel's Pi,
+and the user typed what lit (`/tmp/panel_output_check-20261204-164558.log`
+on the OptiPlex). The middle column is as typed:
+
+| Output | The user typed | `panel.yaml` |
+|---|---|---|
+| OR1.QA | F | `F` |
+| OR1.QB | open gripper | `a4` |
+| OR1.QC | close gripper | `a2` |
+| OR1.QD | forward | `forward` |
+| OR1.QE | backwared | `backward` |
+| OR1.QF | go home | `square_3` |
+| OR1.QG | C | `C` |
+| OR1.QH | go rest | `square_2` |
+| OR2.QA | A | `A` |
+| OR2.QB | control mode toggle swtich | `mode`, the right 3-way knob |
+| OR2.QC | help/freeze | `big`, the big button (read so: no help light lit) |
+| OR2.QD | switch joint button | `square_1` |
+| OR2.QE | 3 | `G` (read so: the one letter of A-J not otherwise named) |
+| OR2.QF | light B | `B` |
+| OR2.QG | D | `D` |
+| OR2.QH | arm position head mode switch | `head`, the left 3-way knob |
+| OR3.QA | (nothing) | free |
+| OR3.QB | E | `E` |
+| OR3.QC | J | `J` |
+| OR3.QD | I | `I` |
+| OR3.QE | H | `H` |
+| OR3.QF, QG, QH | (nothing) | free |
+
+All off: all dark. Asked at the end which light had never come on, the
+user named none. 20 outputs lit, one light each, and every light name
+the station has but `help` is among them.
+
+- **The panel has no help light.** The plan's `help` (s11, the user's
+  "another led that turns on when the help button is pressed") lit on no
+  output, so `panel.yaml` leaves it out. `wiring.lights_line` leaves out
+  a light the map does not place, so the GUI's `help` pattern goes
+  nowhere; `test_startup_switches.py` now asserts it is unplaced.
+- **Two answers are read, not typed**: "3" as G and "help/freeze" as the
+  big button's own light (the table). Neither was confirmed by the user
+  before this was written.
+- **`panel.yaml` and `test_startup_switches.py`'s `MEASURED_LIGHTS`** hold
+  the map; the latter is written out, not read from the YAML.
+- **The sender drives the lights only with `--outputs`**, which the Pi's
+  service was installed without (s15, "Left out until the lights' wiring
+  is checked"). `scripts/panel-sender.service` now has `--outputs 24
+  --boot-light 8` (light A, OR2.QA, for `own_pattern` while no station
+  is heard). On the Pi only once it is copied there: s15's table says
+  how the unit is installed.
+
+### On the way (2026-12-04)
+
+- **A lights message on the OptiPlex lit nothing**, before this check:
+  `/station/panel/lights` with A alone on, published beside the GUI's
+  (the topic had two publishers). The Pi's sender, without `--outputs`,
+  drives no light, and the 12 V was unplugged too (below): either
+  would have done it, and the message's arrival at the keeper was not
+  read.
+- **The first run of the check lit nothing on any output**: the lights'
+  own 12 V supply was not plugged in (the user, after the run). With
+  every output dark, check the 12 V before the map.
+- **The teammate had stopped our sender to run her own light test** (the
+  user, relaying her: the Pi "couldnt share"). What clashed was not
+  looked into. With `--outputs` the sender drives GPIO 17, 18, 22 and 27
+  itself, so her `led_test.py` and `button_led_test.py`, and
+  `panel_output_check.py`, run only with it stopped
+  (`sudo systemctl stop panel-sender`, then `start`).

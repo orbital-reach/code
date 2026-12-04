@@ -7,9 +7,11 @@
 #   --i2c-bus 3     the ADC on GPIO 20 and 21, the i2c-gpio overlay's bus=3
 #   --wake-mac      the OptiPlex's eno1 (camera-pipeline.md s9)
 #   --halt          halts this Pi once switch 1 is off and the OptiPlex is gone
-# Left out until the lights' wiring is checked against them: --outputs 24
-# (three 74HC595s on GPIO 17, 27, 22 and 18, the plan of 2026-11-18, not
-# checked on the rewired board) and --boot-light 0 (light A).
+#   --outputs 24    the lights: three 74HC595s on GPIO 17, 27, 22 and 18,
+#                   each output found by panel_output_check.sh on
+#                   2026-12-04 (control-panel.md s22); left out until then
+#   --boot-light 8  light A (OR2.QA): blinks while no LIGHTS line has come
+#                   from the station for 2 s (panel_sender.py)
 [Unit]
 Description=Control panel sender (arm_ws): reads the panel, lights it, wakes the station
 After=network-online.target
@@ -17,7 +19,7 @@ Wants=network-online.target
 
 [Service]
 User=pi
-ExecStart=/usr/bin/python3 -u /home/pi/arm_panel/panel_sender.py --port 9200 --wake-pin 3 --i2c-bus 3 --wake-mac 54:bf:64:7e:ef:88 --halt
+ExecStart=/usr/bin/python3 -u /home/pi/arm_panel/panel_sender.py --port 9200 --wake-pin 3 --i2c-bus 3 --wake-mac 54:bf:64:7e:ef:88 --halt --outputs 24 --boot-light 8
 Restart=on-failure
 RestartSec=2
 

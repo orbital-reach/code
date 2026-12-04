@@ -40,6 +40,17 @@ LIT_BUTTONS = {7: 'a4', 8: 'a2', 9: 'forward', 10: 'backward', 11: 'square_3',
                12: 'square_2', 13: 'square_1', 14: 'big'}
 UNLIT_BUTTONS = ('a1', 'a3')        # swing right and left
 
+# control-panel.md s22, 2026-12-04: which 595 output each light is on, lit
+# one at a time and named by the user. Written out here, not taken from
+# panel.yaml, so a wrong map there is caught. No output lit a help light.
+MEASURED_LIGHTS = {
+    'OR1.QA': 'F', 'OR1.QB': 'a4', 'OR1.QC': 'a2', 'OR1.QD': 'forward',
+    'OR1.QE': 'backward', 'OR1.QF': 'square_3', 'OR1.QG': 'C', 'OR1.QH': 'square_2',
+    'OR2.QA': 'A', 'OR2.QB': 'mode', 'OR2.QC': 'big', 'OR2.QD': 'square_1',
+    'OR2.QE': 'G', 'OR2.QF': 'B', 'OR2.QG': 'D', 'OR2.QH': 'head',
+    'OR3.QB': 'E', 'OR3.QC': 'J', 'OR3.QD': 'I', 'OR3.QE': 'H',
+}
+
 
 @pytest.fixture(scope='module')
 def contract():
@@ -594,12 +605,21 @@ def test_two_switches_on_the_wake_pin_are_refused():
 
 
 def test_every_light_the_user_named_has_an_output_of_its_own():
+    """All but the help light, which the panel does not have (s22)."""
     wiring = pw.load()[0]
-    named = set(su.LIGHT_NAMES) | {su.HELP_LIGHT, 'head', 'mode'} | set(LIT_BUTTONS.values())
+    named = set(su.LIGHT_NAMES) | {'head', 'mode'} | set(LIT_BUTTONS.values())
     assert set(wiring.lights) == named
+    assert su.HELP_LIGHT not in wiring.lights
     assert len(set(wiring.lights.values())) == len(named)
     assert not set(UNLIT_BUTTONS) & set(wiring.lights)
     assert wiring.outputs == 24
+
+
+def test_the_lights_are_on_the_outputs_measured():
+    wiring = pw.load()[0]
+    names = [f'OR{1 + i // 8}.Q{"ABCDEFGH"[i % 8]}' for i in range(wiring.outputs)]
+    placed = {names[spot]: light for light, spot in wiring.lights.items()}
+    assert placed == MEASURED_LIGHTS
 
 
 def test_the_lights_line_puts_each_pattern_on_its_output():
