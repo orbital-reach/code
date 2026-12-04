@@ -3275,7 +3275,7 @@ and PARK tests failed there (3 of 22), and the bracket test's adaptive case.
 - [ ] Seen in Gazebo on the twin since the fitting changed
 - [ ] The gripper here: which way round it fits, its weight
 - [ ] Its first motion, the gripper check under a pasted approval: type 1 answered, 0 closed, the stroke's time
-- [ ] From the icon: TOOL > Adaptive gripper on the real arm, OPEN and CLOSE held
+- [ ] From the icon: TOOL > Gripper (was Adaptive gripper) on the real arm, OPEN and CLOSE held
 - [ ] Whether its servo wants the acceleration raised, as the flexible gripper's did
 
 ## The radar and the sound finder · `BUILT 2026-11-06` (D-064), not yet on the screen
@@ -4462,6 +4462,18 @@ each run of them, with when it began and how long it lasted.
 
 - [ ] Live: the icon's next start builds it; then restart the computer, for the keeper
 - [ ] Turn the panel over, or flex it, with it running, and find the line in the log
+
+## Digger and Gripper: the two grippers' names · `BUILT 2026-12-04`
+
+The user: "can we switch name of flexible gripper to digger and adaptive
+gripper to gripper". The TOOL dropdown, the ARM POSES boxes and block code
+say Digger for the flexible gripper and Gripper for the adaptive one;
+block code's "use the gripper" is the adaptive one alone, and "use the
+digger" is new. The tool words underneath are unchanged (D-063, amended;
+`adaptive-gripper.md` s8).
+
+- [ ] Live: the icon's next start builds it
+- [ ] Seen on the station's screen: TOOL lists Digger and Gripper
 
 ## Open questions, not blocking P0/P1
 

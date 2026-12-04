@@ -227,14 +227,16 @@ LIDAR_CLEAR_TEXT = 'Clear scan'
 LIDAR_CLEAR_TOOLTIP = 'Forget the lidar\'s points and start a new scan'
 
 # What is on the flange (D-031): the station's words for arm_power's tools
-# (power/tool.py), in the order the dropdown lists them. Two grippers since
-# D-063, so each is named, as Elephant names them. The box is as wide as the
-# one it shows (ToolBox): sized to the longest, it cost the ARM VIEW's title
+# (power/tool.py), in the order the dropdown lists them. The flexible
+# gripper is the Digger and the adaptive gripper the Gripper (the user,
+# 2026-12-04; D-063, amended); until then each was named as Elephant names
+# it. The box is as wide as the one it shows (ToolBox): sized to the
+# longest name of then, "Adaptive gripper", it cost the ARM VIEW's title
 # row 59 px with every tool, and with the lidar in Automatic the row's 891
 # px floor would have been 950, past the 948 px of an even split at
 # 1920x1080 (offscreen, 2026-11-06, docs/adaptive-gripper.md).
-TOOL_CHOICES = (('Flexible gripper', 'flexible_gripper'),
-                ('Adaptive gripper', 'adaptive_gripper'), ('Lidar', 'lidar'),
+TOOL_CHOICES = (('Digger', 'flexible_gripper'),
+                ('Gripper', 'adaptive_gripper'), ('Lidar', 'lidar'),
                 ('Magnet', 'magnet'), ('Nothing', 'none'))
 TOOL_LABEL = 'TOOL'
 # While block code has given the arm on the screen a tool of its own (D-057),
@@ -306,8 +308,8 @@ REST_CONFIRM = ('Make where the arm is now its rest pose with: {name}?\n\n'
                 'leaves it wherever it is. Whether it stays put here when its '
                 'power is cut is up to you.')
 REST_TITLE = 'Rest pose'
-REST_TOOL_WORDS = {'flexible_gripper': 'the flexible gripper',
-                   'adaptive_gripper': 'the adaptive gripper', 'lidar': 'the lidar',
+REST_TOOL_WORDS = {'flexible_gripper': 'the digger',
+                   'adaptive_gripper': 'the gripper', 'lidar': 'the lidar',
                    'magnet': 'the magnet', 'none': 'no tool'}
 # Above SET HOME and SET REST POSE while they cannot be pressed: a pose is
 # set on the real arm only, so one set on the screen arm never becomes the

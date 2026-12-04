@@ -4011,6 +4011,17 @@ face or fingers; type 1 not answered by this arm's firmware; its jaws
 lagging until the acceleration is raised; the operator fitting it the other
 way, or wanting other names.
 
+**Amended 2026-12-04: the Digger and the Gripper.** The user: "can we
+switch name of flexible gripper to digger and adaptive gripper to
+gripper". The TOOL dropdown says Digger and Gripper, the ARM POSES boxes
+"the digger" and "the gripper", and block code has a word for each:
+"use the gripper" is the adaptive gripper alone, whatever either arm
+has, and "use the digger" the flexible one. This overturns "Block code's
+"the gripper" is either" above; the bullet it rejected, two grippers
+under one name, stays rejected. The tool words in files, topics and
+launch arguments (`flexible_gripper`, `adaptive_gripper`) are unchanged,
+so no saved tool or pose has to move. `adaptive-gripper.md` s8.
+
 ### D-064 · A radar of seen objects and a sound finder, drawn views on both sides of the cameras window
 *2026-11-06. Built and tested offscreen, the pictures looked at as PNGs; not yet on the station's screen. Installed 2026-11-06, and the SIMULATION side's pair added after that build. The stub went out in `bba246e`, the D-063 session's commit (`sound.md` s10, Lessons). `docs/sound.md` s10.*
 

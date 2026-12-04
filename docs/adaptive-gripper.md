@@ -43,7 +43,8 @@ one.
    housing on the same side, so the camera can see over it. The model
    assumes that (s3). Turned the other way, change the three numbers in
    s3's table before flying it.
-4. **In the station: TOOL > Adaptive gripper**, the PIN, Yes. arm_power
+4. **In the station: TOOL > Gripper** (named Adaptive gripper until
+   2026-12-04, s8), the PIN, Yes. arm_power
    saves it and restarts the arm's controls with it, on whichever arm is
    flown (D-031). The screen arm carries it once they are back, and the
    twin once it has restarted too (4-20 s, D-057).
@@ -179,7 +180,8 @@ teleop YAML needs `colcon build --packages-select arm_hardware`.
   because the model had it unturned.
 - **Block code** (D-057): "use the gripper" means the gripper the screen arm
   has, else the real arm's, else the flexible one; the stage draws this
-  one's fingers (`blocks/node.py`, `JAWS`).
+  one's fingers (`blocks/node.py`, `JAWS`). **Superseded 2026-12-04** (s8):
+  "the gripper" is this gripper alone, and "the digger" the flexible one.
 
 ## 5. The TOOL dropdown's width (offscreen, 2026-11-06)
 
@@ -256,3 +258,36 @@ after the gripper had been flown seven times, and the first answer to the
 user was given as if it had not arrived. `~/.ros/log` had the bridge's
 start-up line for it in every launch. A banner says what was true when it
 was written: before repeating a doc's "not yet", grep the logs for it.
+
+## 8. Its name in the station: Gripper; the flexible one is the Digger (2026-12-04)
+
+The user: "can we switch name of flexible gripper to digger and adaptive
+gripper to gripper". Only the words a person sees changed:
+
+| Where | The flexible gripper | The adaptive gripper |
+|---|---|---|
+| TOOL dropdown (`TOOL_CHOICES`, `views.py`) | Digger | Gripper |
+| ARM POSES' SET boxes and their answers (`REST_TOOL_WORDS`) | the digger | the gripper |
+| Block code's "use the [...]" menu (`TOOL_WORDS`, `blocks/node.py`; `arm_blocks.js`) | digger | gripper |
+| Block code's "tool on the arm" (`TOOL_NAMES`, `arm_blocks.js`) | digger | gripper |
+| Block code's answer once it is on | The arm has the digger now. | The arm has the gripper now. |
+
+Everything else still says `flexible_gripper` and `adaptive_gripper`:
+the saved tool (`~/.config/arm_station/tool`), the rest and home poses'
+keys (`park_positions_flexible_gripper`, ...), the description's
+`end_effector`, the launch files, the bridge's `GRIPPERS`, the sound
+scheme and these docs. So nothing saved on a station has to change.
+
+Block code's "use the gripper" now asks for this gripper whatever the
+screen arm or the real arm has; until 2026-12-04 it kept the flexible
+one if that was on either (s4). Block code's other words for "the
+gripper" (its open and close block, its pointing answers) are unchanged,
+so programs already written read as they did.
+
+Tested offscreen on 2026-12-04, on the branch from `main` (`a0b2d1d`),
+with `~/arm_ws/install` linked into the worktree, domain 97: the whole
+`arm_station` suite, 3901 passed. In a copy, four breaks were each caught:
+"gripper" asking for the flexible one again (3 failed), "digger" left out
+of the blocks' menu (1), "tool on the arm" saying gripper for the digger
+(1), and the dropdown's old names (2). Not yet seen on the station's
+screen.

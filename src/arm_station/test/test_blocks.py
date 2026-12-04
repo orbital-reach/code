@@ -476,12 +476,13 @@ def test_use_the_magnet_asks_arm_power_and_waits_for_it(monkeypatch):
 def test_use_the_tool_already_on_asks_nothing(monkeypatch):
     import asyncio
     bridge, node, _ = _tool_bridge(monkeypatch)
-    ok, said = asyncio.run(bridge._use_tool('gripper'))
+    ok, said = asyncio.run(bridge._use_tool('digger'))
     assert ok and said == node.SAID_TOOL['flexible_gripper'] and bridge.asked == []
+    assert 'digger' in said
 
 
 def test_use_the_gripper_with_the_adaptive_one_flown_asks_nothing(monkeypatch):
-    """D-063: either gripper is "the gripper" to a program."""
+    """D-063, amended 2026-12-04: "the gripper" is the adaptive gripper."""
     import asyncio
     bridge, node, msg = _tool_bridge(monkeypatch)
     bridge.state.on_tool(msg(data='adaptive_gripper'))
@@ -489,11 +490,16 @@ def test_use_the_gripper_with_the_adaptive_one_flown_asks_nothing(monkeypatch):
     assert ok and said == node.SAID_TOOL['adaptive_gripper'] and bridge.asked == []
 
 
-def test_use_the_gripper_asks_for_the_real_arms_own_gripper(monkeypatch):
+def test_use_the_gripper_with_the_digger_flown_asks_for_the_adaptive_one(monkeypatch):
+    """
+    The digger is not "the gripper" since 2026-12-04.
+
+    Until then either gripper was, and with the flexible one flown this
+    asked nothing (D-063, amended).
+    """
     import asyncio
     bridge, node, msg = _tool_bridge(monkeypatch)
-    bridge.state.on_tool(msg(data='magnet'))
-    bridge.state.on_fitted(msg(data='adaptive_gripper'))
+    assert bridge.state.end_effector == 'flexible_gripper'
 
     async def both():
         return (await asyncio.gather(bridge._use_tool('gripper'),
@@ -503,17 +509,37 @@ def test_use_the_gripper_asks_for_the_real_arms_own_gripper(monkeypatch):
     assert ok and said == node.SAID_TOOL['adaptive_gripper']
 
 
-def test_use_the_gripper_with_no_gripper_anywhere_is_the_flexible_one(monkeypatch):
+def test_use_the_digger_asks_for_the_flexible_gripper(monkeypatch):
     import asyncio
     bridge, node, msg = _tool_bridge(monkeypatch)
-    bridge.state.on_tool(msg(data='magnet'))
-    bridge.state.on_fitted(msg(data='lidar'))
+    bridge.state.on_tool(msg(data='adaptive_gripper'))
 
     async def both():
-        return (await asyncio.gather(bridge._use_tool('gripper'),
+        return (await asyncio.gather(bridge._use_tool('digger'),
                                      _arm_power(bridge, msg, 'flexible_gripper')))[0]
-    ok, _ = asyncio.run(both())
+    ok, said = asyncio.run(both())
     assert ok and bridge.asked == ['flexible_gripper']
+    assert said == node.SAID_TOOL['flexible_gripper']
+
+
+def test_the_blocks_say_the_bridges_word_for_each_tool():
+    """
+    The "use the" menu and "tool on the arm" (arm_blocks.js) use the bridge's words.
+
+    The menu offers exactly the words the bridge takes, and the reporter
+    names each tool by the word that asks for it: the digger and the
+    gripper (D-063, amended 2026-12-04).
+    """
+    from arm_station.blocks import node
+    text, _, menus = _extension_info()
+    assert menus['tools'] == list(node.TOOL_WORDS), menus['tools']
+    names = re.search(r"const TOOL_NAMES = \{([^}]*)\}", text)
+    assert names is not None
+    said = dict(re.findall(r"(\w+): '(\w+)'", names.group(1)))
+    for word, tool in node.TOOL_WORDS.items():
+        assert said[tool] == word, (tool, said[tool], word)
+        assert word in node.SAID_TOOL[tool], (word, node.SAID_TOOL[tool])
+        assert word in node.SAID_TOOL_WORDS, word
 
 
 def test_every_gripper_has_words_and_jaws_its_description_has():

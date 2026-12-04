@@ -397,8 +397,8 @@ is done.
 | go home | GO HOME, and waits for it to finish |
 | set arm speed to [slow/normal/fast/fastest] | the CONTROLS' speed row, which lights up as if pressed: it is the station's speed, kept after the program |
 | **Tool** (the group was Gripper until 2026-11-02) | |
-| use the [gripper/magnet/nothing] | what the arm on the screen carries, for as long as BLOCK CODE is on (D-057): the station restarts the arm's controls with it, and the block waits for that. The real arm's tool stays the TOOL dropdown's; no program changes it. With the SIMULATION views showing, the simulation starts over with the new tool, so anything a program added is gone: put this block first |
-| tool on the arm | gripper, magnet or nothing |
+| use the [gripper/digger/magnet/nothing] | what the arm on the screen carries, for as long as BLOCK CODE is on (D-057): the station restarts the arm's controls with it, and the block waits for that. The real arm's tool stays the TOOL dropdown's; no program changes it. With the SIMULATION views showing, the simulation starts over with the new tool, so anything a program added is gone: put this block first |
+| tool on the arm | gripper, digger, magnet or nothing (the digger is the flexible gripper, the gripper the adaptive one, since 2026-12-04: `adaptive-gripper.md` s8) |
 | [open/close] the gripper | until the jaws stop: at the end of their travel, or on something. With the magnet on the arm, close turns it on and open turns it off, as the station's own gripper controls do (D-037) |
 | turn the magnet [on/off] | until the magnet says it is |
 | magnet on? | true while the magnet says it is on |

@@ -64,10 +64,10 @@ The protocol, one JSON object per WebSocket text message:
     -> {"id": 12, "do": "down_until"}, {"do": "speed", "to": "slow"},
        {"do": "point", "to": "down"}, {"do": "say", "text": "Hello"},
        {"do": "reset"}
-    -> {"id": 14, "do": "tool", "to": "magnet"}    gripper, magnet or nothing:
-       the arm on the screen's own tool, through arm_power (D-057); the
-       gripper is the one flown, else the real arm's, else the flexible
-       one (D-063); and
+    -> {"id": 14, "do": "tool", "to": "magnet"}    gripper, digger, magnet
+       or nothing: the arm on the screen's own tool, through arm_power
+       (D-057); the gripper is the adaptive gripper and the digger the
+       flexible one (D-063, amended 2026-12-04); and
        {"do": "magnet", "to": "on"}
     -> {"id": 13, "do": "sim", "action": "add", "kind": "block", "colour": "red",
         "x": 3, "y": 1, "z": 0}         in grid squares; and remove, move, colour, background,
@@ -184,19 +184,21 @@ SAID_NO_RESET = "The simulation didn't put the blocks back."
 # power/tool.py's, asked of arm_power, which answers on TOOL_TOPIC and with
 # its state. The real arm's is the TOOL dropdown's, never a program's.
 TOOL_TOPIC = '/station/arm/tool'
-# The real arm's tool, which "use the gripper" picks when it is a gripper.
-FITTED_TOOL_TOPIC = '/station/arm/fitted_tool'
 SCREEN_TOOL_TOPIC = '/station/arm/screen_tool_request'
 MAGNET_STATE_TOPIC = '/magnet/state'
-TOOL_WORDS = {'gripper': 'flexible_gripper', 'magnet': 'magnet', 'nothing': 'none'}
-# Either is "the gripper" to a program (D-063): the one the screen arm has,
-# else the real arm's, else TOOL_WORDS' flexible gripper.
+# The station's names since 2026-12-04 (the user; D-063, amended): the
+# adaptive gripper is the gripper and the flexible one the digger. Until
+# then either was "the gripper", the one the screen arm had, else the real
+# arm's, else the flexible one.
+TOOL_WORDS = {'gripper': 'adaptive_gripper', 'digger': 'flexible_gripper',
+              'magnet': 'magnet', 'nothing': 'none'}
+# The tools with jaws (JAWS).
 GRIPPER_TOOLS = ('flexible_gripper', 'adaptive_gripper')
-SAID_TOOL = {'flexible_gripper': 'The arm has the gripper now.',
+SAID_TOOL = {'flexible_gripper': 'The arm has the digger now.',
              'adaptive_gripper': 'The arm has the gripper now.',
              'magnet': 'The arm has the magnet now.',
              'none': 'The arm has nothing on it now.'}
-SAID_TOOL_WORDS = 'The arm can have the gripper, the magnet or nothing.'
+SAID_TOOL_WORDS = 'The arm can have the gripper, the digger, the magnet or nothing.'
 SAID_NO_TOOLS = "This station can't change the arm's tool."
 SAID_CHANGING_TOOL = 'The arm is changing its tool. Wait for it.'
 SAID_TOOL_REFUSED = "The station didn't change the tool."
@@ -273,7 +275,6 @@ class ArmState:
         self.sound = None           # /station/sound/state
         self.typing = False         # words.TYPING_TOPIC: typed words may be said (D-068)
         self.end_effector = None    # /station/arm/tool: the tool flown (D-057)
-        self.fitted = None          # /station/arm/fitted_tool: the real arm's
         self.magnet = None          # /magnet/state; None until heard
         self.changings = 0          # times arm_power has begun CHANGING_TOOL
 
@@ -290,10 +291,6 @@ class ArmState:
                 self.magnet = None
                 self.gripper = None
             self.end_effector = str(msg.data)
-
-    def on_fitted(self, msg):
-        with self.lock:
-            self.fitted = str(msg.data)
 
     def on_scene(self, msg):
         view = scene.from_msg(msg, time.monotonic())
@@ -400,7 +397,6 @@ class BlockBridge:
         node.create_subscription(String, '/station/arm/power',
                                  self.state.on_power, LATCHED)
         node.create_subscription(String, TOOL_TOPIC, self.state.on_tool, LATCHED)
-        node.create_subscription(String, FITTED_TOOL_TOPIC, self.state.on_fitted, LATCHED)
         node.create_subscription(Bool, MAGNET_STATE_TOPIC,
                                  self.state.setter('magnet', bool), LATCHED)
         self.tool_pub = node.create_publisher(String, SCREEN_TOOL_TOPIC, REQUEST)
@@ -833,11 +829,6 @@ class BlockBridge:
             # No arm_power here: nothing can restart the stack with a tool.
             return False, SAID_NO_TOOLS
         with self.state.lock:
-            if wanted in GRIPPER_TOOLS:
-                for gripper in (self.state.end_effector, self.state.fitted):
-                    if gripper in GRIPPER_TOOLS:
-                        wanted = gripper
-                        break
             if self.state.end_effector == wanted:
                 return True, SAID_TOOL[wanted]
             before = self.state.changings

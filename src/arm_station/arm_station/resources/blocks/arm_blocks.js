@@ -1069,8 +1069,9 @@
     return things.map((t) => ({text: t.label, value: t.name}));
   }
 
-  // The blocks' words for power/tool.py's (D-057).
-  const TOOL_NAMES = {flexible_gripper: 'gripper', adaptive_gripper: 'gripper',
+  // The blocks' words for power/tool.py's (D-057): the flexible gripper is
+  // the digger, the adaptive one the gripper (D-063, amended 2026-12-04).
+  const TOOL_NAMES = {flexible_gripper: 'digger', adaptive_gripper: 'gripper',
                       magnet: 'magnet', none: 'nothing',
                       lidar: 'lidar'};
 
@@ -1454,7 +1455,7 @@
           },
           tools: {
             acceptReporters: false,
-            items: ['gripper', 'magnet', 'nothing'],
+            items: ['gripper', 'digger', 'magnet', 'nothing'],
           },
           colours: {
             acceptReporters: true,
