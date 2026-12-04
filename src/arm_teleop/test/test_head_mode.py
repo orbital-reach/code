@@ -1213,7 +1213,41 @@ def test_a_link_on_the_body_bound_blocks_even_with_the_tool_clear(enclosed):
         if node.blocked:
             break
     assert enclosed.blocked_sent == [True]
+    assert not node.blocked_by_self
     assert enclosed.position()[2] > node.ee_min[2] + 0.02
+
+
+def test_the_ladder_tells_a_hold_by_the_arms_own_parts_from_the_walls(enclosed):
+    """
+    /arm_teleop/blocked_by_self says which test held the arm (2026-12-04).
+
+    The station told every hold as ARM AT THE INVISIBLE WALL, and the
+    operator, watching the real arm nowhere near a wall, said so: teleop's
+    log had the self check holding link4 off the wrist plate's flashlight.
+    The guard's reads are made up here, so each case is exact: every move
+    the ladder tries is refused, first by the self check, then by a wall.
+    """
+    node = enclosed.node
+    sent = []
+    node.blocked_self_pub.publish = lambda msg: sent.append(msg.data)
+    assert (node.blocked_self_pub.qos_profile.durability
+            == DurabilityPolicy.TRANSIENT_LOCAL)
+    start = list(node.q_cmd)
+    clear = ((0.0, None, None, None), (0.0, None, None))
+    reads = {'move': ((0.0, None, None, None),
+                      (0.01, 'link4', 'wrist_camera_mount_base:flashlight'))}
+    node._guard = lambda q: clear if np.allclose(q, start) else reads['move']
+
+    enclosed.run(3, {0: 1.0})
+    assert node.q_cmd == start
+    assert node.blocked and node.blocked_by_self
+
+    reads['move'] = ((0.01, 'link4', 0, 1), (0.0, None, None))
+    enclosed.run(3, {0: 1.0})
+    assert node.q_cmd == start
+    assert node.blocked and not node.blocked_by_self
+    assert enclosed.blocked_sent == [True]
+    assert sent == [True, False]
 
 
 @pytest.fixture

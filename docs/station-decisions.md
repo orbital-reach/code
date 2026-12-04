@@ -340,6 +340,19 @@ lines noisy or confusing. The fix then is either a separate subsystem with a qui
 OK line, or a log model that suppresses a same-subsystem return-to-OK line within a
 few seconds of the warning.
 
+**Amended 2026-12-04: a hold by the arm's own parts has its own words.** Since
+2026-11-30 teleop's guard also keeps the arm out of itself (`arm-end.md` s7),
+and its holds went out on the same `blocked`, so the strip told them as ARM AT
+THE INVISIBLE WALL. The operator, watching the real arm: "it will say arm is at
+the invisiable walls when it is clearly not...". Teleop's log had the self check
+holding link4 off the flashlight. A second latched Bool,
+`/arm_teleop/blocked_by_self`, says which test refused, and the supervisor
+reports `ARM_INTO_ITSELF`, ARM WOULD BUMP INTO ITSELF, at the same rank and
+level. A Bool beside `blocked` rather than a reason string, because a
+`std_msgs/String` carrying a kind is the structure the contracts forbid; and
+rather than an `arm_interfaces` message, because `blocked` keeps its readers
+(block code's "move down until the arm stops" among them) unchanged.
+
 
 ---
 

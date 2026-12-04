@@ -114,6 +114,27 @@ def test_the_enclosure_refusing_a_move_is_reported_as_a_warning():
     assert level_for(findings, codes.SUBSYSTEM_ARM) == codes.WARN
 
 
+def test_a_hold_by_the_arms_own_parts_is_not_told_as_the_wall():
+    # 2026-12-04: the operator saw ARM AT THE INVISIBLE WALL with the real
+    # arm nowhere near one; teleop's self check had held it off its own
+    # wrist plate. The same WARN, with its own words.
+    findings = assess(healthy(blocked=True, blocked_by_self=True))
+    assert code_for(findings, codes.SUBSYSTEM_ARM) == codes.ARM_INTO_ITSELF
+    assert level_for(findings, codes.SUBSYSTEM_ARM) == codes.WARN
+
+
+def test_a_stale_self_flag_says_nothing_once_the_arm_moves_on():
+    # blocked_by_self is only ever true while blocked is, but the two are
+    # separate topics: unblocked is ready, whatever the other one says.
+    findings = assess(healthy(blocked=False, blocked_by_self=True))
+    assert code_for(findings, codes.SUBSYSTEM_ARM) == codes.ARM_READY
+
+
+def test_a_halt_outranks_the_arms_own_parts_too():
+    findings = assess(healthy(halted=True, blocked=True, blocked_by_self=True))
+    assert code_for(findings, codes.SUBSYSTEM_ARM) == codes.ARM_STOPPED
+
+
 def test_a_halt_outranks_the_wall():
     # Nothing moves while halted, so steering away from the wall is advice
     # that cannot work until the stop button is pressed again.

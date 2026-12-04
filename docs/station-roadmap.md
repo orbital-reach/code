@@ -4205,6 +4205,15 @@ description, but the guard held each box inside the walls only. Branch
   walls guard and Gazebo use: link2's is not where link2 is
 - [ ] **Station Lite**: builds this teleop; not changed, not tested with
   the self check (the operator: "dont do lite right now")
+- [x] **Its holds told apart from the walls'** (2026-12-04): its first
+  holds on the real arm on file, link4 off the flashlight as the head
+  turned, showed as ARM AT THE INVISIBLE WALL, and the operator said the
+  arm was "clearly not" there. `/arm_teleop/blocked_by_self` and
+  `ARM_INTO_ITSELF`, ARM WOULD BUMP INTO ITSELF (D-013, amended;
+  `arm-end.md` s7)
+- [ ] The teachers' manual's "What the MISSION LOG says" page: add ARM
+  WOULD BUMP INTO ITSELF, if it lists each line (`~/arm_manual` is not on
+  the OptiPlex, so not checked)
 
 ## A plug that says OFF with its power on is put right · `BUILT 2026-11-30` (D-082), not yet run through the station on a plug
 

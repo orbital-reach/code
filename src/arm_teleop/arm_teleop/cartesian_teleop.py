@@ -2301,6 +2301,11 @@ class CartesianTeleop(Node):
         # _set_blocked for exactly what counts.
         self.blocked = False
         self.guard_fired = False
+        # Whether that refusal was the self check's, the arm's own parts and
+        # not the walls (true only while blocked is), and whether the last
+        # _body_ok refused for the self check. See _set_blocked.
+        self.blocked_by_self = False
+        self.refused_by_self = False
         # How far over its per-tick ceiling the worst joint was in the last
         # solve, or None if speed was not why it failed. Set by _solve, read
         # by _run_ik_ladder. See VELOCITY_RESCALE_MARGIN.
@@ -2511,6 +2516,12 @@ class CartesianTeleop(Node):
         # broke. The guard's reasons otherwise go only to this node's log.
         self.blocked_pub = self.create_publisher(
             Bool, '/arm_teleop/blocked', latched)
+        # Whether what refused it was the self check, the arm's own parts
+        # (LinkHull.check_self), and not the walls. Without it the station
+        # told every hold as the invisible wall, and the operator, watching
+        # the arm nowhere near one, said so (2026-12-04).
+        self.blocked_self_pub = self.create_publisher(
+            Bool, '/arm_teleop/blocked_by_self', latched)
         # The heading lock in force: 'none', 'ground-parallel' or
         # 'ground-facing', the same words /arm_teleop/set_heading_lock takes.
         # Latched state, so the station can light its lock buttons from the
@@ -2591,6 +2602,7 @@ class CartesianTeleop(Node):
         self.contact_stop_pub.publish(Bool(data=self.contact_stop))
         self.door_stop_pub.publish(Bool(data=self.door_stop))
         self.blocked_pub.publish(Bool(data=self.blocked))
+        self.blocked_self_pub.publish(Bool(data=self.blocked_by_self))
         self._publish_heading_lock()
         self._publish_park()
         self._set_speed(SPEED_NORMAL)
@@ -3161,9 +3173,16 @@ class CartesianTeleop(Node):
                 'the walls are still solid and will shove it. Press b again '
                 'to put the guard back.')
 
-    def _set_blocked(self, blocked):
+    def _set_blocked(self, blocked, by_self=False):
         """
         Record whether the enclosure refused the move just asked for.
+
+        `by_self`: the self check refused it (LinkHull.check_self), the
+        arm's own parts and not the walls. It goes out on
+        /arm_teleop/blocked_by_self, before blocked, so the station can say
+        which. The guard's callers pass refused_by_self, which _body_ok
+        leaves; a planner that found no way at all cannot say which test
+        stopped it, and leaves it false, as the walls.
 
         Called on ticks that COMMANDED something and never on idle ones:
         letting go of the key leaves the arm where the wall stopped it, so
@@ -3183,6 +3202,10 @@ class CartesianTeleop(Node):
         rate a republish every tick would just be noise to filter.
         """
         blocked = bool(blocked)
+        by_self = blocked and bool(by_self)
+        if by_self != self.blocked_by_self:
+            self.blocked_by_self = by_self
+            self.blocked_self_pub.publish(Bool(data=by_self))
         if blocked == self.blocked:
             return
         self.blocked = blocked
@@ -3779,7 +3802,7 @@ class CartesianTeleop(Node):
 
         ok, why = self._body_ok(q_new, self.q_cmd,
                                 enforce=self.enforce_body_in_joint_edit)
-        self._set_blocked(not ok)
+        self._set_blocked(not ok, self.refused_by_self)
         if not ok:
             if self.jog_goal:
                 # Drop the drag rather than keep pressing it. A goal the
@@ -3842,7 +3865,7 @@ class CartesianTeleop(Node):
             self.get_logger().warn(
                 f'HOME stopped: {why}. Jog clear by hand, then press h '
                 'again.')
-            self._set_blocked(True)
+            self._set_blocked(True, self.refused_by_self)
             self._set_mode(self.base_mode)
             return False
         self._set_blocked(False)
@@ -4579,7 +4602,7 @@ class CartesianTeleop(Node):
                         f'SCAN stopped: {why}. Jog clear by hand, then '
                         'press SCAN again.')
                     self.scan_result_pub.publish(String(data=SCAN_STOPPED))
-                    self._set_blocked(True)
+                    self._set_blocked(True, self.refused_by_self)
                     self._set_mode(self.base_mode)
                     return
                 self._set_blocked(False)
@@ -4959,7 +4982,7 @@ class CartesianTeleop(Node):
         ok, why = self._body_ok(q_new, self.q_cmd)
         if not ok:
             leg.s = s_before
-            self._set_blocked(True)
+            self._set_blocked(True, self.refused_by_self)
             self.get_logger().warn(f'assisted mode holding: {why}',
                                    throttle_duration_sec=1.0)
             return
@@ -5022,15 +5045,20 @@ class CartesianTeleop(Node):
         Move alone: held down on a block, the jaws can still be slid along
         it, and the light says something stopped part of it.
         """
+        # _body_ok leaves refused_by_self only when a step gets as far as it.
+        self.refused_by_self = False
         q, walled, why = self._assist_hand_step(forward, side)
+        by_self = self.refused_by_self
         if q is None and forward and any(side):
+            self.refused_by_self = False
             q, walled, _ = self._assist_hand_step(0.0, side)
+            by_self = by_self or self.refused_by_self
             walled = True
         if q is None:
-            self._set_blocked(True)
+            self._set_blocked(True, by_self)
             self.get_logger().warn(f'assisted mode holding: {why}', throttle_duration_sec=1.0)
             return
-        self._set_blocked(walled)
+        self._set_blocked(walled, by_self)
         self._accept(q)
         w = self.assist.current
         if self.assist_look is not None:
@@ -5246,16 +5274,22 @@ class CartesianTeleop(Node):
 
         A refusal also sets guard_fired, which the IK ladder reads to tell
         a wall from every other reason a solve fails. See _set_blocked.
+        And every call leaves refused_by_self: whether it refused for the
+        self check rather than the walls.
         """
+        self.refused_by_self = False
         if not enforce or not self.enclosure_on:
             return True, None
         tests = self._guard(q_new)
         if tests[0][0] <= BODY_SKIN and tests[1][0] <= BODY_SKIN:
             return True, None
-        breach = self._breach_of(tests, self._guard_limit(q_ref))
+        limit = self._guard_limit(q_ref)
+        breach = self._breach_of(tests, limit)
         if breach is None:
             return True, None
         self.guard_fired = True
+        # _breach_of names the walls first when both tests are broken.
+        self.refused_by_self = tests[0][0] <= limit[0]
         over, who, where = breach
         # Two decimals, not zero. "would go 0 mm through the +y wall" was
         # the literal message an operator got while the keys did nothing,
@@ -5317,6 +5351,8 @@ class CartesianTeleop(Node):
         # Whether the enclosure clamped or refused ANY attempt. Only read if
         # every attempt fails; an attempt that succeeds answers for itself.
         walled = False
+        # And whether the self check refused any: what the hold is told as.
+        held_self = False
         # A ladder that ran last tick may only speed up so far; one starting
         # fresh starts at the full step. See SCALE_RECOVERY_PER_TICK.
         if self.ladder_tick == self.tick_count - 1:
@@ -5329,10 +5365,12 @@ class CartesianTeleop(Node):
                 # Raised by the EE clamp inside make_candidate, or by the
                 # body guard inside _solve, for this attempt alone.
                 self.guard_fired = False
+                self.refused_by_self = False
                 self.overspeed = None
                 cand = make_candidate(scale)
                 q_new, why = self._solve(cand, seed, solver, self.q_cmd)
                 walled = walled or self.guard_fired
+                held_self = held_self or self.refused_by_self
                 if q_new is None:
                     blocked = why
                     # Too fast is answered by exactly the slower step that
@@ -5414,7 +5452,7 @@ class CartesianTeleop(Node):
         # Nothing worked at any orientation weight or step size. Rate-limited
         # so a key held against a real limit doesn't spam the log, but often
         # enough that "why did it stop" is answerable by watching it.
-        self._set_blocked(walled)
+        self._set_blocked(walled, held_self)
         self.get_logger().warn(
             f'holding: {blocked}.{self._reach_hint(blocked)} {stuck_advice}',
             throttle_duration_sec=1.0)
@@ -5569,7 +5607,7 @@ class CartesianTeleop(Node):
 
         q_new = step_toward(self.q_cmd, self.lock_goal, self.max_step)
         ok, why = self._body_ok(q_new, self.q_cmd)
-        self._set_blocked(not ok)
+        self._set_blocked(not ok, self.refused_by_self)
         if not ok:
             self.get_logger().warn(
                 f'stopped taking the heading lock: {why}. Move the arm '
@@ -5592,7 +5630,7 @@ class CartesianTeleop(Node):
             self._set_blocked(False)
             return          # every aim joint already against its stop
         ok, why = self._body_ok(q_new, self.q_cmd)
-        self._set_blocked(not ok)
+        self._set_blocked(not ok, self.refused_by_self)
         if not ok:
             self.get_logger().warn(
                 f'holding: {why}. Aim the other way to back off.',

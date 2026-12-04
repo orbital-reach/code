@@ -303,6 +303,7 @@ def test_folding_the_wrist_stops_where_the_plate_meets_link3(ros, xml, bounds):
     try:
         reached = drag(arm, 4, math.radians(110))
         assert arm.node.blocked
+        assert arm.node.blocked_by_self
         assert 0.0 < reached < FOLDED, math.degrees(reached)
         depth = arm.node._guard(arm.node.q_cmd)[1][0]
         assert depth <= BODY_SKIN, depth
@@ -310,6 +311,35 @@ def test_folding_the_wrist_stops_where_the_plate_meets_link3(ros, xml, bounds):
         assert drag(arm, 4, 0.0) == pytest.approx(0.0, abs=1e-3)
     finally:
         arm.node.destroy_node()
+
+
+def test_turning_the_head_into_the_plate_is_told_as_the_arm_itself(ros, xml, bounds):
+    """
+    The operator's hold, 2026-12-04: the head turned until link4 met the plate.
+
+    HEAD's aim keys jog the wrist with no IK (_tick_head_aim). The station
+    told the hold as the invisible wall; it is the self check's, and
+    /arm_teleop/blocked_by_self says so, and stops saying so once the head
+    is turned back.
+    """
+    arm = teleop(xml, bounds, ARM + [0.0, STRAIGHT])
+    node = arm.node
+    try:
+        sent = []
+        node.blocked_self_pub.publish = lambda msg: sent.append(msg.data)
+        for _ in range(800):
+            node._tick_head_aim({4: 1.0})
+            arm.feedback(node.q_cmd)
+            if node.blocked:
+                break
+        assert node.blocked and node.blocked_by_self
+        assert 0.0 < node.q_cmd[4] < FOLDED, math.degrees(node.q_cmd[4])
+        assert sent == [True]
+        node._tick_head_aim({4: -1.0})
+        assert not node.blocked and not node.blocked_by_self
+        assert sent == [True, False]
+    finally:
+        node.destroy_node()
 
 
 def test_turning_the_camera_is_not_stopped(ros, xml, bounds):

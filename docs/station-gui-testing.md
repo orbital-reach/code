@@ -3592,6 +3592,29 @@ draws it. The log answered it at once. A line in the ARM VIEW where the
 arm stops was offered and not taken up; the operator asked for thinner
 margins instead (above).
 
+**The same words a second time, from no wall at all (2026-12-04).** The
+operator, flying the real arm:
+
+```
+it will say arm is at the invisiable walls when it is clearly not...
+```
+
+The running teleop's log (found from its PID's open files, `ls -l
+/proc/<pid>/fd`) held nine stops from 13:08:03 to 13:08:23, all one line:
+
+```
+holding: link4 would go 1.00 mm into wrist_camera_mount_base:flashlight. Aim the other way to back off.
+```
+
+That is the self check of 2026-11-30 (`arm-end.md` s7), not a wall.
+`/arm_teleop/blocked` was one bit, so the strip told every hold as the
+invisible wall. Teleop now also says which test held it
+(`/arm_teleop/blocked_by_self`), and the strip says ARM WOULD BUMP INTO
+ITSELF (D-013, amended). 2.7 s after the last stop the operator switched
+the walls off, which switches the self check off with them
+(`self_collision` rides the same switch). Read the `holding:` line before
+saying which wall: twice now it has answered the report at once.
+
 **A feature the log shows working can look missing.** The operator asked
 for the radar to reset "whenever a new mission is clicked". It already
 did: the station's log had the reset eight times, 17:49 to 17:53, and each
