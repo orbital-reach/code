@@ -71,6 +71,37 @@ def test_help_in_screen_mode_keeps_the_arm_frozen_after(rig):
     assert asked == [True]                     # never let go
 
 
+def test_help_twice_in_screen_mode_lets_the_arm_go_after(rig):
+    """Help toggles in SCREEN MODE as it does flying (2026-12-04)."""
+    mode, _, _, asked, _ = rig
+    mode.halted_changed(False)
+    mode.on_screen(ScreenState(), gp.SWITCHED_ON, [])
+    mode.halted_changed(True)
+    mode.on_screen(ScreenState(), None, ['halt'])
+    mode.on_screen(ScreenState(), None, [])
+    mode.on_screen(ScreenState(), None, ['halt'])
+    mode.on_screen(None, gp.SWITCHED_OFF, [])
+    assert asked == [True, False]
+
+
+def test_helps_freeze_is_told_on_each_change(rig):
+    mode, _, _, _, _ = rig
+    told = []
+    mode.on_help = told.append
+    mode.on_screen(ScreenState(), gp.SWITCHED_ON, [])
+    assert told == []                          # teleop not heard yet
+    mode.halted_changed(True)
+    assert told == [False]                     # SCREEN MODE's own freeze
+    mode.on_screen(ScreenState(), None, ['halt'])
+    mode.on_screen(ScreenState(), None, [])
+    mode.on_screen(ScreenState(), None, ['halt'])
+    mode.on_screen(None, gp.SWITCHED_OFF, [])
+    assert told == [False, True, False]
+    mode.halted_changed(False)
+    mode.halted_changed(True)                  # Help, flying
+    assert told == [False, True, False, True]
+
+
 def test_a_panel_lost_in_screen_mode_leaves_the_arm_frozen_and_logs_nothing(rig):
     mode, pointer, _, asked, noted = rig
     mode.halted_changed(False)

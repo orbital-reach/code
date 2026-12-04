@@ -250,6 +250,73 @@ def test_the_panel_lost_in_screen_mode_leaves_the_arm_frozen():
     assert f.halted_reported(False) is None   # STOP on screen: let it go
 
 
+def test_a_second_help_in_screen_mode_lets_the_arm_go_after():
+    """Help toggles in SCREEN MODE as it does flying (2026-12-04)."""
+    f = sn.ScreenFreeze()
+    f.halted_reported(False)
+    f.screen_on()
+    f.halted_reported(True)
+    assert f.freeze_pressed() is None        # Help's freeze on
+    assert f.freeze_pressed() is None        # and off: frozen still, now
+    assert f.screen_off() is False           # so SCREEN MODE lets go
+
+
+def test_help_in_screen_mode_lets_go_of_a_freeze_from_before_it():
+    f = sn.ScreenFreeze()
+    f.halted_reported(True)                  # Help, flying
+    assert f.screen_on() is None
+    assert f.freeze_pressed() is None        # Help again, in SCREEN MODE
+    assert f.screen_off() is False
+
+
+def test_help_while_teleop_has_not_yet_refrozen_asks_again():
+    f = sn.ScreenFreeze()
+    f.screen_on()
+    assert f.freeze_pressed() is True        # teleop silent: ask, either way
+    assert f.freeze_pressed() is True
+
+
+def test_an_arm_let_go_in_screen_mode_is_screen_modes_to_let_go_after():
+    """STOP on screen let go of Help's freeze: frozen again while SCREEN
+    MODE is on, and let go as it ends, as the STOP asked."""
+    f = sn.ScreenFreeze()
+    f.halted_reported(True)                  # Help, flying
+    f.screen_on()
+    assert f.halted_reported(False) is True
+    f.halted_reported(True)
+    assert f.screen_off() is False
+
+
+def test_holds_is_screen_modes_own_freeze_until_teleop_lets_go():
+    f = sn.ScreenFreeze()
+    f.halted_reported(False)
+    assert not f.holds and not f.help_frozen
+    f.screen_on()
+    f.halted_reported(True)
+    assert f.holds and not f.help_frozen
+    f.freeze_pressed()
+    assert not f.holds and f.help_frozen     # Help's now
+    f.freeze_pressed()
+    assert f.holds and not f.help_frozen
+    f.screen_off()
+    assert f.holds and not f.help_frozen     # asked to let go, not yet done
+    f.halted_reported(True)
+    assert f.holds
+    f.halted_reported(False)
+    assert not f.holds and not f.help_frozen
+    f.halted_reported(True)                  # Help, flying
+    assert f.help_frozen
+
+
+def test_holds_goes_with_the_panel():
+    f = sn.ScreenFreeze()
+    f.halted_reported(False)
+    f.screen_on()
+    f.halted_reported(True)
+    f.panel_lost()
+    assert not f.holds and f.help_frozen     # frozen, and nobody will let go
+
+
 # --- the game -----------------------------------------------------------------------
 
 @pytest.mark.parametrize('state, controls', [

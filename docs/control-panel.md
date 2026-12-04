@@ -1860,7 +1860,7 @@ the panel's old off, the user picked THE SCREEN IS IN CHARGE.
 | Middle stick | Scroll the list under the pointer, or else the page's | `scroll: j2` |
 | Open gripper | Press what the ring is on; held, it drags (a slider) | `click: a4` |
 | Close gripper | Back: shuts a box (its No or Cancel), else presses the page's BACK | `back: a2` |
-| Help / Freeze | Freeze, as always; and the arm stays frozen after SCREEN MODE | `always: big: halt` |
+| Help / Freeze | Help's freeze on or off, as always (since 2026-12-04, s23): the arm stays frozen while SCREEN MODE is on, and each press changes whether it stays frozen after | `always: big: halt` |
 | Everything else | Nothing | |
 
 The sticks are named as `panel.yaml` names them, and **its `wiring:` is
@@ -1882,7 +1882,9 @@ the sticks by place, so correct the wiring before trying this.
 - **Off lets go of a freeze it made.** An arm already frozen as SCREEN
   MODE came on (by Help) stays frozen, and so does one Help froze during
   it: Help's own press toggles, so in SCREEN MODE it is kept out of
-  `/joy` and the station decides (`ui/screen_mode.py`).
+  `/joy` and the station decides (`ui/screen_mode.py`). Since 2026-12-04 a
+  second Help there undoes the first, and a Help there lets go of a
+  freeze from before it, as SCREEN MODE ends (s23).
 - **A panel gone quiet in SCREEN MODE leaves the arm frozen**; STOP on
   the screen lets it go.
 - **A stick held as SCREEN MODE goes off does nothing until it is let
@@ -1901,7 +1903,8 @@ counts whenever it is heard (`on_while: heard`).
 
 J is on in SCREEN MODE. The knobs' lights are on only while the panel
 flies the arm. In SCREEN MODE a held button lights only if it does
-something: Open, Close and Help.
+something: Open, Close and Help. Help's light stays on while Help's
+freeze is on, SCREEN MODE's own left out (s23, 2026-12-04).
 
 ### The ring, made for children
 
@@ -3939,7 +3942,8 @@ the station has but `help` is among them.
   "another led that turns on when the help button is pressed") lit on no
   output, so `panel.yaml` leaves it out. `wiring.lights_line` leaves out
   a light the map does not place, so the GUI's `help` pattern goes
-  nowhere; `test_startup_switches.py` now asserts it is unplaced.
+  nowhere; `test_startup_switches.py` now asserts it is unplaced. The big
+  button's own light does its job since s23.
 - **Two answers are read, not typed**: "3" as G and "help/freeze" as the
   big button's own light (the table). Neither was confirmed by the user
   before this was written.
@@ -3969,3 +3973,110 @@ the station has but `help` is among them.
   itself, so her `led_test.py` and `button_led_test.py`, and
   `panel_output_check.py`, run only with it stopped
   (`sudo systemctl stop panel-sender`, then `start`).
+
+## 23. Help in either position of switch 6, and its light on while it holds (BUILT 2026-12-04)
+
+The user, 2026-12-04: "can we make help button on panel work regardless of
+if swtich 6 is flipped. and can you make it stay red when the estop is on".
+
+"The estop" is read as Help / Freeze's own freeze, teleop's
+`/arm_teleop/halted`, not the enclosure's emergency stop (`enclosure.md`),
+which cuts the arm's power and which teleop does not report. Read so, not
+asked.
+
+### Before
+
+- **Flying (switch 6 on)**, Help toggled teleop's freeze on `/joy`. The
+  station open on the real arm that afternoon logged six `HALTED - press
+  again to resume`, 17:09:14 to 17:15:49, each followed by `resuming`
+  (`/tmp/arm_station_stack.log` on the OptiPlex). Which position switch 6
+  was in for each, the log does not say.
+- **In SCREEN MODE (switch 6 off)** the press never reached `/joy`, where
+  it would let go of SCREEN MODE's freeze, and `ScreenFreeze` only marked
+  the freeze as Help's: a second press did nothing. So Help could not let
+  go from SCREEN MODE, and two presses there still left the arm frozen
+  after it (from the code, and the new tests failing on it, below; not
+  seen on the panel).
+- **The big button's light** was lit only while held. The help light,
+  which showed the freeze, is on no output (s22).
+
+### Now
+
+| Switch 6 | Help | The arm | The big button's light | E |
+|---|---|---|---|---|
+| On, flying | pressed | frozen | on | on |
+| On | pressed again | let go | off | off |
+| Off, SCREEN MODE (the arm free before) | not pressed | frozen, SCREEN MODE's own | off | on |
+| Off | pressed | frozen | on | on |
+| Off | pressed again | frozen | off | on |
+| Turned on, after Help left on | | stays frozen | on | on |
+| Turned on, after Help left off | | let go | off | off |
+
+- **Help in SCREEN MODE toggles Help's freeze**, as it does flying
+  (`control/screen_nav.py`, `ScreenFreeze.freeze_pressed`). The arm stays
+  frozen while SCREEN MODE is on either way; each press changes whether
+  SCREEN MODE lets it go as it ends. A freeze from before SCREEN MODE
+  (Help, flying) is let go by a Help in it.
+- **An arm let go while SCREEN MODE is on** (STOP on the screen, a new arm
+  stack) is frozen again, as before, and that freeze is now SCREEN MODE's
+  own, let go as it ends: whoever let go wanted the arm free. Before, it
+  kept whoever had frozen it first.
+- **The big button's light** is on while held, as before, and while Help's
+  freeze is on (`panel/startup.py`, `help_on`): the arm frozen, SCREEN
+  MODE's own freeze left out. Flying, that is every freeze, STOP on the
+  screen's included, since one toggle on `/joy` is both. In SCREEN MODE,
+  where the arm is always frozen, it shows each Help press. E still shows
+  every freeze, and the station's `help` light follows `help_on` too.
+- **Leaving SCREEN MODE does not flash it.** Between SCREEN MODE's let-go
+  and teleop's answer the arm is still frozen, and without
+  `ScreenFreeze.letting_go` the light would come on for that moment.
+- `ui/screen_mode.py` tells the lights whether Help's freeze is on
+  (`on_help`, the fact `help_frozen`), worked out from its own copy of
+  teleop's word (Lessons, below).
+
+### Evidence (2026-12-04, the OptiPlex, offscreen, the branch's worktree)
+
+- `test_startup_switches.py`'s `HelpRig` puts `panel.yaml`'s own layout
+  through the mapper, SCREEN MODE and the lights' controller, wired as
+  `station_app.py` wires them, with teleop faked: it answers after each
+  panel message, never inside the call that asked, and reaches SCREEN
+  MODE before the lights, the station's order. Five tests: Help flying;
+  Help three times in SCREEN MODE and back to flying; a freeze from flying
+  let go in SCREEN MODE; no flash leaving SCREEN MODE, read at every
+  redraw, each of which the station publishes to the panel; and Help with
+  the screen in charge.
+- 18 new tests in all, in `test_screen_nav.py`, `test_screen_mode.py` and
+  `test_startup_switches.py`. Run against `main`'s code, the three files
+  failed 16 of 309. The two that passed there could not fail on it: a Help
+  while teleop has not answered, which asks for the freeze in both, and
+  the flash, since `main` never kept the light on. On a copy of the branch
+  whose `holds` left out `letting_go`, the flash test and two more failed
+  (3 of 309); the unbroken copy passed 309.
+- The whole `arm_station` suite: 3920 passed (offscreen, from the worktree with `~/arm_ws/install` linked in, on a private ROS domain).
+
+### Lessons (2026-12-04)
+
+- **Two facts from two slots on one signal are half-updated between
+  them.** The first build told the lights whose freeze it was
+  (`screen_holds`) and read teleop's `halted` beside it. `station_app.py`
+  connects `/arm_teleop/halted` to SCREEN MODE before the lights, so as
+  SCREEN MODE let go the lights saw "not SCREEN MODE's" with "frozen"
+  still, and the big button's light came on for one redraw. The rig, made
+  to record every redraw, read `['off', 'on', 'off']`; its first version
+  read the light only once both had landed, and passed. Found on reading
+  the diff, not on the panel. SCREEN MODE now works out the one fact the
+  light needs from its own copy (`ScreenFreeze.help_frozen`).
+
+### Not done, and not known
+
+- **Not tried on the panel**, nor with the station's real teleop: the
+  rig's teleop is faked.
+- **Whether a child reads the light the same way.** In SCREEN MODE the arm
+  is frozen with the big button dark; E says frozen.
+
+### When it is live
+
+`arm_station` is a copy install on the OptiPlex (2026-12-04), and
+`run_station.sh` builds the workspace when `src/` has changed
+(`install_sync.py`), so at the station's first start after the merge,
+from switch 2 or the icon. A station already open keeps the old code.

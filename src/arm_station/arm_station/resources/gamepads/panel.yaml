@@ -298,7 +298,8 @@ wiring:
   # the comments are the user's words. OR3.QA and OR3.QF-QH lit nothing.
   # The help light (`help`, the user's "another led that turns on when the
   # help button is pressed", 2026-11-18) is not on the panel: no output lit
-  # it, so it is left out, and the big button's own light is `big`.
+  # it, so it is left out, and the big button's own light is `big`, which
+  # stays on while Help's freeze is on (control-panel.md s23, 2026-12-04).
   # Run the check again after any rewiring.
   outputs:
     chain: [OR1, OR2, OR3]
