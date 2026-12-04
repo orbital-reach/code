@@ -205,3 +205,61 @@ def test_every_level_can_be_logged_in_any_order(lr, monkeypatch):
     monkeypatch.setattr(lr.rclpy, 'ok', lambda: True)
     for level in ('warn', 'info', 'error', 'info', 'warn'):
         lr.LidarRemote.log(Holder(), level, 'a %s line' % level)
+
+
+# Whether the lidar's scans arrive (docs/lidar.md s22). On 2026-12-04 its
+# cord came out ten seconds into a scan, and the operator saw only a 3D view
+# that stopped.
+
+
+def test_nothing_is_said_before_the_first_scan_until_it_is_late(lr):
+    watch = lr.ScanWatch(100.0)
+    assert watch.news(100.0 + lr.FIRST_SCAN_S) is None
+    assert watch.news(100.0 + lr.FIRST_SCAN_S + 0.1) == lr.OFFLINE
+
+
+def test_scans_arriving_say_online_once(lr):
+    watch = lr.ScanWatch(0.0)
+    watch.seen(1.0)
+    assert watch.news(1.2) == lr.ONLINE
+    watch.seen(1.3)
+    assert watch.news(1.5) is None
+
+
+def test_scans_stopping_say_offline_and_starting_again_online(lr):
+    watch = lr.ScanWatch(0.0)
+    watch.seen(1.0)
+    assert watch.news(1.0) == lr.ONLINE
+    assert watch.news(1.0 + lr.QUIET_S) is None
+    assert watch.news(1.0 + lr.QUIET_S + 0.1) == lr.OFFLINE
+    assert watch.news(30.0) is None
+    watch.seen(31.0)
+    assert watch.news(31.0) == lr.ONLINE
+
+
+def test_the_node_publishes_and_logs_each_change(lr, monkeypatch):
+    import rclpy.logging
+
+    class Holder:
+        logger = rclpy.logging.get_logger('test_lidar_remote_watch')
+        sent = []
+
+        def get_logger(self):
+            return self.logger
+
+    class Pub:
+        def publish(self, msg):
+            Holder.sent.append(msg.data)
+
+    holder = Holder()
+    holder.state_pub = Pub()
+    holder.log = lambda level, text: lr.LidarRemote.log(holder, level, text)
+    holder.watch = lr.ScanWatch(0.0)
+    clock = [0.5]
+    monkeypatch.setattr(lr.time, 'monotonic', lambda: clock[0])
+    monkeypatch.setattr(lr.rclpy, 'ok', lambda: True)
+    holder.watch.seen(0.5)
+    for now in (0.5, 1.0, 0.5 + lr.QUIET_S + 0.5, 9.0):
+        clock[0] = now
+        lr.LidarRemote._watch_scans(holder)
+    assert Holder.sent == [lr.ONLINE, lr.OFFLINE]

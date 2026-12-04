@@ -799,6 +799,11 @@ def main(argv=None) -> int:
                                         scan_state['progress'])
         bridge.mode_changed.connect(lambda mode: show_scanning(mode=mode))
         bridge.scan_progress.connect(lambda done: show_scanning(progress=done))
+        # Why a press of SCAN THE ROOM did not start, or a scan stopped, and
+        # whether the real lidar's scans arrive: to the MISSION LOG, where
+        # the operator sees them (docs/lidar.md s22).
+        bridge.scan_result.connect(shell.note_scan_result)
+        bridge.lidar_state_changed.connect(shell.note_lidar)
 
         def check_cameras():
             shell.cameras_view.apply_liveness(liveness)

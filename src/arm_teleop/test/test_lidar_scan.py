@@ -13,9 +13,12 @@ import pathlib
 
 from ament_index_python.packages import get_package_share_directory
 from arm_teleop.cartesian_teleop import (
-    BUTTON_HALT, BUTTON_LIDAR_SCAN, CartesianTeleop, MODE_CARTESIAN,
-    MODE_SCAN, NUM_AXES, SCAN_BEND, SCAN_BEND_JOINTS, SCAN_END, SCAN_FROM,
-    SCAN_HOLD_S, SCAN_JOINT, SCAN_SETTLE_S, SCAN_STEP, SCAN_TO, TICK_RATE_HZ,
+    BODY_TOLERANCE, BUTTON_HALT, BUTTON_LIDAR_SCAN, CartesianTeleop,
+    MODE_CARTESIAN, MODE_SCAN, NUM_AXES, SCAN_BEND, SCAN_BEND_JOINTS,
+    SCAN_END, SCAN_FROM, SCAN_HOLD_S, SCAN_INTO_ITSELF, SCAN_JOINT,
+    SCAN_MOVING, SCAN_NO_LIDAR, SCAN_OUTSIDE_WALLS, SCAN_SETTLE_S,
+    SCAN_STARTED, SCAN_STEP, SCAN_STOPPED, SCAN_TO, SCAN_TWIST_JOINT,
+    SCAN_TWIST_STEP, TICK_RATE_HZ,
 )
 import pytest
 import rclpy
@@ -28,16 +31,23 @@ NUM_BUTTONS = 23
 # Somewhere inside the guard and away from the scan's pose, so the way up has
 # work to do. Joint 1 and joint 6 off zero, so keeping them is visible.
 START = [0.3, -0.2, -0.9, -0.5, 0.2, 0.4]
+# The operator's HOME with the lidar (rest_poses.yaml on the station,
+# 2026-12-04): with the wrist camera's plate on, joint 6 there touches the
+# plate or the flashlight somewhere in the sweep (docs/lidar.md s22).
+LIDAR_HOME = [0.0628, 0.0981, -1.2716, 0.3252, 0.0183, -0.6948]
 TICKS = 20000
 HOLD_TICKS = int(SCAN_HOLD_S * TICK_RATE_HZ)
 
 
-def description(lidar):
+def description(lidar, plate=False):
+    """Return the arm, with the lidar or not; `plate` adds the station's camera plate."""
     share = pathlib.Path(get_package_share_directory('arm_description'))
     mappings = {'robot_model': 'mycobot_280', 'end_effector': 'none',
                 'camera_mount': 'none'}
     if lidar:
         mappings['lidar_mount'] = 'rplidar_c1'
+    if plate:
+        mappings['wrist_camera'] = 'arducam_flange'
     return xacro.process_file(str(share / 'urdf' / 'arm.urdf.xacro'),
                               mappings=mappings).toxml()
 
@@ -56,10 +66,12 @@ class Arm:
         self.node = node
         self.sent = []
         self.progress = []
+        self.results = []     # every scan_result word
         self.ticks = []       # per tick: the pose sent, or None
         node.traj_pub.publish = lambda msg: self.sent.append(
             list(msg.points[0].positions))
         node.scan_progress_pub.publish = lambda msg: self.progress.append(msg.data)
+        node.scan_result_pub.publish = lambda msg: self.results.append(msg.data)
 
     def joy(self, buttons=()):
         msg = Joy()
@@ -114,10 +126,10 @@ def ros():
     rclpy.shutdown()
 
 
-def _arm(urdf, bounds, end_effector='lidar', **overrides):
+def _arm(urdf, bounds, end_effector='lidar', start=START, **overrides):
     node = make(urdf, bounds, end_effector, **overrides)
     live = Arm(node)
-    live.feedback(START)
+    live.feedback(start)
     live.run(1)
     live.sent.clear()
     live.ticks.clear()
@@ -165,7 +177,8 @@ def test_a_scan_stands_up_sweeps_joint_5_and_ends_with_the_head_forward(arm):
     assert end[k] == pytest.approx(SCAN_END, abs=1e-9)
     for name, value in zip(SCAN_BEND_JOINTS, SCAN_BEND):
         assert end[_index(arm, name)] == pytest.approx(value, abs=1e-9)
-    # Joints 1 and 6 are never touched: they change nothing that is scanned.
+    # Joint 1 is never touched, and joint 6 not where the scan is clear as
+    # it is, as it is on this arm, without the wrist camera's plate.
     for name in ('joint1', 'joint6'):
         i = _index(arm, name)
         assert {round(q[i], 12) for q in arm.sent} == {round(START[i], 12)}
@@ -265,6 +278,7 @@ def test_without_the_lidar_there_is_no_scan(ros, bounds):
     try:
         live.press(BUTTON_LIDAR_SCAN)
         assert live.node.mode == MODE_CARTESIAN
+        assert live.results == [SCAN_NO_LIDAR]
         live.run(100)
         assert live.sent == []
     finally:
@@ -280,8 +294,107 @@ def test_a_scan_that_would_leave_the_enclosure_refuses_before_moving(
     try:
         assert live.node._body_violation(START)[0] == 0.0
         live.press(BUTTON_LIDAR_SCAN)
+        # Its joint 6 is searched for over a few ticks first: no angle fits.
+        live.run_while_scanning()
         assert live.node.mode == MODE_CARTESIAN
+        assert live.results == [SCAN_OUTSIDE_WALLS]
         live.run(100)
         assert live.sent == []
     finally:
         live.node.destroy_node()
+
+
+def test_a_scan_that_starts_says_so(arm):
+    arm.press(BUTTON_LIDAR_SCAN)
+    arm.run_while_scanning()
+    assert arm.results == [SCAN_STARTED]
+
+
+def test_a_scan_the_guard_ends_partway_says_it_stopped(arm):
+    """The walk's own guard, refusing a step once the sweep is under way."""
+    arm.press(BUTTON_LIDAR_SCAN)
+    for _ in range(TICKS):
+        if arm.node.scan_phase == SCAN_MOVING and arm.node.scan_index > 2:
+            break
+        arm.run(1)
+    assert arm.node.mode == MODE_SCAN
+    arm.node.scan_valid = lambda q: False
+    arm.run(1)
+    assert arm.node.mode == MODE_CARTESIAN
+    assert arm.results == [SCAN_STARTED, SCAN_STOPPED]
+
+
+@pytest.fixture(scope='module')
+def plated_urdf():
+    return description(lidar=True, plate=True)
+
+
+@pytest.fixture
+def plated(ros, plated_urdf, bounds):
+    live = _arm(plated_urdf, bounds, start=LIDAR_HOME)
+    yield live
+    live.node.destroy_node()
+
+
+def _touches(node, stops):
+    """Return the first pose a SCAN with `stops` may not pass, as (word, why), or None."""
+    for pose in node._scan_checks(stops):
+        unusable = node._scan_pose_unusable(pose)
+        if unusable:
+            return unusable
+    return None
+
+
+def test_with_the_cameras_plate_joint_6_turns_for_the_scan_and_back(plated):
+    """
+    2026-12-04: every press of SCAN was refused on the station's arm.
+
+    With joint 6 as the operator's HOME has it, the sweep puts link3 or
+    link4 into the plate's or the flashlight's box. Now the scan turns
+    joint 6 to the nearest angle where it is clear, sweeps, and turns it
+    back.
+    """
+    node = plated.node
+    t = _index(plated, SCAN_TWIST_JOINT)
+    k = _index(plated, SCAN_JOINT)
+    word, why = _touches(node, node._scan_stops(LIDAR_HOME))
+    assert word == SCAN_INTO_ITSELF, why
+    plated.press(BUTTON_LIDAR_SCAN)
+    plated.run_while_scanning()
+    assert plated.results == [SCAN_STARTED]
+    assert node.mode == MODE_CARTESIAN
+    held = [q for q, ticks in _held_stops(plated) if ticks > 5]
+    count = int(round((SCAN_TO - SCAN_FROM) / SCAN_STEP)) + 1
+    assert len(held) == count, len(held)
+    twists = {round(q[t], 9) for q in held}
+    assert len(twists) == 1, twists
+    twist = twists.pop()
+    steps = (twist - LIDAR_HOME[t]) / SCAN_TWIST_STEP
+    assert abs(steps) >= 1 and steps == pytest.approx(round(steps), abs=1e-6), steps
+    # The nearest that clears: every angle nearer, either way, touches.
+    for nearer in range(1, int(round(abs(steps)))):
+        for sign in (1, -1):
+            angle = LIDAR_HOME[t] + sign * nearer * SCAN_TWIST_STEP
+            assert _touches(node, node._scan_stops(LIDAR_HOME, angle)), angle
+    # Ends with the head forward and joint 6 where it began.
+    assert plated.sent[-1][k] == pytest.approx(SCAN_END, abs=1e-9)
+    assert plated.sent[-1][t] == pytest.approx(LIDAR_HOME[t], abs=1e-9)
+
+
+def test_with_the_cameras_plate_every_command_stays_out_of_the_arm_and_the_walls(plated):
+    plated.press(BUTTON_LIDAR_SCAN)
+    plated.run_while_scanning()
+    assert plated.results == [SCAN_STARTED]
+    assert len(plated.sent) > 100
+    walls = max(plated.node._guard(q)[0][0] for q in plated.sent)
+    itself = max(plated.node._guard(q)[1][0] for q in plated.sent)
+    assert walls <= BODY_TOLERANCE, walls
+    assert itself <= BODY_TOLERANCE, itself
+
+
+def test_with_the_cameras_plate_a_second_scan_starts_from_where_the_first_ended(plated):
+    plated.press(BUTTON_LIDAR_SCAN)
+    plated.run_while_scanning()
+    plated.press(BUTTON_LIDAR_SCAN)
+    plated.run_while_scanning()
+    assert plated.results == [SCAN_STARTED, SCAN_STARTED]

@@ -566,8 +566,9 @@ BUTTON_ASSIST_LOOK = 23
 # about the vertical, so not its height) and, with joint 1 at 0, every link
 # at least 81 mm off the walls; at 1.5 rad no stop broke the guard either.
 # Every stop is checked again from the real joint 1 before a scan starts
-# (_scan_unusable). Joints 1 and 6 stay where they are: neither changes
-# what is scanned, and moving them would only wind the cord.
+# (_scan_search). Joint 1 stays where it is: it changes nothing that is
+# scanned, and turning it would only wind the cord. Joint 6 stays too where
+# it can (SCAN_TWIST_JOINT, below).
 SCAN_JOINT = 'joint5'
 SCAN_BEND_JOINTS = ('joint2', 'joint3', 'joint4')
 SCAN_BEND = (math.radians(30.0), math.radians(-60.0), math.radians(30.0))
@@ -590,11 +591,39 @@ SCAN_HOLD_S = 1.0
 # cloud_builder's own stillness check still decides what is kept.
 SCAN_SETTLED = 0.02
 SCAN_SETTLE_S = 2.0
-# Where a scan is, on /arm_teleop/scan/progress.
+# Joint 6, which a SCAN keeps where it finds it if every pose of the scan is
+# clear there. With the wrist camera's plate on the flange it seldom is: on
+# 2026-12-04, from the operator's lidar HOME (joint 6 at -40 deg), link4 met
+# the flashlight's box and link3 the plate's, up to 9 mm deep at joint 5
+# +120, and every press of SCAN was refused; of joint 6 every 5 deg (joint 1
+# at 0.19 rad), only -130 to -105 and +25 to +40 were clear at every stop
+# (docs/lidar.md s22). So a SCAN
+# tries joint 6 SCAN_TWIST_STEP further each way, nearest first, scans with
+# the first that clears, and turns it back once the sweep is done.
+SCAN_TWIST_JOINT = 'joint6'
+SCAN_TWIST_STEP = math.radians(5.0)
+# Where a scan is, on /arm_teleop/scan/progress. CHOOSING is the search for
+# its joint 6, a few ticks long, before anything moves.
+SCAN_CHOOSING = 'choosing'
 SCAN_PLANNING = 'planning'
 SCAN_MOVING = 'moving'
 SCAN_SETTLING = 'settling'
 SCAN_HOLDING = 'holding'
+# What a press of SCAN came to, on /arm_teleop/scan_result: STARTED; or why
+# it did not start, with nothing moved; or STOPPED, the guard ending one
+# partway. An answer, not state: volatile, as home_result is. The station
+# puts the ones that are not STARTED in its MISSION LOG.
+SCAN_STARTED = 'STARTED'
+SCAN_NO_LIDAR = 'NO_LIDAR'
+SCAN_NO_POSITION = 'NO_POSITION'
+SCAN_OUT_OF_REACH = 'OUT_OF_REACH'
+SCAN_OUTSIDE_WALLS = 'OUTSIDE_WALLS'
+SCAN_INTO_ITSELF = 'INTO_ITSELF'
+SCAN_NO_WAY = 'NO_WAY'
+SCAN_STOPPED = 'STOPPED'
+SCAN_RESULTS = (SCAN_STARTED, SCAN_NO_LIDAR, SCAN_NO_POSITION,
+                SCAN_OUT_OF_REACH, SCAN_OUTSIDE_WALLS, SCAN_INTO_ITSELF,
+                SCAN_NO_WAY, SCAN_STOPPED)
 # In ASSIST the forward/back axis goes along the leg (+) or back along it (-),
 # at up to each joint's step ceiling at full deflection, until the arm gets
 # to the step. From there it goes straight forward and back along the tool's
@@ -2351,12 +2380,14 @@ class CartesianTeleop(Node):
         self.park_jaws_closed = False
         self.park_tool_rested = False
         # SCAN (D-054): every pose it stops at, as (q, hold), the next one's
-        # index, where it is with that one (SCAN_PLANNING...), ticks spent
-        # there, and the planner and waypoints of the way to the first.
+        # index, where it is with that one (SCAN_CHOOSING...), ticks spent
+        # there, the search for its joint 6 (_scan_search), and the planner
+        # and waypoints of the way to the first.
         self.scan_stops = []
         self.scan_index = 0
         self.scan_phase = None
         self.scan_ticks = 0
+        self.scan_search = None
         self.scan_planner = None
         self.scan_path = None
         self.scan_valid = None
@@ -2554,6 +2585,10 @@ class CartesianTeleop(Node):
         # (D-054). Latched state, for the station's STOP SCAN button.
         self.scan_progress_pub = self.create_publisher(
             Float32, '/arm_teleop/scan/progress', latched)
+        # What a press of SCAN came to, one of SCAN_RESULTS: an answer, not
+        # state, so volatile, as home_result is.
+        self.scan_result_pub = self.create_publisher(
+            String, '/arm_teleop/scan_result', 10)
         # Assisted mode (D-053). The plan is the station's, latched, so a node
         # started after it still has it; the state is this node's, latched as
         # mode is. The gripper's open/close is a decision each time: volatile.
@@ -2926,6 +2961,7 @@ class CartesianTeleop(Node):
         # And a SCAN: _start_scan fills it in again after entering.
         self.scan_stops = []
         self.scan_phase = None
+        self.scan_search = None
         self.scan_planner = self.scan_path = self.scan_valid = None
         # And a half-finished lock acquisition, which was solved from the
         # pose it was requested in.
@@ -4337,19 +4373,24 @@ class CartesianTeleop(Node):
 
     # ---- SCAN (D-054) -------------------------------------------------------
 
-    def _scan_stops(self, q):
+    def _scan_stops(self, q, twist=None):
         """
         Every pose a SCAN from `q` stops at, as (pose, hold), in order.
 
-        Joints 1 and 6 as `q` has them, SCAN_BEND_JOINTS at SCAN_BEND, and
-        SCAN_JOINT from SCAN_FROM to SCAN_TO by SCAN_STEP, held at each; then
-        SCAN_JOINT back to SCAN_END, not held, so the head ends forward and
-        the cord unwound.
+        Joint 1 as `q` has it, SCAN_TWIST_JOINT at `twist` (as `q` has it
+        when None), SCAN_BEND_JOINTS at SCAN_BEND, and SCAN_JOINT from
+        SCAN_FROM to SCAN_TO by SCAN_STEP, held at each; then SCAN_JOINT back
+        to SCAN_END, not held, so the head ends forward and the cord
+        unwound; then, if `twist` turned it, SCAN_TWIST_JOINT back as `q`
+        has it, not held.
         """
         index = {name: i for i, name in enumerate(self.joint_names)}
         base = [float(v) for v in q]
         for name, value in zip(SCAN_BEND_JOINTS, SCAN_BEND):
             base[index[name]] = value
+        t = index[SCAN_TWIST_JOINT]
+        if twist is not None:
+            base[t] = float(twist)
         k = index[SCAN_JOINT]
         count = int(round((SCAN_TO - SCAN_FROM) / SCAN_STEP)) + 1
         stops = []
@@ -4360,60 +4401,158 @@ class CartesianTeleop(Node):
         end = list(base)
         end[k] = SCAN_END
         stops.append((end, False))
+        if base[t] != float(q[t]):
+            back = list(end)
+            back[t] = float(q[t])
+            stops.append((back, False))
         return stops
 
-    def _scan_unusable(self, stops=None):
-        """Why a SCAN cannot start now, or None if it can."""
+    @staticmethod
+    def _scan_checks(stops):
+        """
+        Every pose to check before a SCAN with `stops` moves, cheapest refusal first.
+
+        The stops, every fourth first and then the ones between, so a touch
+        a few stops wide is found in a few checks. Not the walks between
+        them: of 716 joint 6 angles on the station's arm (every 0.5 deg, two
+        joint 1s), the walks, checked every 1 deg, were clear wherever the
+        stops were (2026-12-04, docs/lidar.md s22), and checking them made
+        the search 44 ticks long from the lidar HOME, where it is 13 without
+        them, choosing the same joint 6. The walk's own guard still holds
+        every step, and says STOPPED if it ends one. The way to the first
+        stop is the planner's, which checks its own.
+        """
+        poses = [pose for pose, _ in stops]
+        return [poses[i] for start in range(4) for i in range(start, len(poses), 4)]
+
+    def _scan_pose_unusable(self, pose):
+        """(SCAN_RESULTS word, why) if a SCAN may not pass `pose`, or None."""
+        why = self._park_unusable(pose)
+        if why:
+            return SCAN_OUT_OF_REACH, f'it is out of reach: {why}'
+        wall, mine = self._guard(pose)
+        over, link = wall[:2]
+        if over > BODY_TOLERANCE:
+            return SCAN_OUTSIDE_WALLS, (f'it would put {link} '
+                                        f'{over * 1000:.0f} mm outside the enclosure')
+        over, part, other = mine
+        if over > BODY_TOLERANCE:
+            return SCAN_INTO_ITSELF, (f'it would put {part} {over * 1000:.0f} mm '
+                                      f'into {other}')
+        return None
+
+    def _scan_unusable(self):
+        """(SCAN_RESULTS word, why) if no SCAN can start now, or None."""
         if self.end_effector != 'lidar':
-            return 'only the lidar scans, and it is not on the flange'
-        missing = [n for n in (SCAN_JOINT,) + SCAN_BEND_JOINTS
+            return SCAN_NO_LIDAR, 'only the lidar scans, and it is not on the flange'
+        missing = [n for n in (SCAN_JOINT, SCAN_TWIST_JOINT) + SCAN_BEND_JOINTS
                    if n not in self.joint_names]
         if missing:
-            return f'this arm has no {", ".join(missing)}'
+            return SCAN_OUT_OF_REACH, f'this arm has no {", ".join(missing)}'
         if self.q_cmd is None:
-            return "the arm's pose is not known yet"
-        for pose, _ in stops or ():
-            why = self._park_unusable(pose)
-            if why:
-                return f'a stop is out of reach: {why}'
-            wall, mine = self._guard(pose)
-            over, link = wall[:2]
-            if over > BODY_TOLERANCE:
-                return (f'a stop would put {link} {over * 1000:.0f} mm '
-                        'outside the enclosure')
-            over, part, other = mine
-            if over > BODY_TOLERANCE:
-                return (f'a stop would put {part} {over * 1000:.0f} mm '
-                        f'into {other}')
+            return SCAN_NO_POSITION, "the arm's pose is not known yet"
         return None
+
+    def _scan_search(self, q):
+        """
+        Choose the SCAN_TWIST_JOINT a SCAN from `q` scans with: a generator.
+
+        Yields after every pose it checks, so _tick_scan can spread it over
+        ticks. Tries the joint as `q` has it, then SCAN_TWIST_STEP further
+        each way, the nearest first, within its limits; returns (stops,
+        None) for the first whose every pose clears (_scan_checks), or
+        (None, (word, why)) with why the joint as it is did not.
+        """
+        t = self.joint_names.index(SCAN_TWIST_JOINT)
+        here = float(q[t])
+        lo, hi = self.limits[t]
+        lo, hi = lo + JOINT_LIMIT_MARGIN, hi - JOINT_LIMIT_MARGIN
+        twists = [here]
+        k = 1
+        while here + k * SCAN_TWIST_STEP <= hi or here - k * SCAN_TWIST_STEP >= lo:
+            twists += [v for v in (here + k * SCAN_TWIST_STEP,
+                                   here - k * SCAN_TWIST_STEP) if lo <= v <= hi]
+            k += 1
+        first = None
+        for twist in twists:
+            stops = self._scan_stops(q, twist)
+            for pose in self._scan_checks(stops):
+                unusable = self._scan_pose_unusable(pose)
+                yield
+                if unusable:
+                    break
+            else:
+                return stops, None
+            if first is None:
+                first = unusable
+        return None, first
+
+    def _refuse_scan(self, word, why):
+        """Say why a SCAN did not start, in the log and on scan_result."""
+        self.get_logger().warn(f'SCAN: {why}. Nothing moved.')
+        self.scan_result_pub.publish(String(data=word))
 
     def _start_scan(self):
         """
-        Go into SCAN, if every stop is reachable and inside the enclosure.
+        Go into SCAN, if the lidar is on and where the arm is is known.
 
-        All of them are checked before anything moves, so a scan that would
-        hit a wall halfway refuses at the start rather than stopping at the
-        wall with half a room scanned. True if it started.
+        Its joint 6 is chosen in SCAN_CHOOSING, over the next few ticks, and
+        every pose of the scan is checked there before anything moves, so a
+        scan that would hit a wall halfway refuses at the start rather than
+        stopping at the wall with half a room scanned. True if it started.
         """
-        why = self._scan_unusable()
-        stops = [] if why else self._scan_stops(self.q_cmd)
-        why = why or self._scan_unusable(stops)
-        if why:
-            self.get_logger().warn(f'SCAN: {why}. Nothing moved.')
+        unusable = self._scan_unusable()
+        if unusable:
+            self._refuse_scan(*unusable)
             return False
         self._set_mode(MODE_SCAN)
         if self.mode != MODE_SCAN:
             return False
-        self.scan_stops = stops
+        self.scan_stops = []
         self.scan_index = 0
-        self.scan_phase = SCAN_PLANNING
+        self.scan_phase = SCAN_CHOOSING
         self.scan_ticks = 0
+        self.scan_search = self._scan_search(self.q_cmd)
         self._publish_scan_progress()
+        return True
+
+    def _advance_scan_search(self):
+        """
+        Go on choosing the scan's joint 6 (_scan_search). True once it is chosen.
+
+        On a refusal, logs why, says it on scan_result and hands control
+        back, with nothing moved.
+        """
+        deadline = time.monotonic() + PLAN_BUDGET_S
+        try:
+            while time.monotonic() < deadline:
+                next(self.scan_search)
+            return False
+        except StopIteration as done:
+            stops, unusable = done.value
+        self.scan_search = None
+        if stops is None:
+            word, why = unusable
+            self._refuse_scan(word, f'{why}, and turning {SCAN_TWIST_JOINT} '
+                                    'clears it at no angle')
+            self._set_mode(self.base_mode)
+            return False
+        self.scan_stops = stops
+        self._publish_scan_progress()
+        t = self.joint_names.index(SCAN_TWIST_JOINT)
+        twist = stops[0][0][t]
+        turn = ''
+        if twist != float(self.q_cmd[t]):
+            turn = (f', with {SCAN_TWIST_JOINT} at {math.degrees(twist):.0f} deg '
+                    f'(it was {math.degrees(self.q_cmd[t]):.0f}) and turned back '
+                    'after')
         held = sum(1 for _, hold in stops if hold)
         self.get_logger().info(
             f'SCAN: standing up, then {held} stops of {SCAN_JOINT} from '
             f'{math.degrees(SCAN_FROM):.0f} to {math.degrees(SCAN_TO):.0f} '
-            f'deg, {SCAN_HOLD_S:g} s still at each (press SCAN again to stop)')
+            f'deg, {SCAN_HOLD_S:g} s still at each{turn} (press SCAN again '
+            'to stop)')
+        self.scan_result_pub.publish(String(data=SCAN_STARTED))
         return True
 
     def _publish_scan_progress(self):
@@ -4455,6 +4594,7 @@ class CartesianTeleop(Node):
             self.get_logger().warn(
                 'SCAN found no way to its first pose that stays inside the '
                 'enclosure. Jog clear by hand, then press SCAN again.')
+            self.scan_result_pub.publish(String(data=SCAN_NO_WAY))
             self._set_blocked(True)
             self._set_mode(self.base_mode)
             return False
@@ -4470,7 +4610,12 @@ class CartesianTeleop(Node):
         checked against the rule the plan was made with, and a step it
         refuses ends the scan where it is. Still the tick-by-tick publish
         path, so SCAN again or TAB stop it on any tick, and SPACE pauses it.
+        Before all of that, its joint 6 is chosen (_advance_scan_search).
         """
+        if self.scan_phase == SCAN_CHOOSING:
+            if not self._advance_scan_search():
+                return
+            self.scan_phase = SCAN_PLANNING
         if self.scan_phase == SCAN_PLANNING:
             if not self._advance_scan_plan():
                 return
@@ -4488,6 +4633,7 @@ class CartesianTeleop(Node):
                     self.get_logger().warn(
                         f'SCAN stopped: {why}. Jog clear by hand, then '
                         'press SCAN again.')
+                    self.scan_result_pub.publish(String(data=SCAN_STOPPED))
                     self._set_blocked(True, self.refused_by_self)
                     self._set_mode(self.base_mode)
                     return
@@ -4496,6 +4642,11 @@ class CartesianTeleop(Node):
                 return
             if not self.scan_stops[self.scan_index][1]:
                 self.scan_index += 1
+                if self.scan_index < len(self.scan_stops):
+                    # Passed, not held: joint 5 is forward again, and joint 6
+                    # goes back to where the scan found it (_scan_stops).
+                    self.scan_path = [list(self.scan_stops[self.scan_index][0])]
+                    return
                 self._publish_scan_progress()
                 self.get_logger().info('SCAN: done')
                 self._set_mode(self.base_mode)

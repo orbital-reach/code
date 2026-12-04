@@ -40,10 +40,15 @@ import subprocess
 import sys
 import threading
 
+import time
+
 import rclpy
 from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
+from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
+from sensor_msgs.msg import LaserScan
+from std_msgs.msg import String
 
 # Where the lidar can be plugged in (docs/lidar.md s18).
 WHERE = ('jetson', 'pi')
@@ -56,6 +61,57 @@ RETRY_S = 5.0
 # The lidar on the camera Pi's hub, bound by its socket (docs/lidar.md s1).
 DEFAULT_PORT = ('/dev/serial/by-path/platform-fd500000.pcie-pci-0000:01:00.0'
                 '-usb-0:1.1.4.4:1.0-port0')
+
+# Whether the lidar's scans are arriving, for the station's MISSION LOG
+# (docs/lidar.md s22): std_msgs/String, latched. On 2026-12-04 the lidar's
+# cord came out of its socket ten seconds into a scan, and the operator saw
+# only a 3D view that stopped; the reason was in this node's log alone.
+# arm_station's lidar_state.py has the same topic and words.
+STATE_TOPIC = '/lidar/state'
+ONLINE = 'ONLINE'
+OFFLINE = 'OFFLINE'
+# OFFLINE once no scan has come for this long. The driver itself gives a
+# revolution 2 s before it starts the lidar again.
+QUIET_S = 2.0
+# Or, from the start, once the first scan has not come in this long. That
+# day the relay said READY 0.8 s after the node's first line, and the lidar
+# its health 0.3 s after that; when the first scan came was not logged.
+# ESTIMATED: room for a slower link.
+FIRST_SCAN_S = 15.0
+# How often the watch looks.
+WATCH_S = 0.5
+
+
+class ScanWatch:
+    """Says ONLINE while scans keep coming, OFFLINE when they stop; no ROS, for tests."""
+
+    def __init__(self, now, quiet_s=QUIET_S, first_s=FIRST_SCAN_S):
+        """Start watching at `now`, a time.monotonic() reading."""
+        self.started = now
+        self.last = None
+        self.quiet_s = quiet_s
+        self.first_s = first_s
+        self.said = None
+
+    def seen(self, now):
+        """Note a scan arriving at `now`."""
+        self.last = now
+
+    def news(self, now):
+        """
+        Return ONLINE or OFFLINE if that has changed by `now`, else None.
+
+        Nothing before the first scan, until FIRST_SCAN_S: a station start
+        is not a lidar lost.
+        """
+        if self.last is None:
+            state = OFFLINE if now - self.started > self.first_s else None
+        else:
+            state = ONLINE if now - self.last <= self.quiet_s else OFFLINE
+        if state is None or state == self.said:
+            return None
+        self.said = state
+        return state
 
 
 def driver_source():
@@ -183,6 +239,15 @@ class LidarRemote(Node):
         port = self.declare_parameter('serial_port', '').value
         # The driver, when it runs in this process (where jetson).
         self.driver = None
+        # Whether its scans are arriving, wherever it runs (STATE_TOPIC).
+        self.watch = ScanWatch(time.monotonic())
+        self.state_pub = self.create_publisher(
+            String, STATE_TOPIC,
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.create_subscription(LaserScan, '/lidar/scan',
+                                 lambda _msg: self.watch.seen(time.monotonic()),
+                                 qos_profile_sensor_data)
+        self.create_timer(WATCH_S, self._watch_scans)
         if where == 'jetson':
             self._start_on_jetson(port or 'auto')
             return
@@ -211,6 +276,19 @@ class LidarRemote(Node):
         # Not before: a driver started first asked a link that was not up
         # yet, and logged "no reply" at every start (2026-11-07).
         self.ready_timer = self.create_timer(0.2, self._start_driver)
+
+    def _watch_scans(self):
+        """Say ONLINE or OFFLINE on STATE_TOPIC when the scans start or stop."""
+        state = self.watch.news(time.monotonic())
+        if state is None:
+            return
+        self.state_pub.publish(String(data=state))
+        if state == ONLINE:
+            self.log('info', "the lidar's scans are arriving: ONLINE")
+        else:
+            self.log('warn', 'no scan from the lidar for %g s: OFFLINE (is its '
+                             'cord in?)' % (self.watch.quiet_s if self.watch.last
+                                            else self.watch.first_s))
 
     def _start_driver(self):
         """Start the driver, on the link's pty, once its relay is ready."""

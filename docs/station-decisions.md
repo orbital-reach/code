@@ -3386,8 +3386,12 @@ reset button maybe)". `docs/lidar.md` s12.
   slice stands on edge (the operator's idea, checked by FK), then joint 5
   goes -120 to +120 deg by 4, settling and holding 1 s at each stop, and
   back to 0. Every stop is checked against the body guard before anything
-  moves. Joints 1 and 6 stay put. Straight up was rejected: the lidar's
-  body goes 9 mm through `body_bounds`' ceiling.
+  moves. Joint 1 stays put. Joint 6 stayed put too until 2026-12-04;
+  **amended 2026-12-04**: where the self check holds a stop (the camera
+  plate on the flange), SCAN turns joint 6 to the nearest angle, by 5 deg,
+  where every stop clears, and back after the sweep, and every press is
+  answered on `/arm_teleop/scan_result` (`lidar.md` s22). Straight up was
+  rejected: the lidar's body goes 9 mm through `body_bounds`' ceiling.
 - **The simulated lidar is a Gazebo `gpu_lidar` on `lidar_link`**, in any
   Gazebo description with the lidar mount, so the twin carries it. It
   publishes `/lidar/sim/scan`, never `/lidar/scan`: the twin shares the

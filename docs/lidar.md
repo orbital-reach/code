@@ -32,6 +32,10 @@
 > 200 sweeps, and an empty cloud sent as the lidar's nodes stop. Tested in
 > unit tests, offscreen, with the node run as a process, and in a scratch
 > RViz; **not yet seen from the icon.**
+> Section 22 (2026-12-04): a scan stopped by the lidar's cord coming out,
+> and SCAN THE ROOM refused by the self check. SCAN now turns joint 6
+> clear, and the MISSION LOG says when the lidar stops answering and why
+> a scan did not start. Tested in unit tests; **not yet run on the arm.**
 
 A Slamtec RPLIDAR C1: a 2D lidar that spins one laser and measures distance
 around a single flat circle, ten times a second. It is here to try an idea
@@ -536,12 +540,15 @@ commander and every step goes through its guard (`_tick_scan`).
 1. HOME's planner takes the arm to joints 2-4 at +30, -60, +30 deg. Joints
    2-4 then sum to zero, joint 5's axis is vertical and the flange points
    sideways, so the lidar's circle stands on edge: the operator's idea,
-   checked by FK. Joints 1 and 6 stay where they were.
+   checked by FK. Joint 1 stays where it was. Joint 6 does too if every
+   stop is clear there; otherwise (since 2026-12-04, s22) it turns to
+   the nearest angle, by 5 deg, where every stop is.
 2. Joint 5 goes from -120 to +120 deg by 4, 61 stops. At each it waits for
    the measured joints to come within 0.02 rad of the command (2 s at
    most), then holds 1.0 s, for the cloud builder's 0.5 s and about five
    revolutions.
-3. Joint 5 goes back to 0, and teleop returns to the mode it came from.
+3. Joint 5 goes back to 0, then joint 6 back to where it was if it
+   turned, and teleop returns to the mode it came from.
 
 **Checked by FK and teleop's own body guard, 2026-10-31**, the lidar's
 description: straight up (all zero) puts the lidar's body 9 mm through
@@ -1688,3 +1695,203 @@ the CAD's mount top (20.67) agrees with. With the stack boxed, the lidar
 PARK's lowest corner is the stack's, 24.6 mm up at rest by FK (was 35.0).
 `docs/arm-end.md` has the rest, and an open question about the printed
 plate itself in every PARK pose (its s4).
+
+## 22. A scan that stopped, and a SCAN THE ROOM that did nothing (2026-12-04)
+
+The operator, on the real arm: a scan "captures one or two slices of
+points in the 3d view and then freezes/stops". Then, with the lidar
+plugged back in: "scan the room button not working". These were two faults,
+one after the other. Neither one showed on the screen.
+
+### The freeze: the lidar's cord came out
+
+Teleop logged `SCAN: standing up, then 61 stops of joint5 ...` at
+13:02:31.476. 9.8 s later `lidar_remote` logged this:
+
+```
+[WARN] [1796407361.253270749] [lidar_remote]: jetson: LIDAR RELAY ERROR the lidar went away (its port hung up)
+```
+
+0.36 s before it came `stream out of step: 1 bytes skipped so far`. After
+it, every 5 s:
+
+```
+jetson: LIDAR RELAY ERROR no lidar found (/dev/serial/by-id/usb-Silicon_Labs_CP2102N_*) - is it plugged in?
+```
+
+The Jetson's kernel, on its own clock (seconds since its boot):
+
+```
+[  287.896225] usb 1-2.3.4.4: USB disconnect, device number 9
+```
+
+```
+[  289.067060] usb 1-2.3.4.4: device not accepting address 10, error -71
+```
+
+`error -71` came on every retry after that. The wrist and overhead cameras
+on the same strip kept streaming, and the flashlight's board stayed up, so
+the strip had not lost power. The operator found the lidar's cord
+unplugged, put it back and gave it slack. The relay said READY at
+13:11:32, lost the lidar 0.17 s later, and was READY again at 13:12:30,
+with the lidar's health GOOD.
+
+Why the cord came out is **inferred, not measured**. SCAN's first move
+turns joint 5 from about 0 to -120 deg, the furthest it ever turns the
+head, and the drop came during that move. The 3D view kept the slices it
+already had, and nothing told the operator anything more. The relay's "is
+it plugged in?" went only to `lidar_remote`'s log.
+
+### The dead button: SCAN's stops ran into the camera plate
+
+From then on, every press was refused before anything moved. The refusals
+went to teleop's log and nowhere else:
+
+```
+[WARN] [1796407822.949410217] [cartesian_teleop]: SCAN: a stop would put link4 1 mm into wrist_camera_mount_base:flashlight. Nothing moved.
+```
+
+| When, 2026-12-04 | Teleop (`~/.ros/log`) | Refused | The line said |
+|---|---|---|---|
+| 13:10:22 to 13:13:13 | the real arm's, started 13:01:59 (`python3_10628_...`) | 8 | link4 1 mm into `...:flashlight` |
+| 13:14:50 to 13:15:42 | the screen arm's: the station reopened at 13:13, and `arm_power` said `ON_SCREEN` (`python3_15470_...`) | 10 | link3 0 mm into `...:plate` |
+| 13:16:12 to 13:16:38 | the real arm's: `arm_power` said "the real arm again requested" at 13:15:50 (`python3_17067_...`) | 3 | link4 1 mm into `...:flashlight` |
+
+On 2026-12-03, from 16:05 to 16:11, eight more presses were refused the
+same way (link4 into the flashlight), in `python3_75858_...`. Nobody looked
+up which arm that teleop flew.
+
+Here is why. The self check (`358820a`, 2026-11-30, `arm-end.md` s7)
+holds any pose where the boxes of two of the arm's parts overlap. SCAN
+checks every stop before it moves (D-054), and SCAN kept joint 6 where it
+was. With the wrist camera's plate and the flashlight on the flange, few
+joint 6 angles clear all 61 stops. This was measured on the station's
+description (lidar, camera plate, joint 1 at 0.19 rad), trying joint 6
+every 5 deg. Only -130 to -105 deg and +25 to +40 deg cleared every stop.
+
+From the operator's lidar HOME (joint 6 at -40 deg), link3 went up to
+9 mm into the plate's box at joint 5 +120. The "0 mm" in the log line
+was the first stop that failed, not the deepest one. Whether the real
+parts would touch there is not known. SCAN's tests had never fitted the
+plate. The real arm's pose at each refused press is not in its log.
+
+### What changed
+
+- **SCAN chooses its joint 6** (`cartesian_teleop`, `SCAN_TWIST_JOINT`).
+  - It tries joint 6 where it is first, then 5 deg (`SCAN_TWIST_STEP`)
+    further each way, + before -, nearest first, within the joint's
+    limits.
+  - It takes the first angle at which every stop is in reach, inside the
+    walls and clear of the self check.
+  - The sweep runs at that angle. Once joint 5 is back at 0, joint 6 turns
+    back to where it was. With joint 5 at 0 in the bend, every joint 6 in
+    its range is clear.
+  - The search runs before anything moves, in a new phase, `choosing`. It
+    is spread over ticks and takes at most `PLAN_BUDGET_S` (10 ms) of each
+    one.
+  - If no angle clears, nothing moves, and the refusal says so: `SCAN:
+    <why>, and turning joint6 clears it at no angle. Nothing moved.`
+- **What the search checks.** It checks the stops, every fourth one
+  first, but not the walks between them. Of 716 joint 6 angles (every
+  0.5 deg, at two joint 1s), the walks, checked every 1 deg, were clear
+  wherever the stops were. Checking them stretched the search from the
+  lidar HOME from 13 ticks to 44, and it chose the same angle. The walk's
+  own guard still holds every step.
+- **Every press gets an answer** on `/arm_teleop/scan_result`, one word
+  from `SCAN_RESULTS`:
+  - `STARTED`
+  - `NO_LIDAR`
+  - `NO_POSITION`
+  - `OUT_OF_REACH`
+  - `OUTSIDE_WALLS`
+  - `INTO_ITSELF`
+  - `NO_WAY`: there is no path to the first stop.
+  - `STOPPED`: the guard ended the scan partway.
+- **`lidar_remote` reports whether scans are arriving**, on `/lidar/state`
+  (latched).
+  - `ONLINE` once a scan arrives.
+  - `OFFLINE` when no scan has come for 2 s (`QUIET_S`), or none has come
+    in the first 15 s (`FIRST_SCAN_S`, ESTIMATED).
+  - Its log says `no scan from the lidar for ...: OFFLINE (is its cord
+    in?)`.
+- **The MISSION LOG shows these lines:**
+  - LIDAR CONNECTED and NO CONTACT WITH THE LIDAR, once for each change.
+  - THE SCAN DID NOT START, for every refused press.
+  - THE SCAN STOPPED PARTWAY.
+  - `STARTED` and `NO_LIDAR` say nothing, because SCAN THE ROOM shows only
+    while the lidar is fitted.
+
+### Measured
+
+These runs used the tests' arm, with the station's description and the
+plate. **None was on the real arm.**
+
+| Starting from | Joint 6 | Ticks |
+|---|---|---|
+| The lidar HOME | -39.8 to 25.2 deg | 13 choosing, then 3 planning |
+| The screen arm's pose that afternoon | 5.7 to 25.7 deg | 9 choosing |
+
+From the lidar HOME, joint 6 turns about 65 deg on the way into the scan
+and the same on the way back. The lidar's cord now has to allow for that,
+as well as joint 5's 240 deg.
+
+Tests:
+
+| File | Tests |
+|---|---|
+| `arm_teleop`'s `test_lidar_scan.py` | 15: five new, two changed to wait out the search |
+| `arm_lidar`'s `test_lidar_remote.py` | 4 new |
+| `arm_station`'s `test_lidar_state.py` | 16, new |
+
+Each negative control was a broken scratch copy, with its unbroken copy
+run first:
+
+| Broken how | Result |
+|---|---|
+| Joint 6 only as it is | 3 failed |
+| Joint 6 never turned back | 1 failed |
+| Farthest angle first | caught |
+| The shell logs no scan answer | 8 failed |
+| `station_app` not wired | 1 failed |
+| The bridge not subscribed | 1 failed |
+| The lidar's state logged on every repeat | 1 failed |
+| The watch never says OFFLINE | 2 failed |
+
+The farthest-first copy also once ended a scan with `STOPPED`. The
+planner checks its path every 0.02 rad (`PLAN_RESOLUTION`), and the
+walk's guard, which allows no overlap at any step, held one step of it.
+HOME and PARK plan and walk the same way. From 60 random clear starts,
+the unbroken code reached the sweep every time.
+
+### Lessons (s22)
+
+- **A button that does nothing is a refusal nobody can see.** SCAN's
+  refusals had gone only to teleop's log since the self check went in on
+  2026-11-30. Eight presses on 2026-12-03 and 21 on 2026-12-04 went
+  unseen. A request that can be refused now gets an answer the station
+  shows, as `set_home` already did.
+- **A check added to the arm changes what every mode refuses.** The self
+  check's own tests fitted the plate, but SCAN's did not, so nothing
+  caught the change. This is the same lesson as CLAUDE.md's row on a
+  configuration the user does not run: test a mode on the arm as the
+  station fits it.
+- **A count taken from part of a log.** The fix's commit message
+  (`ed7178c`) says "8 on the real arm and 9 on the screen arm". Those were
+  counted from a printed stretch of the screen arm's log, 13:14:50 to
+  13:14:56. Counted whole, the screen arm had 10, and 3 more came after
+  the switch back to the real arm, as listed above. A test docstring
+  said "nine" too; it is corrected. Count from the whole list.
+
+### Unknown, 2026-12-04 (s22)
+
+- SCAN on the real arm with joint 6 turned, watched. This needs the user's
+  approval as text (CLAUDE.md).
+- Whether the cord's new slack covers joint 6's turn of about 65 deg,
+  together with joint 5's 240 deg.
+- Whether the real parts touch where the boxes overlap.
+- How long after a station start the first scan comes. `FIRST_SCAN_S` is
+  an estimate.
+- The new MISSION LOG lines seen from the icon.
+- The teachers' manual's "What the MISSION LOG says" page needs the four
+  new lines. `~/arm_manual` is not on the OptiPlex, so this was not
+  checked.

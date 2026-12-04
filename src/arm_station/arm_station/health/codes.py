@@ -113,9 +113,11 @@ SUBSYSTEM_PANEL = 'panel'
 SUBSYSTEM_CODE = 'code'
 SUBSYSTEM_FLASHLIGHT = 'flashlight'
 SUBSYSTEM_DOOR = 'door'
+SUBSYSTEM_LIDAR = 'lidar'
 EVENT_SUBSYSTEMS = (SUBSYSTEM_CAMERAS, SUBSYSTEM_CAMERA_COMPUTER, SUBSYSTEM_MISSION,
                     SUBSYSTEM_ARM_POWER, SUBSYSTEM_GAMEPAD, SUBSYSTEM_PANEL,
-                    SUBSYSTEM_CODE, SUBSYSTEM_FLASHLIGHT, SUBSYSTEM_DOOR)
+                    SUBSYSTEM_CODE, SUBSYSTEM_FLASHLIGHT, SUBSYSTEM_DOOR,
+                    SUBSYSTEM_LIDAR)
 
 CAMERA_ON = 'CAMERA_ON'
 CAMERA_OFF = 'CAMERA_OFF'
@@ -169,6 +171,15 @@ DOOR_CLOSED = 'DOOR_CLOSED'
 # 2026-11-30), as cartesian_teleop says on /arm_teleop/door_frozen.
 ARM_DOOR_HELD = 'ARM_DOOR_HELD'
 ARM_DOOR_FREED = 'ARM_DOOR_FREED'
+# The real lidar's scans arriving, or not (docs/lidar.md s22), as
+# lidar_remote says on /lidar/state.
+LIDAR_CONNECTED = 'LIDAR_CONNECTED'
+LIDAR_DISCONNECTED = 'LIDAR_DISCONNECTED'
+# A press of SCAN THE ROOM that did not start, and a scan the guard ended
+# partway (docs/lidar.md s22), as cartesian_teleop says on
+# /arm_teleop/scan_result.
+SCAN_NOT_STARTED = 'SCAN_NOT_STARTED'
+SCAN_STOPPED = 'SCAN_STOPPED'
 
 EVENT_CODES = (
     CAMERA_ON,
@@ -207,6 +218,10 @@ EVENT_CODES = (
     DOOR_CLOSED,
     ARM_DOOR_HELD,
     ARM_DOOR_FREED,
+    LIDAR_CONNECTED,
+    LIDAR_DISCONNECTED,
+    SCAN_NOT_STARTED,
+    SCAN_STOPPED,
 )
 
 ALL_CODES = (

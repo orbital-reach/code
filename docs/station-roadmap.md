@@ -2083,6 +2083,16 @@ The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).
 - [ ] Seen from the icon on the station: Automatic on the screen arm
 - [ ] SCAN on the real arm, watched: needs the user's approval, as text
   (CLAUDE.md), and the cord checked for the 240 deg turn of joint 5
+- [x] SCAN turns joint 6 clear of the camera plate (2026-12-04,
+  `lidar.md` s22): every press had been refused by the self check, in
+  teleop's log alone. It tries joint 6 by 5 deg each way, nearest first,
+  and turns it back after. **NOT RUN ON THE ARM**, and the cord now turns
+  with joint 6 too (about 65 deg from the lidar HOME)
+- [x] The MISSION LOG says when the real lidar stops sending scans (its
+  cord came out mid-scan the same day) and why a SCAN did not start or
+  stopped partway: `/lidar/state`, `/arm_teleop/scan_result`
+- [ ] Those four MISSION LOG lines in the teachers' manual
+  (`~/arm_manual`, not on the OptiPlex)
 - [x] The beams in the ARM VIEW (user request, 2026-11-02): `cloud_builder`'s
   `/lidar/beams`, a see-through fan and 36 rays from `lidar_link` to the
   returns, so students see what the lidar does; display LidarBeams.
@@ -4214,6 +4224,10 @@ description, but the guard held each box inside the walls only. Branch
 - [ ] The teachers' manual's "What the MISSION LOG says" page: add ARM
   WOULD BUMP INTO ITSELF, if it lists each line (`~/arm_manual` is not on
   the OptiPlex, so not checked)
+- [x] **SCAN no longer refused by it** (2026-12-04): SCAN kept joint 6
+  where it was, and with the plate on few joint 6 angles clear all its
+  stops; every press was refused, unseen. SCAN now turns joint 6 clear
+  (`lidar.md` s22)
 
 ## A plug that says OFF with its power on is put right · `BUILT 2026-11-30` (D-082), not yet run through the station on a plug
 
