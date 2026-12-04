@@ -422,6 +422,37 @@ ARM_DOOR_FREED:
     steer it.
   manual: "The arm stopped"
 
+LIDAR_CONNECTED:
+  title: "LIDAR CONNECTED"
+  detail: >-
+    The lidar on the arm is sending its scans. Its dots show in the 3D
+    view while the arm holds still.
+  manual: "What the MISSION LOG says"
+
+LIDAR_DISCONNECTED:
+  title: "NO CONTACT WITH THE LIDAR"
+  detail: >-
+    The lidar on the arm stopped sending scans, so no new dots appear in the
+    3D view. Its cord may have come out: ask a grown-up to check that it is
+    plugged in. Once it is, the lidar comes back by itself.
+  manual: "What the MISSION LOG says"
+
+SCAN_NOT_STARTED:
+  title: "THE SCAN DID NOT START"
+  detail: >-
+    The arm could not find a safe way to scan the room from where it is, so
+    it did not move. Move it a little nearer the middle and press SCAN THE
+    ROOM again. If it still will not start, ask a grown-up.
+  manual: "What the MISSION LOG says"
+
+SCAN_STOPPED:
+  title: "THE SCAN STOPPED PARTWAY"
+  detail: >-
+    The arm stopped its scan, because going on would have taken it too close
+    to a wall or to itself. Move it a little nearer the middle and press SCAN
+    THE ROOM again.
+  manual: "The arm stopped"
+
 MISSION_STARTED:
   title: "MISSION: {mission}"
   detail: >-

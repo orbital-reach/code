@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import (QMainWindow, QMessageBox, QSplitter,
 
 from arm_station import door
 from arm_station import flashlight
+from arm_station import lidar_state
 from arm_station.control import gamepad as gp
 from arm_station.health import codes
 from arm_station.lights import plan as lights_plan
@@ -139,6 +140,13 @@ CODE_EVENTS = {
 FLASHLIGHT_EVENTS = {
     flashlight.ONLINE: (codes.FLASHLIGHT_CONNECTED, codes.OK),
     flashlight.OFFLINE: (codes.FLASHLIGHT_DISCONNECTED, codes.WARN),
+}
+
+# The real lidar's scans arriving or not (docs/lidar.md s22). Not arriving is
+# a WARN, as the flashlight's silence is: the 3D view stops gaining dots.
+LIDAR_EVENTS = {
+    lidar_state.ONLINE: (codes.LIDAR_CONNECTED, codes.OK),
+    lidar_state.OFFLINE: (codes.LIDAR_DISCONNECTED, codes.WARN),
 }
 
 # The enclosure door, as the flashlight's ESP32 reads it (D-061). Open is a
@@ -272,6 +280,7 @@ class ShellController:
         self.cameras_view.panel.camera_live_changed.connect(self._log_camera)
         # What flashlight_driver last said, so a latched repeat is not logged.
         self._flashlight_state = None
+        self._lidar_state = None
         self._door_state = None
         # Whether teleop last said the door holds the arm: a latched repeat,
         # or a new teleop saying False at its start, logs nothing.
@@ -407,6 +416,30 @@ class ShellController:
             return
         self._flashlight_state = state
         self._log.note(codes.SUBSYSTEM_FLASHLIGHT, *line)
+
+    def note_lidar(self, state: str) -> None:
+        """The real lidar's scans began or stopped arriving: to the log when it changed."""
+        line = LIDAR_EVENTS.get(state)
+        if line is None or state == self._lidar_state:
+            return
+        self._lidar_state = state
+        self._log.note(codes.SUBSYSTEM_LIDAR, *line)
+
+    def note_scan_result(self, word: str) -> None:
+        """
+        A press of SCAN THE ROOM did not start, or a scan stopped partway: to the log.
+
+        Before 2026-12-04 only teleop's log said so, and the button just
+        seemed dead (docs/lidar.md s22). STARTED says nothing: the button
+        turning into STOP SCAN says it. Nor NO_LIDAR: SCAN THE ROOM is shown
+        only with the lidar on, and the log's words are about moving the arm.
+        """
+        if word in (lidar_state.SCAN_STARTED, lidar_state.SCAN_NO_LIDAR):
+            return
+        if word == lidar_state.SCAN_STOPPED:
+            self._log.note(codes.SUBSYSTEM_LIDAR, codes.SCAN_STOPPED, codes.WARN)
+        else:
+            self._log.note(codes.SUBSYSTEM_LIDAR, codes.SCAN_NOT_STARTED, codes.WARN)
 
     def note_door(self, state: str) -> None:
         """The enclosure door opened or shut: to the log when it changed.

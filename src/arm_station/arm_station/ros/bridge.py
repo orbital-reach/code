@@ -40,6 +40,7 @@ from arm_station import contact_stop
 from arm_station.blocks import words as block_words
 from arm_station import door
 from arm_station import flashlight
+from arm_station import lidar_state
 from arm_station.health import codes
 from arm_station.health.assessment import Finding
 from arm_station.lights.node import POWER_TOPIC, scene_from, SCENE_TOPIC, STATE_TOPIC
@@ -170,6 +171,13 @@ class StationBridge(QObject):
     mode_changed = pyqtSignal(str)
     # How far a lidar SCAN has got, 0 to 1 (D-054).
     scan_progress = pyqtSignal(float)
+    # What a press of SCAN came to (lidar_state.py): an answer, so never
+    # kept and handed over again.
+    scan_result = pyqtSignal(str)
+    # Whether the real lidar's scans arrive: ONLINE / OFFLINE, from
+    # lidar_remote (lidar_state.py). Nothing where it does not run, which is
+    # wherever the lidar is not on the real arm.
+    lidar_state_changed = pyqtSignal(str)
     halted_changed = pyqtSignal(bool)
     enclosure_changed = pyqtSignal(bool)
     # The arm's joints in chain order, from /robot_description, and which
@@ -334,6 +342,12 @@ class StationBridge(QObject):
         self._node.create_subscription(
             Float32, SCAN_PROGRESS_TOPIC,
             lambda msg: self.scan_progress.emit(float(msg.data)), LATCHED)
+        self._node.create_subscription(
+            String, lidar_state.SCAN_RESULT_TOPIC,
+            lambda msg: self.scan_result.emit(str(msg.data)), 10)
+        self._node.create_subscription(
+            String, lidar_state.STATE_TOPIC,
+            lambda msg: self.lidar_state_changed.emit(str(msg.data)), LATCHED)
         self._node.create_subscription(
             Bool, '/arm_teleop/halted', self._on_halted, LATCHED)
         self._node.create_subscription(
