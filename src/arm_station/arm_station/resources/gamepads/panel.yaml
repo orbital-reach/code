@@ -230,12 +230,15 @@ wiring:
     # panel as rewired since 2026-11-21, on its Pi 3 B+, the user working
     # each control while scripts/panel_input_check.py logged. Free: IR1.A,
     # IR1.D, IR2.E-H, and IR4.E, which s12 says to leave unused.
+    # Switches 2, 4 and 6 MEASURED again 2026-12-04, after a teammate's
+    # solder repair had rotated their wires (control-panel.md s21, "Switches
+    # 2, 4 and 6 after the solder repair"); every other pin read as before.
     switch_1: WAKE       # the Pi's GPIO 3 (D-072); read with --wake-pin 3
-    switch_2: IR5.H      # SCREENS
+    switch_2: IR5.G      # SCREENS (IR5.H until 2026-12-04)
     switch_3: IR5.E      # CAMERA FEED
-    switch_4: IR5.G      # LIGHTS
+    switch_4: IR4.H      # LIGHTS (IR5.G until 2026-12-04)
     switch_5: IR5.F      # REAL ARM
-    switch_6: IR4.H      # SCREEN MODE (it was PANEL); flipped, below
+    switch_6: IR5.H      # SCREEN MODE (it was PANEL); flipped, below (IR4.H until 2026-12-04)
     square_1: IR3.H      # Switch joint
     square_2: IR3.F      # Go to rest
     square_3: IR3.G      # Go home

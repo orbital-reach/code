@@ -47,12 +47,13 @@ JOINTS = ['joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'joint6']
 # out here, not taken from the YAML, so a wrong chain there is caught.
 CHAIN = ['IR5', 'IR4', 'IR3', 'IR2', 'IR1']
 
-# control-panel.md s14, 2026-12-01: which chip pin each control is on.
+# control-panel.md s14, 2026-12-01: which chip pin each control is on;
+# switches 2, 4 and 6 measured again 2026-12-04, after a solder repair.
 MEASURED_BUTTONS = {
     # Startup switches 2-6 (D-072): SCREENS, CAMERA FEED, LIGHTS, REAL ARM,
     # and SCREEN MODE (it was PANEL).
-    'switch_2': 'IR5.H', 'switch_3': 'IR5.E', 'switch_4': 'IR5.G',
-    'switch_5': 'IR5.F', 'switch_6': 'IR4.H',
+    'switch_2': 'IR5.G', 'switch_3': 'IR5.E', 'switch_4': 'IR4.H',
+    'switch_5': 'IR5.F', 'switch_6': 'IR5.H',
     'square_1': 'IR3.H', 'square_2': 'IR3.F', 'square_3': 'IR3.G', 'big': 'IR3.E',
     'a1': 'IR4.F', 'a2': 'IR1.G', 'a3': 'IR4.G', 'a4': 'IR1.F',
     'forward': 'IR1.H', 'backward': 'IR1.E',
@@ -320,7 +321,7 @@ def test_every_input_pressed_is_no_hands_doing(wired):
 
 
 def test_the_flexed_boards_read_is_no_hands_doing(wired):
-    """s14's board-flex fault: IR5's own eight right (here switches 2-5 on,
+    """s14's board-flex fault: IR5's own eight right (here four switches on,
     the knobs in the middle), every input after them pressed. The sticks,
     on IR2-IR4, give it away."""
     bits = ['1'] * 8 + ['0'] * 32

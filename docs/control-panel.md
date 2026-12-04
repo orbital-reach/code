@@ -24,6 +24,9 @@
 > **Section 20 (2026-12-02): switch 1's loading screen says STANDBY until
 > switch 2's station starts, overtaking section 16's words (BUILT, tested
 > offscreen, never on the monitors).**
+> **Section 21 (2026-12-04) is EMPIRICAL: a teammate's solder repair
+> rotated the wires of switches 2, 4 and 6; its three pins overtake
+> section 14's for those switches, and are in `panel.yaml`.**
 > **Section 13 (D-079, built 2026-11-22) is BUILT, tested offscreen, and
 > in `main`, so live at the station's next start: switch 6 is SCREEN MODE,
 > overtaking section 11's switch 6. Never run with the panel, and never
@@ -2109,7 +2112,7 @@ seen once; the gripper's two buttons came 72 s after the step before them.
 | Open / Close gripper | `a4` / `a2` | IR1.F / IR1.G |
 | Swing left / right | `a3` / `a1` | IR4.G / IR4.F |
 | Go home / Go to rest / Switch joint | `square_3` / `square_2` / `square_1` | IR3.G / IR3.F / IR3.H |
-| SCREENS, CAMERA FEED, LIGHTS, REAL ARM, SCREEN MODE | `switch_2` to `switch_6` | IR5.H, IR5.E, IR5.G, IR5.F, IR4.H |
+| SCREENS, CAMERA FEED, LIGHTS, REAL ARM, SCREEN MODE | `switch_2` to `switch_6` | IR5.H, IR5.E, IR5.G, IR5.F, IR4.H; **since 2026-12-04 IR5.G, IR5.E, IR4.H, IR5.F, IR5.H** (s21) |
 | Head knob left / right | `head` | IR5.B / IR5.C; the middle reads neither |
 | Mode knob left / right | `mode` | IR5.A / IR5.D |
 | Gripper-spin knob | `knob` | IR1.B and IR1.C (below) |
@@ -3812,3 +3815,82 @@ before. After the build, switch 1 off and on.
 - **Three edit gates fired**, all stopped before writing (CLAUDE.md's
   list). The third renumbered this section from 19 to 20: another
   session's s19 (`5ff85db`) reached `main` while this was on its branch.
+
+## 21. Switches 2, 4 and 6 after the solder repair (EMPIRICAL, 2026-12-04)
+
+The panel came back from a teammate who had redone bad solder joints, and
+switch 2 did not start the GUI (the user). Measured from the OptiPlex with
+a listener on `/station/panel/joy`, the keeper's own publish, while the
+user worked each control, 15:59 to 16:14. Three switches' wires had
+rotated:
+
+| Physical switch | Read as, on the old map | Pin |
+|---|---|---|
+| 2, SCREENS | `switch_4` | IR5.G |
+| 4, LIGHTS | `switch_6` | IR4.H |
+| 6, SCREEN MODE | `switch_2` | IR5.H |
+| 3, CAMERA FEED; 5, REAL ARM | as before | IR5.E; IR5.F |
+
+- **Switch 2** off, on, off: `switch_4` changed at 16:00:09, :11 and :13,
+  and `switch_2` not at all. Switch 3 on and off just before, as a
+  control: `switch_3` at 16:00:00 and :01.
+- **Switches 6 and 4**, each off alone, about 2 s apart: `switch_2` at
+  16:02:39, then `switch_6` at 16:02:41.
+- **Switch 5** was read only in a run of three flips asked for in the
+  order 4, 5, 6 (16:01:42 to :44), where `switch_5` changed in the
+  middle: from that order and from 4 and 6 read alone, not flipped
+  alone itself.
+- **Every other control read where s14 puts it**, 16:11 to 16:14, in the
+  order the user worked them: the big button, Forward and Backward, Open
+  and Close, Swing left and right, Go home, Go to rest and Switch joint,
+  both knobs left, middle, right, middle, each stick's four directions on
+  its own axes, and Arm speed and Flashlight end to end. The gripper-spin
+  knob read both ways (the keeper: `knob: count 4, 0 steps missed`); asked
+  for 3 clicks one way and 3 back, the listener saw 4 `knob_ccw` presses
+  and 1 `knob_cw`. Not looked into.
+  Volume was not read: moved by accident before the listener logged axes.
+
+`panel.yaml` now names IR5.G, IR4.H and IR5.H for switches 2, 4 and 6,
+and `test_panel.py`'s `MEASURED_BUTTONS` with it. `flipped: [switch_6]`
+names the switch, not the pin, so it follows switch 6 to IR5.H. Negative
+control: `main`'s `test_panel.py`, run against the new `panel.yaml`,
+failed 73 of 167, its pin test on exactly switches 2, 4 and 6 (the rest
+follow from its rest line reading SCREEN MODE on).
+
+### On the way (2026-12-04)
+
+- **A wired connection disconnected from GNOME's network menu stays
+  down when its cable goes back in.** At 15:37:14 NetworkManager logged
+  `audit: op="device-disconnect" interface="eno1" ifindex=2 pid=1628 uid=1000 result="success"`,
+  pid 1628 being `gnome-shell`, and `nmcli device show eno1` then said
+  `GENERAL.AUTOCONNECT: no`: `panel-direct` did not come back, and the
+  keeper logged `not reachable` from 15:37:15 to 15:57:22. `nmcli device
+  set eno1 autoconnect yes`, with the cable in, brought it up by itself.
+  A reboot puts the device's autoconnect back too.
+- **The Wi-Fi dropping, which the user saw with the panel plugged in, is
+  not a route.** `panel-direct` is never-default, a /32 with one /32
+  route, and the hotspot is `172.20.10.0/28`. The journal has the USB
+  Wi-Fi (`rtw88_8821cu`) disconnected 14 times, 15:33:51 to 15:51:22:
+  five `CTRL-EVENT-DISCONNECTED ... reason=4 locally_generated=1`, each
+  after `CTRL-EVENT-BEACON-LOSS` (15:38:22, 15:41:48, 15:46:15, 15:47:23,
+  15:51:22), and nine `reason=3`, deauthenticating "by local choice".
+  The 15:47:23 loss came with `eno1`'s link down (15:46:16 to 15:48:57),
+  the other four with it up. After 15:57, all three cables in: one
+  `BEACON-LOSS` (16:10:39) and no disconnect, to when this was written.
+  The hotspot was on 2.4 GHz, channel 6, at 15:53. A first count here,
+  "six", came from a journal search cut with `| tail -50`.
+  Cause NOT FOUND. USB 3 noise from the Archer's
+  RTL8153 adapter near the dongle is a guess, untested.
+- **A mapping test can start the station, and on the real arm.** Switch
+  6 flipped on (16:01:44) read as switch 2, and the keeper started the
+  station at 16:01:45 with switch 5 already on, which a station starting
+  takes as asking for the real arm (`panel/startup.py`): `mycobot_bridge`
+  started at 16:02:19 and arm power read ON at 16:02:33. All 96 of the
+  bridge's rate lines say `write 0.0 Hz`: nothing was sent to the arm.
+  The screen arm was asked for at 16:10:28, and switch 5 read off at
+  16:11:01 (inferred to be its turn off). Switch 6 off at 16:02:39,
+  read as switch 2 off, did not close the station. Inferred: with the
+  real arm standing the GUI asks first (`panel/startup.py`'s docstring:
+  `ui/startup_link.py`), and whether its box showed nobody looked.
+  Before working switches whose wires may have moved, turn switch 5
+  off.
