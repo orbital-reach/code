@@ -130,6 +130,7 @@ class Supervisor(Node):
         self._last_joy = None
         self._halted = False
         self._blocked = False
+        self._blocked_by_self = False
         self._contact = None
         self._contact_stop = True
         self._parking = False
@@ -145,6 +146,8 @@ class Supervisor(Node):
                                  self._on_halted, LATCHED)
         self.create_subscription(Bool, '/arm_teleop/blocked',
                                  self._on_blocked, LATCHED)
+        self.create_subscription(Bool, '/arm_teleop/blocked_by_self',
+                                 self._on_blocked_by_self, LATCHED)
         # D-036: latched by mycobot_bridge; silent on mock and in Gazebo.
         self.create_subscription(ArmContact, '/arm/contact',
                                  self._on_contact, LATCHED)
@@ -189,6 +192,9 @@ class Supervisor(Node):
 
     def _on_blocked(self, msg):
         self._blocked = bool(msg.data)
+
+    def _on_blocked_by_self(self, msg):
+        self._blocked_by_self = bool(msg.data)
 
     def _on_contact(self, msg):
         self._contact = msg.level
@@ -285,6 +291,7 @@ class Supervisor(Node):
             teleop_publishers=self.count_publishers('/arm_teleop/mode'),
             halted=self._halted,
             blocked=self._blocked,
+            blocked_by_self=self._blocked_by_self,
             contact=self._contact,
             contact_stop=self._contact_stop,
             parking=self._parking,

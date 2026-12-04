@@ -97,6 +97,14 @@ ARM_AT_WALL:
     will move again.
   manual: "What the MISSION LOG says"
 
+ARM_INTO_ITSELF:
+  title: "ARM WOULD BUMP INTO ITSELF"
+  detail: >-
+    One part of the arm would bump into another part of it, like its own
+    camera. Steer it back the other way, or turn the head back, and it
+    will move again.
+  manual: "What the MISSION LOG says"
+
 CONTROLS_READY:
   title: "CONTROLS CONNECTED"
   detail: >-

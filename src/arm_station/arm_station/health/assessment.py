@@ -67,6 +67,9 @@ class Observation:
     """Latched /arm_teleop/blocked: the enclosure refused the last move
     asked for. It stays true after the key is let go, until a move gets
     through - cartesian_teleop's _set_blocked says exactly what counts."""
+    blocked_by_self: bool = False
+    """Latched /arm_teleop/blocked_by_self: what refused it was teleop's self
+    check, the arm's own parts, and not the walls."""
     contact: str | None = None
     """Latched /arm/contact level (D-036): NONE, CONTACT, HARD or OFF. None
     when nothing publishes it, as on mock hardware and in Gazebo."""
@@ -166,8 +169,12 @@ def _assess_arm(obs: Observation) -> Finding:
     # WARN rather than OK so it surfaces as the strip's one collapsed line -
     # the guard is working, but the child pushing into it needs to know why
     # the arm stopped.
+    # Told apart since 2026-12-04: the self check's holds read as the wall,
+    # and the operator could see the arm was nowhere near one.
     if obs.blocked:
-        return Finding(codes.SUBSYSTEM_ARM, codes.WARN, codes.ARM_AT_WALL, {})
+        return Finding(codes.SUBSYSTEM_ARM, codes.WARN,
+                       codes.ARM_INTO_ITSELF if obs.blocked_by_self
+                       else codes.ARM_AT_WALL, {})
 
     return Finding(codes.SUBSYSTEM_ARM, codes.OK, codes.ARM_READY,
                    {'age_s': f'{obs.joint_states_age_s:.2f}'})

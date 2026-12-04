@@ -442,6 +442,7 @@ Held up by `arm_teleop/test/test_set_topics.py`.
 | `/arm_teleop/set_speed` | `std_msgs/String` | `slow` / `normal` / `fast` / `fastest`. The station's "Speed" row sends `/joy` buttons 15-17, and 19 for Fastest (2026-10-28), instead, as the lock row sends 0-2; this is for scripts and missions. Added 2026-10-07 |
 | `/arm_teleop/select_joint` | `std_msgs/String` | a joint name, a **request**. Existed before the station for `joint_edit_markers`; the "Pick a joint" buttons use it too. Also switches the arm into JOINT_EDIT. Unknown names are ignored with a warning. Answered on `/arm_teleop/selected_joint` |
 | `/arm_teleop/blocked` | `std_msgs/Bool` | **published by** `cartesian_teleop`, transient-local; true when the enclosure guard refuses a move — see below |
+| `/arm_teleop/blocked_by_self` | `std_msgs/Bool` | **published by** `cartesian_teleop`, transient-local; true while `blocked` is and the self check, not the walls, refused the move (2026-12-04) — see below |
 | `/arm_teleop/set_park` | `std_msgs/Empty` | SET REST POSE (D-035): a **request**, volatile, never latched. Make where the arm is now PARK's pose for what is fitted; answered on `/arm_teleop/park_result` |
 | `/arm_teleop/park` | `sensor_msgs/JointState` | **published by** `cartesian_teleop`, transient-local: PARK's pose in force, by joint name; empty when there is none (mock, Gazebo). GO TO REST POSE is shown only while it has one |
 | `/arm_teleop/park_result` | `std_msgs/String` | **published by** `cartesian_teleop`, volatile: what a `set_park` came to, one word from `PARK_RESULTS` (`SET`, `NO_STORE`, `MOVING`, `NO_POSITION`, `NO_HOME`, `OUTSIDE_LIMITS`, `NOT_SAVED`; `PATH_TOO_LOW` until 2026-11-30). `arm_power` re-reads its park pose on `SET` |
@@ -482,6 +483,15 @@ changes. What counts, as implemented in `cartesian_teleop._set_blocked`:
 
 The supervisor reports it as `ARM_AT_WALL` (WARN) in the `arm` subsystem, below
 `ARM_STOPPED`. See D-013.
+
+`/arm_teleop/blocked_by_self` (2026-12-04) says which test refused. It is
+true while `blocked` is true and the refusal was teleop's self check
+(`LinkHull.check_self`, the arm's own parts), and false otherwise. That
+includes a planner finding no way at all (HOME, SCAN, PARK), which cannot
+say which test stopped it. It is published before `blocked` changes. The
+supervisor reports a hold with it true as `ARM_INTO_ITSELF` (WARN), at
+`ARM_AT_WALL`'s rank, in its place. Held up by `test_assessment.py`,
+`test_head_mode.py`'s `blocked` section and `test_self_collision.py`.
 
 All are idempotent and safe to re-send. The existing latched state topics are the
 confirmation channel — the GUI never assumes a set took effect, it waits to see it.

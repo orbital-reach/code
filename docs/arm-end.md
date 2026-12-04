@@ -334,3 +334,17 @@ nearest vertex to nearest vertex.
   ```
   E   FileNotFoundError: [Errno 2] No such file or directory: '<scratchpad>/nc/arm_hardware/config/mycobot_teleop.yaml'
   ```
+
+**On the real arm, and the strip's words (2026-12-04).** The first holds
+of the self check on the real arm on file: the station's teleop, started
+13:01:57 with the lidar as its tool (`self check: 150 box pairs` in its
+log), held nine times from 13:08:03 to 13:08:23 as the head was turned,
+each `link4 would go 1.00 mm into wrist_camera_mount_base:flashlight`. That
+is the pair whose boxes this section measured overstating closeness by
+8-9 mm, so the parts were very likely still millimetres apart (inferred,
+not seen). The station's strip said ARM AT THE INVISIBLE
+WALL, and the operator said it was "clearly not" at the walls. Teleop now
+publishes `/arm_teleop/blocked_by_self`, and the strip says ARM WOULD BUMP
+INTO ITSELF (D-013, amended). How far apart the real link4 and flashlight
+were at those holds was not seen. The walls were then switched off, which
+turns this check off too.

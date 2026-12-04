@@ -54,6 +54,9 @@ ARM_NOT_RESPONDING = 'ARM_NOT_RESPONDING'
 ARM_FEEDBACK_LOST = 'ARM_FEEDBACK_LOST'
 ARM_STOPPED = 'ARM_STOPPED'
 ARM_AT_WALL = 'ARM_AT_WALL'
+# The same hold, where teleop's self check refused the move: the arm's own
+# parts, not the walls (/arm_teleop/blocked_by_self, 2026-12-04).
+ARM_INTO_ITSELF = 'ARM_INTO_ITSELF'
 # D-036: the arm's own servos say it is pushing on something. Both ERROR,
 # red in the log strip; HARD has also stopped the arm until STOP.
 ARM_TOUCHING = 'ARM_TOUCHING'
@@ -215,6 +218,7 @@ ALL_CODES = (
     ARM_FEEDBACK_LOST,
     ARM_STOPPED,
     ARM_AT_WALL,
+    ARM_INTO_ITSELF,
     ARM_TOUCHING,
     ARM_HIT_HARD,
     ARM_PUSHING_HARD,
