@@ -89,11 +89,15 @@ def _rotation(rpy):
 
 
 def _inside_a_box(link, points, slack):
-    """Which of `points` (in the link's frame) are inside one of its boxes."""
+    """Which of `points` (in the link's frame) are inside one of its boxes or cylinders."""
     inside = np.zeros(len(points), dtype=bool)
     for c in link.collisions:
         local = (points - np.array(c.origin.xyz)) @ _rotation(c.origin.rpy)
-        inside |= np.all(np.abs(local) <= np.array(c.geometry.size) / 2 + slack, axis=1)
+        if hasattr(c.geometry, 'length'):           # a cylinder, along its z
+            inside |= ((np.hypot(local[:, 0], local[:, 1]) <= c.geometry.radius + slack)
+                       & (np.abs(local[:, 2]) <= c.geometry.length / 2 + slack))
+        else:
+            inside |= np.all(np.abs(local) <= np.array(c.geometry.size) / 2 + slack, axis=1)
     return inside
 
 

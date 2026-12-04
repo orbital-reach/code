@@ -19,8 +19,18 @@ camera straight, link4's box went 11 mm into the flashlight's with one box,
 2 mm with two, and the same 2 mm with four, where the meshes are 7 mm apart.
 Two boxes a mesh made 190 box pairs to test against 80 for one.
 
+A part of a mesh named in STARS that is round about one of its box's axes
+is boxed as a star instead (star_boxes): thin boxes turned about that axis,
+which hold a disc and stick out past it at their ends only. link4's joint-5
+housing, the part of it the flashlight's end comes near, is a disc 19.2 mm
+in radius: its square box stood 7.96 mm past it at the corners, and teleop
+held link4 a median 6.8 mm further from the flashlight than the meshes
+needed (2026-12-04, docs/arm-end.md s7). Four boxes stand at most 1.36 mm
+past it, and its flat faces are exact either way.
+
 scripts/self_collision_boxes.py writes arm_teleop/config/self_collision_boxes.yaml
-with this; teleop only reads that file.
+with this; teleop only reads that file. Each box is (lo, hi, rpy): the
+points p of the mesh's frame with R(rpy)^T p between lo and hi.
 """
 from pathlib import Path
 import re
@@ -33,6 +43,16 @@ import numpy as np
 GRID = 1e-4
 # Interior cuts tried along each of the box's three axes, evenly spaced.
 CUTS = 24
+# Meshes, by file name, whose round parts are boxed as stars, and with how
+# many boxes. link4 alone so far, at the operator's "just build the
+# colliding one first" (2026-12-04).
+STARS = {'link4.dae': 4}
+# A part counts as round about an axis when, across that axis, its box is
+# square to this share and no point is further from the box's centre line
+# than this share past the box's half-width. A disc reads 1.0, a square 1.41.
+ROUND_SQUARE = 0.95
+ROUND_SLACK = 0.03
+NO_TURN = (0.0, 0.0, 0.0)
 
 
 def read_mesh(path):
@@ -89,13 +109,96 @@ def _dae(path):
     return np.concatenate(verts), np.concatenate(tris)
 
 
-def mesh_boxes(vertices, triangles):
-    """[(lo, hi), (lo, hi)] in the mesh's frame, holding all of it, rounded outward."""
+def boxes_for(path):
+    """Return one mesh file's boxes as the boxes file holds them: mesh_boxes, with STARS."""
+    path = Path(path)
+    return mesh_boxes(*read_mesh(path), star=STARS.get(path.name, 0))
+
+
+def mesh_boxes(vertices, triangles, star=0):
+    """
+    [(lo, hi, rpy), ...] in the mesh's frame, holding all of it, rounded outward.
+
+    Two boxes, one each side of the best cut. With `star`, a part that is
+    round about one of its box's axes (round_axis) is `star` boxes turned
+    about that axis instead (star_boxes).
+    """
     tri = np.asarray(vertices, dtype=float)[np.asarray(triangles)]
     axis, cut = _best_cut(tri)
     parts = [tri] if axis is None else [clip(tri, axis, cut, below) for below in (True, False)]
-    return [(np.floor(p.reshape(-1, 3).min(axis=0) / GRID) * GRID,
-             np.ceil(p.reshape(-1, 3).max(axis=0) / GRID) * GRID) for p in parts]
+    out = []
+    for part in parts:
+        pts = part.reshape(-1, 3)
+        about = round_axis(pts) if star else None
+        if about is None:
+            out.append((np.floor(pts.min(axis=0) / GRID) * GRID,
+                        np.ceil(pts.max(axis=0) / GRID) * GRID, NO_TURN))
+        else:
+            out.extend(star_boxes(pts, about, star))
+    return out
+
+
+def round_axis(pts):
+    """
+    Return the axis (0, 1 or 2) the points' box is round about, or None.
+
+    Round, by ROUND_SQUARE and ROUND_SLACK: square across the axis, and no
+    point further from its centre line than a little past its half-width.
+    """
+    lo, hi = pts.min(axis=0), pts.max(axis=0)
+    half = (hi - lo) / 2.0
+    best, choice = None, None
+    for axis in range(3):
+        i, j = [k for k in range(3) if k != axis]
+        if min(half[i], half[j]) < ROUND_SQUARE * max(half[i], half[j]):
+            continue
+        centre = (lo + hi) / 2.0
+        reach = np.hypot(pts[:, i] - centre[i], pts[:, j] - centre[j]).max()
+        ratio = reach / max(half[i], half[j])
+        if ratio <= 1.0 + ROUND_SLACK and (best is None or ratio < best):
+            best, choice = ratio, axis
+    return choice
+
+
+def star_boxes(pts, axis, n):
+    """
+    Return n boxes turned about `axis` through the points' box centre, holding them all.
+
+    Each is as long as the points' widest reach from that centre line (r)
+    and r sin(90 deg / n) wide, turned 180 / n deg from the last. A point
+    within r of the line lies within 90 / n deg of one box's length, so
+    inside it; and a triangle with its corners inside the disc is inside it
+    too. The ends stand past the disc by at most r (sqrt(1 + sin^2(90 deg /
+    n)) - 1): 1.36 mm at r 19.2 mm and n 4. Rounded outward, in each box's
+    own turned frame.
+    """
+    lo, hi = pts.min(axis=0), pts.max(axis=0)
+    centre = (lo + hi) / 2.0
+    i, j = [k for k in range(3) if k != axis]
+    reach = float(np.hypot(pts[:, i] - centre[i], pts[:, j] - centre[j]).max())
+    width = reach * np.sin(np.pi / (2 * n))
+    out = []
+    for m in range(n):
+        angle = m * np.pi / n
+        rpy = [0.0, 0.0, 0.0]
+        rpy[axis] = float(angle)
+        mid = turn(rpy).T @ centre
+        size = np.zeros(3)
+        size[i], size[j], size[axis] = reach, width, (hi[axis] - lo[axis]) / 2.0
+        # Turned about `axis`, the box's own i and j are the turned ones.
+        lo_m, hi_m = mid - size, mid + size
+        lo_m[axis], hi_m[axis] = lo[axis], hi[axis]
+        out.append((np.floor(lo_m / GRID) * GRID, np.ceil(hi_m / GRID) * GRID, tuple(rpy)))
+    return out
+
+
+def turn(rpy):
+    """Return the rotation matrix of (roll, pitch, yaw), as a URDF origin's rpy."""
+    r, p, y = rpy
+    cr, sr, cp, sp, cy, sy = np.cos(r), np.sin(r), np.cos(p), np.sin(p), np.cos(y), np.sin(y)
+    return np.array([[cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+                     [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+                     [-sp, cp * sr, cp * cr]])
 
 
 def _best_cut(tri):
@@ -165,9 +268,10 @@ def clip(tri, axis, cut, below):
 
 
 def inside(points, boxes, tol=1e-9):
-    """Whether each point (n, 3) is inside at least one (lo, hi) box."""
+    """Whether each point (n, 3) is inside at least one (lo, hi, rpy) box."""
     points = np.asarray(points, dtype=float)
     hit = np.zeros(len(points), dtype=bool)
-    for lo, hi in boxes:
-        hit |= np.all((points >= np.asarray(lo) - tol) & (points <= np.asarray(hi) + tol), axis=1)
+    for lo, hi, rpy in boxes:
+        local = points @ turn(rpy)
+        hit |= np.all((local >= np.asarray(lo) - tol) & (local <= np.asarray(hi) + tol), axis=1)
     return hit

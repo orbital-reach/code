@@ -59,6 +59,15 @@
     </xacro:if>
   </xacro:macro>
 
+  <!-- One of the YAML's collision cylinders, named as the boxes are, along
+       the link's z: a URDF cylinder's own axis. -->
+  <xacro:macro name="arm_end_cylinder" params="cyl name">
+    <collision name="${name}">
+      <origin xyz="${cyl['xyz'][0]} ${cyl['xyz'][1]} ${cyl['xyz'][2]}" rpy="0 0 0"/>
+      <geometry><cylinder radius="${cyl['radius']}" length="${cyl['length']}"/></geometry>
+    </collision>
+  </xacro:macro>
+
   <xacro:macro name="arducam_flange" params="parent id:='wrist'">
     <link name="${id}_camera_mount_base">
       <visual>
@@ -70,7 +79,7 @@
         <material name="flashlight_metal"><color rgba="0.62 0.63 0.66 1.0"/></material>
       </visual>
       <xacro:arm_end_box box="${cf['collision_boxes']['plate']}" name="plate"/>
-      <xacro:arm_end_box box="${cf['collision_boxes']['flashlight']}" name="flashlight"/>
+      <xacro:arm_end_cylinder cyl="${cf['collision_cylinders']['flashlight']}" name="flashlight"/>
       <xacro:arm_end_box box="${cf['collision_boxes']['cable_relief']}" name="cable_relief"/>
       <xacro:arm_end_box box="${cf['collision_boxes']['cable_clamp']}" name="cable_clamp"/>
       <xacro:arm_end_box box="${cf['collision_boxes']['camera']}" name="camera"/>

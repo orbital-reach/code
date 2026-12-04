@@ -424,6 +424,14 @@ BODY_SKIN = 1e-3
 # not a part another can be moved into.
 SELF_ALWAYS_SAMPLES = 200
 
+# Boxes the self check tests a URDF cylinder as: a star of thin ones turned
+# about its axis (mesh_boxes.star_boxes), which stands at most r (sqrt(1 +
+# sin^2(90 deg / n)) - 1) past it, 0.9 mm on the flashlight's 12.7 mm, where
+# its square box stood 5.3 mm (2026-12-04). The walls test keeps the
+# cylinder's box: the walls are flat, and the box's corners are what reach
+# them first.
+SELF_CYLINDER_STAR = 4
+
 # m - how far the EE box clamp has to move a candidate target before that
 # counts as the enclosure refusing the move, for /arm_teleop/blocked. Not
 # zero, because a HEAD-mode step is rotated through the control frame and can
@@ -1144,9 +1152,16 @@ def default_mesh_boxes_file():
 
 
 def load_mesh_boxes(path):
-    """{mesh URI: [(lo, hi), ...]} from a self_collision_boxes.yaml (mesh_boxes.py)."""
+    """
+    {mesh URI: [(lo, hi, rpy), ...]} from a self_collision_boxes.yaml (mesh_boxes.py).
+
+    A box with no rpy is square to the mesh's axes; one with it, a star's
+    (mesh_boxes.star_boxes), holds the points p with R(rpy)^T p between
+    its min and max.
+    """
     data = yaml.safe_load(Path(path).read_text(encoding='utf-8'))
-    return {uri: [(list(box['min']), list(box['max'])) for box in boxes]
+    return {uri: [(list(box['min']), list(box['max']), tuple(box.get('rpy', (0.0, 0.0, 0.0))))
+                  for box in boxes]
             for uri, boxes in data['self_collision_boxes'].items()}
 
 
@@ -1290,11 +1305,15 @@ class LinkHull:
         """
         Return a link's collision elements as (label, origin, half extents).
 
-        Cached per link. A cylinder or a sphere stands as its bounding box.
-        The label is the link's name, or with several elements the element's
-        own name after it ("wrist_camera_mount_base:cable_relief"), or its
-        place in the link when it has none.
+        A cylinder or a sphere stands as its bounding box. The label is the
+        link's name, or with several elements the element's own name after
+        it ("wrist_camera_mount_base:cable_relief"), or its place in the
+        link when it has none.
         """
+        return [(label, origin, half) for label, origin, half, _ in self._local_shapes(link_name)]
+
+    def _local_shapes(self, link_name):
+        """_local_boxes, each with its URDF geometry after it. Cached per link."""
         if link_name in self._local:
             return self._local[link_name]
         mine = []
@@ -1318,7 +1337,7 @@ class LinkHull:
                 label = link_name
             else:
                 label = f'{link_name}:{(given[i] if i < len(given) else None) or i}'
-            mine.append((label, origin, half))
+            mine.append((label, origin, half, g))
         self._local[link_name] = mine
         return mine
 
@@ -1333,19 +1352,32 @@ class LinkHull:
         meshes = [v for v in self._links[link_name].visuals
                   if getattr(v.geometry, 'filename', None)]
         if not meshes or any(v.geometry.filename not in self._mesh_boxes for v in meshes):
-            return self._local_boxes(link_name)
+            out = []
+            for label, origin, half, g in self._local_shapes(link_name):
+                if hasattr(g, 'length'):            # a cylinder: a star (SELF_CYLINDER_STAR)
+                    n = SELF_CYLINDER_STAR
+                    star = [g.radius, g.radius * math.sin(math.pi / (2 * n)), g.length / 2.0]
+                    turns = (kdl.Frame(kdl.Rotation.RotZ(m * math.pi / n)) for m in range(n))
+                    out.extend((label, origin * turn, star) for turn in turns)
+                else:
+                    out.append((label, origin, half))
+            return out
         out = []
         for v in meshes:
             scale = np.asarray(getattr(v.geometry, 'scale', None) or [1.0, 1.0, 1.0])
             xyz = v.origin.xyz if v.origin and v.origin.xyz else [0.0] * 3
             rpy = v.origin.rpy if v.origin and v.origin.rpy else [0.0] * 3
             visual = kdl.Frame(kdl.Rotation.RPY(*rpy), kdl.Vector(*xyz))
-            for lo, hi in self._mesh_boxes[v.geometry.filename]:
+            for lo, hi, turn in self._mesh_boxes[v.geometry.filename]:
+                if any(turn) and len(set(scale)) > 1:
+                    raise ValueError(
+                        f'{link_name}: a turned mesh box cannot follow the '
+                        f'uneven scale {list(scale)} of {v.geometry.filename}')
                 lo, hi = np.asarray(lo, dtype=float) * scale, np.asarray(hi, dtype=float) * scale
                 lo, hi = np.minimum(lo, hi), np.maximum(lo, hi)
                 centre = (lo + hi) / 2.0
-                out.append((link_name, visual * kdl.Frame(kdl.Vector(*centre)),
-                            list((hi - lo) / 2.0)))
+                out.append((link_name, visual * kdl.Frame(kdl.Rotation.RPY(*turn))
+                            * kdl.Frame(kdl.Vector(*centre)), list((hi - lo) / 2.0)))
         if link_name not in self.mesh_box_links:
             self.mesh_box_links.append(link_name)
         return out

@@ -3,7 +3,8 @@
 Write the boxes teleop's self check uses for the myCobot's own links.
 
 Two boxes around each mesh in arm_description/meshes/mycobot_280/, in the
-mesh's own frame (arm_teleop.mesh_boxes), keyed by the mesh's package URI as
+mesh's own frame (arm_teleop.mesh_boxes), a round part of a mesh in
+mesh_boxes.STARS as a star of turned boxes, keyed by the mesh's package URI as
 the description names it, into src/arm_teleop/config/self_collision_boxes.yaml.
 Teleop places them by the link's <visual> origin, so they follow the mesh
 wherever the description puts it.
@@ -32,7 +33,10 @@ HEADER = """\
 # for the myCobot's own links, in place of their collision boxes, which are
 # not where the meshes are (docs/arm-end.md s7). Two boxes around each mesh,
 # in the mesh's own frame, metres, rounded outward to 0.1 mm; teleop places
-# them by the link's <visual> origin. The walls guard does not read this file.
+# them by the link's <visual> origin. A box with an rpy is turned by it (the
+# points p with R(rpy)^T p between min and max): a star of them holds a round
+# part, link4's joint-5 housing (mesh_boxes.STARS, 2026-12-04). The walls
+# guard does not read this file.
 #
 # WRITTEN BY scripts/self_collision_boxes.py from the meshes: run it again
 # after a mesh changes, never edit by hand. test_self_collision.py checks
@@ -44,9 +48,10 @@ def boxes():
     out = {}
     for path in sorted(MESHES.glob('*.dae')):
         uri = f'package://arm_description/meshes/mycobot_280/{path.name}'
-        out[uri] = [{'min': [round(float(v), 4) for v in lo],
-                     'max': [round(float(v), 4) for v in hi]}
-                    for lo, hi in mesh_boxes.mesh_boxes(*mesh_boxes.read_mesh(path))]
+        out[uri] = [dict({'min': [round(float(v), 4) for v in lo],
+                          'max': [round(float(v), 4) for v in hi]},
+                         **({'rpy': [round(float(v), 12) for v in rpy]} if any(rpy) else {}))
+                    for lo, hi, rpy in mesh_boxes.boxes_for(path)]
     return {'self_collision_boxes': out}
 
 

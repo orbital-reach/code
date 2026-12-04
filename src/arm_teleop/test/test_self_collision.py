@@ -20,6 +20,7 @@ from arm_teleop import mesh_boxes
 from arm_teleop.cartesian_teleop import (
     BODY_SKIN, build_chain, CartesianTeleop, collision_names, default_mesh_boxes_file,
     HOME_INTO_ITSELF, JOINT_LIMIT_MARGIN, LinkHull, load_mesh_boxes, MODE_JOINT_EDIT,
+    SELF_CYLINDER_STAR,
 )
 import numpy as np
 import PyKDL as kdl
@@ -34,6 +35,7 @@ import yaml
 SHARE = pathlib.Path(get_package_share_directory('arm_description'))
 SRC = pathlib.Path(__file__).resolve().parents[2]
 MESHES = SRC / 'arm_description' / 'meshes' / 'mycobot_280'
+ARM_END = SRC / 'arm_description' / 'meshes' / 'arm_end'
 BOXES_FILE = SRC / 'arm_teleop' / 'config' / 'self_collision_boxes.yaml'
 ARM_LINKS = ['base_link', 'link1', 'link2', 'link3', 'link4', 'link5', 'link6']
 # Joints 1-4 near the operator's own homes (rest_poses.yaml on the station,
@@ -153,7 +155,7 @@ def test_the_margin_grows_every_box_all_round():
 
 # --- the boxes around the meshes ---------------------------------------------
 
-def test_each_mesh_is_held_whole_by_its_two_boxes():
+def test_each_mesh_is_held_whole_by_its_boxes():
     """Every vertex, and points across every triangle, inside one of its boxes."""
     table = load_mesh_boxes(BOXES_FILE)
     rng = np.random.default_rng(0)
@@ -161,7 +163,8 @@ def test_each_mesh_is_held_whole_by_its_two_boxes():
     assert len(paths) == 7
     for path in paths:
         boxes = table[f'package://arm_description/meshes/mycobot_280/{path.name}']
-        assert len(boxes) == 2, path.name
+        # Two each; link4's joint-5 housing is a star of four (mesh_boxes.STARS).
+        assert len(boxes) == (5 if path.name == 'link4.dae' else 2), path.name
         vertices, triangles = mesh_boxes.read_mesh(path)
         tri = vertices[triangles]
         across = np.einsum('nk,nkc->nc', rng.dirichlet([1, 1, 1], size=len(tri)), tri)
@@ -173,8 +176,9 @@ def test_the_boxes_file_is_what_the_meshes_give():
     """scripts/self_collision_boxes.py --check, in the suite."""
     table = load_mesh_boxes(BOXES_FILE)
     for path in sorted(MESHES.glob('*.dae')):
-        got = mesh_boxes.mesh_boxes(*mesh_boxes.read_mesh(path))
+        got = mesh_boxes.boxes_for(path)
         want = table[f'package://arm_description/meshes/mycobot_280/{path.name}']
+        assert len(got) == len(want), path.name
         np.testing.assert_allclose([np.concatenate(b) for b in got],
                                    [np.concatenate(b) for b in want], rtol=0, atol=1e-9)
 
@@ -182,9 +186,122 @@ def test_the_boxes_file_is_what_the_meshes_give():
 def test_the_boxes_are_rounded_outward():
     corners = np.array([[0.00001, 0.0, 0.0], [0.01999, 0.01, 0.01], [0.0, 0.02, 0.0]])
     boxes = mesh_boxes.mesh_boxes(corners, np.array([[0, 1, 2]]))
-    assert min(lo[0] for lo, _ in boxes) <= 0.00001
-    assert max(hi[0] for _, hi in boxes) >= 0.01999
+    assert min(lo[0] for lo, _, _ in boxes) <= 0.00001
+    assert max(hi[0] for _, hi, _ in boxes) >= 0.01999
     assert mesh_boxes.inside(corners, boxes, tol=0.0).all()
+
+
+def disc(r, centre, z, n=3600):
+    """Points filling a disc about z and round its rim, at each height in `z`."""
+    a = np.linspace(0.0, 2 * math.pi, n, endpoint=False)
+    out = [np.c_[centre[0] + f * r * np.cos(a), centre[1] + f * r * np.sin(a), np.full(n, h)]
+           for h in z for f in (0.3, 0.7, 1.0)]
+    return np.concatenate(out)
+
+
+@pytest.mark.parametrize('n', [3, 4, 6])
+def test_a_star_holds_a_disc_and_stands_past_it_no_more_than_its_formula(n):
+    """
+    A star of n boxes (mesh_boxes.star_boxes) holds a disc.
+
+    Turned about the disc's axis, they stand past it r (sqrt(1 +
+    sin^2(90/n)) - 1) at most, and the grid's rounding.
+    """
+    r, centre = 0.0192, (0.001, -0.0334)
+    pts = disc(r, centre, (-0.0366, -0.03, -0.0208))
+    boxes = mesh_boxes.star_boxes(pts, 2, n)
+    assert len(boxes) == n
+    assert mesh_boxes.inside(pts, boxes).all()
+    far = max(math.hypot(*(mesh_boxes.turn(rpy) @ [x, y, lo[2]] - [centre[0], centre[1], 0])[:2])
+              for lo, hi, rpy in boxes for x in (lo[0], hi[0]) for y in (lo[1], hi[1]))
+    bound = r * math.sqrt(1 + math.sin(math.pi / (2 * n)) ** 2) + 2 * mesh_boxes.GRID
+    assert r < far <= bound, (far, bound)
+
+
+def test_a_square_is_not_taken_for_round_and_a_disc_is_about_its_own_axis():
+    square = np.array([[x, y, z] for x in (-0.02, 0.02) for y in (-0.02, 0.02) for z in (0, 0.01)])
+    assert mesh_boxes.round_axis(square) is None
+    assert mesh_boxes.round_axis(disc(0.02, (0.0, 0.0), (0.0, 0.01))) == 2
+
+
+def test_only_link4s_joint5_housing_is_boxed_as_a_star():
+    """Three turned boxes (the fourth is square to the mesh) on link4, none elsewhere."""
+    table = load_mesh_boxes(BOXES_FILE)
+    turned = {uri: sum(any(rpy) for _, _, rpy in boxes) for uri, boxes in table.items()}
+    assert turned == {uri: (3 if uri.endswith('/link4.dae') else 0) for uri in table}
+
+
+def test_the_hull_places_link4s_turned_boxes_round_its_mesh(xml, arm_hull):
+    """The hull turns each star box by its rpy: link4's mesh, placed by its visual, inside them."""
+    hull = arm_hull[2]
+    vis = next(v for v in URDF.from_xml_string(xml).link_map['link4'].visuals
+               if getattr(v.geometry, 'filename', None))
+    v, _ = mesh_boxes.read_mesh(MESHES / 'link4.dae')
+    place = kdl.Frame(kdl.Rotation.RPY(*vis.origin.rpy), kdl.Vector(*vis.origin.xyz))
+    pts = [place * kdl.Vector(*p) for p in v]
+    held = np.zeros(len(pts), dtype=bool)
+    boxes = hull._self_local_boxes('link4')
+    assert len(boxes) == 5
+    for _, origin, half in boxes:
+        inv = origin.Inverse()
+        local = np.array([list(inv * p) for p in pts])
+        held |= np.all(np.abs(local) <= np.asarray(half) + 1e-9, axis=1)
+    assert held.all(), int((~held).sum())
+
+
+def test_the_flashlight_is_a_cylinder_its_star_holds(xml, arm_hull):
+    """
+    The self check tests it as SELF_CYLINDER_STAR boxes, and the walls as its box.
+
+    Every vertex of flashlight.stl inside one of the star's boxes, which
+    reach no more than 0.9 mm past the cylinder where its old 25.4 mm cube
+    reached 5.3 mm.
+    """
+    hull = arm_hull[2]
+    assert sum(label == 'wrist_camera_mount_base:flashlight'
+               for label in hull.box_labels) == SELF_CYLINDER_STAR
+    walls = [h for label, _, h in hull._local_boxes('wrist_camera_mount_base')
+             if label.endswith(':flashlight')]
+    assert walls == [pytest.approx([0.01271, 0.01271, 0.01271])]
+    stars = [(origin, half)
+             for label, origin, half in hull._self_local_boxes('wrist_camera_mount_base')
+             if label.endswith(':flashlight')]
+    v, _ = mesh_boxes.read_mesh(ARM_END / 'flashlight.stl')
+    held = np.zeros(len(v), dtype=bool)
+    far = 0.0
+    for origin, half in stars:
+        inv = origin.Inverse()
+        local = np.array([list(inv * kdl.Vector(*p)) for p in v])
+        held |= np.all(np.abs(local) <= np.asarray(half) + 1e-12, axis=1)
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                corner = origin * kdl.Vector(sx * half[0], sy * half[1], 0.0)
+                far = max(far, math.hypot(corner[0] + 0.025226, corner[1] - 0.025226))
+    assert held.all(), v[~held]
+    assert far - 0.01271 <= 0.0009, far
+
+
+@pytest.mark.parametrize('j6', [-60.0, -45.0, -30.0])
+def test_turning_the_wrist_past_the_flashlight_is_not_held(arm_hull, j6):
+    """
+    The operator's holds, 2026-12-04: link4 "into" the flashlight, the meshes 6 mm apart.
+
+    Joint 5 swept with the rest of the arm at ARM. link4's joint-5 housing
+    (a disc) and the flashlight (a cylinder) pass no nearer than 5.97 mm
+    (docs/arm-end.md s7), and their square boxes overlapped at 32 to 43 of
+    these 61 steps, up to 2.31 mm. Every pair of their boxes is read, not
+    only the deepest pair, which the plate's can hide. As stars they stay
+    apart, and come within 5 mm, so the sweep does pass close by.
+    """
+    _, fk, hull, _, _ = arm_hull
+    labels = hull.box_labels
+    pairs = np.array([p for p in hull.self_pairs
+                      if {labels[p[0]], labels[p[1]]}
+                      == {'link4', 'wrist_camera_mount_base:flashlight'}])
+    assert len(pairs) == 5 * SELF_CYLINDER_STAR, len(pairs)
+    poses = (jnt(ARM + [math.radians(deg), math.radians(j6)]) for deg in range(-150, 151, 5))
+    deepest = max(hull._pair_depths(hull._frames(fk, q), pairs, 0.0).max() for q in poses)
+    assert -0.005 < deepest <= 0.0, deepest
 
 
 def test_the_installed_file_is_the_one_teleop_finds():
@@ -198,7 +315,7 @@ def test_the_installed_file_is_the_one_teleop_finds():
 def test_the_arms_own_links_are_tested_as_their_meshes_boxes(arm_hull):
     hull = arm_hull[2]
     assert sorted(hull.mesh_box_links) == ARM_LINKS
-    assert sum(label == 'link4' for label in hull.box_labels) == 2
+    assert sum(label == 'link4' for label in hull.box_labels) == 5
 
 
 def test_the_plates_boxes_are_named_from_the_urdf(arm_hull):
