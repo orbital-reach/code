@@ -324,3 +324,12 @@ wiring:
       J: OR3.QC          # J, beside switch 6
       I: OR3.QD          # I, beside switch 5
       H: OR3.QE          # H, beside switch 4
+    # The three 4-digit 7-segment displays, one MAX7219 each, chained from
+    # the Pi's GPIO 10 (MAX1 first), as the teammate's diagram numbers them.
+    # Each chip's display found by panel_display_check.sh on 2026-12-04,
+    # named by the user from the panel's labels (control-panel.md s24).
+    display_chain: [MAX1, MAX2, MAX3]
+    displays:
+      speed: MAX1        # "speed"
+      mission: MAX2      # "period in mission"
+      time: MAX3         # "current time"

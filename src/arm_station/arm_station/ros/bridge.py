@@ -25,6 +25,7 @@ from arm_interfaces.msg import (ArmContact, AssistPlan, AssistState, AssistWaypo
                                 LightScene, ObjectsInView, SceneObjects, TagDetections)
 from arm_station.cameras import registry as camera_registry
 from arm_station.assist import waypoints as assist_plan
+from arm_station.panel import displays as panel_displays
 from arm_station.panel import startup as panel_startup
 try:
     from arm_interfaces.msg import PanelLights
@@ -32,6 +33,12 @@ except ImportError:
     # An arm_interfaces built before D-072 (2026-11-18): the panel's lights
     # go dark, and the rest of the station runs. colcon build it.
     PanelLights = None
+try:
+    from arm_interfaces.msg import MissionClock
+except ImportError:
+    # An arm_interfaces built before the panel's displays (2026-12-04): the
+    # mission display stays blank, and the rest runs. colcon build it.
+    MissionClock = None
 from arm_station.cameras import tags as tag_views
 from arm_station.cameras import things as thing_views
 from arm_station.cameras.scene import SIM_SCENE_TOPIC
@@ -285,6 +292,7 @@ class StationBridge(QObject):
         self._node = None
         self._executor = None
         self._panel_lights_pub = None
+        self._mission_clock_pub = None
         # The arm's joints and its rest pose, by name, for at_rest() (D-072).
         # Written on ROS's thread, read on Qt's: each is replaced whole.
         self._joints = {}
@@ -570,6 +578,10 @@ class StationBridge(QObject):
         else:
             print('station: arm_interfaces has no PanelLights; build it, or the '
                   'control panel\'s lights stay dark')
+        # The mission display's clock (control-panel.md s24), latched too.
+        if MissionClock is not None:
+            self._mission_clock_pub = self._node.create_publisher(
+                MissionClock, panel_displays.MISSION_CLOCK_TOPIC, LATCHED)
         # The open mission's simulation scene (D-038). LATCHED, like the
         # song: it is state, and a twin started later has to find it.
         self._sim_scene_pub = self._node.create_publisher(String, SIM_SCENE_TOPIC, LATCHED)
@@ -1043,6 +1055,19 @@ class StationBridge(QObject):
         msg.name = names
         msg.pattern = [panel_startup.PATTERN_CODES.get(lights[n], 0) for n in names]
         self._panel_lights_pub.publish(msg)
+
+    def publish_mission_clock(self, running: bool, seconds: float, stamp: float) -> None:
+        """The mission display's clock (panel/displays.py's MissionTimer):
+        `seconds` was the mission's time at `stamp`, by the wall clock."""
+        if self._node is None or self._mission_clock_pub is None:
+            return
+        msg = MissionClock()
+        whole = int(stamp)
+        msg.stamp.sec = whole
+        msg.stamp.nanosec = min(int((stamp - whole) * 1e9), 999_999_999)
+        msg.running = bool(running)
+        msg.seconds = float(seconds)
+        self._mission_clock_pub.publish(msg)
 
     def publish_attention(self, wanted: bool) -> None:
         """Whether a finished mission is calling the teacher (D-034)."""

@@ -575,6 +575,11 @@ earlier): `help_on(` expected 4 in `panel/startup.py` and there 3, its
 miscount, behind an `assert n == 4, n` that printed the 3. And
 `rig.help(` 11 for 10, renaming a method in the session's own new tests,
 stopped the same way: a plain miscount.
+Three on 2026-12-04 (the 7-segment displays), all stopped before
+writing (`git diff --stat` empty, or for the second `grep -c` of the
+name 0): `display_chips` 6 for 5
+in `wiring.py`, `displays_out` 15 for 12 in `panel/node.py`, and
+`shown_displays` 7 for 5 in `panel_sender.py`. Plain miscounts.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 

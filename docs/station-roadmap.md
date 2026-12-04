@@ -2751,6 +2751,25 @@ the panel was rewired again since s12.
 - [ ] The station's start of the sender reads the ADC on bus 1 (s12)
 - [ ] The new map flown through the station, from the icon
 
+**The three 7-segment displays, 2026-12-04 (`control-panel.md` s24):**
+the teammate's MAX7219s, wired to s10's plan.
+- [x] A display check (`scripts/panel_display_check.sh`), run on the
+  panel: every chip lights; MAX 1 is the speed, MAX 2 the mission, MAX 3
+  the time, in `panel.yaml`
+- [x] The station draws them: the time, the mission's clock
+  (`/station/mission_clock`, the GUI's), the gripper's speed from TF, as
+  DISPLAYS lines from `panel_driver`; the sender drives the chips with
+  `--displays 3` (`test_panel_displays.py`, a real driver against a fake
+  panel)
+- [ ] Built on the OptiPlex (`arm_interfaces`, `arm_station`), and the
+  keeper restarted
+- [ ] The new sender and unit on the panel's Pi, and the three seen
+  through a mission
+- [ ] The longest display write on the Pi (its STATUS line), and the
+  knob's missed steps with the displays on
+- [ ] The mission display's dots, and one segment each of the speed
+  display's 4 and 7, dark in the check (the user: a note for now)
+
 **No longer waiting** (2026-10-15): the head lock holds since 87c2bc1 ("A
 lock holds" above). What that means for a switch that re-sends it is in
 `control-panel.md` s3, the head switch's row.
@@ -2796,8 +2815,9 @@ demo laptop; nothing wired or run on the OptiPlex or the panel's Pi.
 - [ ] Switch 1 on GPIO 3 after the ADC has moved; every switch re-checked
 - [ ] A light checker, and `wiring: outputs:` corrected from it
 - [ ] Each switch and light tried on the panel, s11's order
-- [ ] The displays; the volume and flashlight sliders; the knobs as
-  "master"; MISSION LOG lines for the switches
+- [ ] The displays (built 2026-12-04, s24, not yet on the Pi); the volume
+  and flashlight sliders; the knobs as "master"; MISSION LOG lines for
+  the switches
 
 **SCREEN MODE, 2026-11-21 (D-079, `control-panel.md` s13):** switch 6
 drives the screen with the arm frozen, and plays Exploration Descent.
@@ -2828,7 +2848,9 @@ A panel without a panel:
   section 6's STATE lines (D-047, 2026-10-23); tested against a local
   server and run against the real panel
 - [ ] The SHOW lines: the station telling the panel its lights and displays.
-  **The lights done 2026-11-18 as LIGHTS lines (D-072)**; the displays not
+  **The lights done 2026-11-18 as LIGHTS lines (D-072)**; the displays
+  built 2026-12-04 as DISPLAYS lines (`control-panel.md` s24), not yet on
+  the panel's Pi
 - [ ] A desk window of switches, sliders and sticks that stands in for the
   panel, so it can be tried before the hardware exists
 - [x] `resources/gamepads/panel.yaml` (D-047): the wiring and the GUI's

@@ -23,10 +23,13 @@ which sends this file over `ssh -t` and keeps a log on that side. Each
 pattern stays up until somebody answers, so nothing depends on timing.
 Ctrl+C or `q` stops it, dark.
 
-It drives GPIO 8, 10 and 11 only. Nothing else of the station's uses them
-(panel_sender.py drives 17, 18, 22 and 27 for the lights and reads 23-25),
-so the sender can stay running beside it. Nothing comes back from the
-displays: the last chip's DOUT goes nowhere, so the only check is a look.
+It drives GPIO 8, 10 and 11 only, so panel_sender.py can stay running
+beside it unless it was started with --displays, which drives the same
+three: then `sudo systemctl stop panel-sender` first, and `start` after.
+Each pattern goes down the chain as the sender's does (the same edges, in
+the same order: test_panel_displays.py holds the two together). Nothing
+comes back from the displays: the last chip's DOUT goes nowhere, so the
+only check is a look.
 
 Every chip starts in shutdown, blank (datasheet), and may wake with any
 settings at all (s12: one display showed gibberish before anything had sent

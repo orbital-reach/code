@@ -136,6 +136,7 @@ the twin's views (`docs/assisted-mode.md` s8).
 | `/station/gamepad/joy` | `sensor_msgs/Joy` (6 axes, 21 buttons on the F310) | sensor data (best-effort) | `game_controller_node`, started by `run_station.sh` |
 | `/station/panel/joy` | `sensor_msgs/Joy` (9 axes, 27 buttons, named by `resources/gamepads/panel.yaml`; the startup switches `switch_1`-`switch_6` among them since D-072) | sensor data (best-effort) | `panel_driver`, started by `run_station.sh` where `~/.config/arm_station/panel.toml` exists (D-047); or `panel_keeper`, the same program started with the desktop session, which `run_station.sh` then leaves it to (D-072) |
 | `/station/panel/lights` | `arm_interfaces/PanelLights` (each light's name and `OFF`, `ON`, `SLOW`, `BLINK` or `FAST`) | transient-local, depth 1 | the GUI (D-072, `panel/startup.py`); `panel_driver` or `panel_keeper` sends it to the panel's Pi, and shows its own lights while nothing publishes it |
+| `/station/mission_clock` | `arm_interfaces/MissionClock` (a wall-clock `stamp`, `running`, and `seconds`, the mission's time at the stamp) | transient-local, depth 1 | the GUI (2026-12-04, `panel/displays.py`'s `MissionTimer`): START MISSION starts it, MISSION ACCOMPLISHED or the mission list stops it, and it holds until the next START MISSION. `panel_driver` or `panel_keeper` draws it on the panel's mission display, blank while nothing publishes it (`control-panel.md` s24) |
 | `/station/code/joy` | `sensor_msgs/Joy` (4 axes, 11 buttons, named by `resources/gamepads/code.yaml`; button 10, the invisible walls block, since 2026-10-29) | sensor data (best-effort), 20 Hz | `block_bridge`, started by `run_station.sh` (D-050) |
 | `/station/code/enabled` | `std_msgs/Bool` (true = BLOCK CODE on) | transient-local, depth 1 | the GUI (D-050); `block_bridge` lets no program drive without it; `twin_scene` starts a scene with the numbered grid on and the walls not drawn while it is true (2026-10-30) |
 | `/station/code/typing` | `std_msgs/Bool` (true = block code may say typed words) | transient-local, depth 1 | the GUI's Options switch, behind the PIN (D-068); false at every GUI start, never kept. Without it `block_bridge` says only `say_words.toml`'s phrases; with it, typed words its filter passes |
@@ -252,7 +253,12 @@ link from the Pi is not ROS: `docs/control-panel.md` s9 has its lines.
 `/station/panel/lights`; the driver turns that into the line its Pi reads,
 `LIGHTS out=` and one character per 74HC595 output, OR1's QA first (`0`
 off, `1` on, `s` slow, `b` blink, `f` fast), on each change and twice a
-second, and the Pi does the blinking. Switch 1 is on the Pi's own wake pin,
+second, and the Pi does the blinking. The three 7-segment displays go the
+same way (2026-12-04, `control-panel.md` s24): `DISPLAYS seg=` and one
+hex byte a digit in the MAX7219s' own segment order, MAX 1's leftmost
+first; the driver draws the digits (the time, `/station/mission_clock`,
+the gripper's speed from TF), and the Pi shows dashes after 2 s
+without a line. Switch 1 is on the Pi's own wake pin,
 not a chip: with `--wake-pin` its RAW line carries `wake=0` (on) or
 `wake=1`, and a line without it reads as switch 1 on. A sender from
 D-084 on adds `asked=0` or `asked=1` after it (switch 1 on with no

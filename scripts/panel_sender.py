@@ -58,6 +58,16 @@ Each is off unless asked for, so the station's own start over SSH (D-048,
   line for STATION_QUIET_S, it shows its own: `--boot-light`'s output
   blinking, the rest dark. Dark from power-on until then: the enable's
   pull-up.
+- `--displays 3`: the three 4-digit 7-segment displays, on MAX7219s
+  chained from GPIO 10 (data), 11 (clock) and 8 (load), through a
+  74HCT125 (docs/control-panel.md s10, s24). The station draws the digits
+  and sends `DISPLAYS seg=<hex>`, one byte a digit in the chips' own
+  segment order, MAX 1's leftmost digit first. With no DISPLAYS line for
+  STATION_QUIET_S, dashes; dark on the way out. Only the digit rows that
+  change are sent, and one register every DISP_REFRESH_STEP_S besides,
+  every setting and digit in turn: a chip a spike has upset comes right
+  within a second, and no write holds up the knob's scan for long. The
+  STATUS line says the longest write.
 - `--wake-mac 54:bf:...`: with switch 1 on and no station connected, a
   Wake-on-LAN packet every WOL_EVERY_S, for WOL_FOR_S.
 - `--halt`: with switch 1 off, halt this Pi once the station computer has
@@ -107,6 +117,17 @@ LIGHTS_RE = re.compile(r'^LIGHTS out=([01sbf]+)$')
 # 0.4 s: flashing at three a second and more can trigger seizures.
 BLINK_PERIOD_S = {'s': 2.0, 'b': 1.0, 'f': 0.4}
 STATION_QUIET_S = 2.0  # no LIGHTS line for this long: show our own
+
+# The displays (docs/control-panel.md s10, s24): MAX7219s chained from
+# GPIO 10, through a 74HCT125 at 5 V, four digits each.
+DISP_DATA, DISP_CLOCK, DISP_LOAD = 10, 11, 8
+DISP_DIGITS = 4
+DISPLAYS_RE = re.compile(r'^DISPLAYS seg=([0-9a-f]+)$')
+DISP_DASH = 0x01              # segment G alone: no station
+DISP_REFRESH_STEP_S = 0.1     # one register sent again this often, in turn
+# MAX7219 registers (datasheet, Table 2).
+MAX_DIGIT_0, MAX_DECODE, MAX_INTENSITY = 0x01, 0x09, 0x0A
+MAX_SCAN_LIMIT, MAX_SHUTDOWN, MAX_TEST = 0x0B, 0x0C, 0x0F
 WAKE_SETTLE_S = 0.5    # switch 1 counts once it has held this long
 WOL_EVERY_S = 10.0
 WOL_FOR_S = 600.0
@@ -262,6 +283,107 @@ def write_outputs(bits):
     GPIO.output(OUT_LATCH, 0)
 
 
+def displays_from(command, chips):
+    """The segments of a `DISPLAYS seg=` line, a list of DISP_DIGITS bytes
+    a chip, MAX 1 first; or None: not one, or not this panel's chips."""
+    match = DISPLAYS_RE.match(command.strip())
+    if match is None or len(match.group(1)) != 2 * DISP_DIGITS * chips:
+        return None
+    raw = bytes.fromhex(match.group(1))
+    return [list(raw[k * DISP_DIGITS:(k + 1) * DISP_DIGITS]) for k in range(chips)]
+
+
+def own_displays(chips):
+    """Dashes on every digit: the panel is up and no station is talking."""
+    return [[DISP_DASH] * DISP_DIGITS for _ in range(chips)]
+
+
+def write_chain(words):
+    """One 16-bit word to each MAX7219, words[0] to MAX 1. The chain is one
+    long shift register, so the last chip's word goes first, each most
+    significant bit first, and LOAD's rising edge latches them all."""
+    GPIO.output(DISP_LOAD, 0)
+    for word in reversed(words):
+        for bit in range(15, -1, -1):
+            GPIO.output(DISP_DATA, (word >> bit) & 1)
+            GPIO.output(DISP_CLOCK, 1)
+            GPIO.output(DISP_CLOCK, 0)
+    GPIO.output(DISP_LOAD, 1)
+
+
+def display_rows(segments, intensity):
+    """Every register, each as one write down the chain: the settings
+    first, then the digits. A chip may wake with any settings (s12: one
+    showed gibberish before anything had been sent), so all of them."""
+    chips = len(segments)
+    rows = [[(register << 8) | value] * chips
+            for register, value in ((MAX_TEST, 0), (MAX_DECODE, 0),
+                                    (MAX_SCAN_LIMIT, DISP_DIGITS - 1),
+                                    (MAX_INTENSITY, intensity), (MAX_SHUTDOWN, 1))]
+    rows += [[((MAX_DIGIT_0 + digit) << 8) | chip[digit] for chip in segments]
+             for digit in range(DISP_DIGITS)]
+    return rows
+
+
+def write_displays(segments, intensity):
+    for row in display_rows(segments, intensity):
+        write_chain(row)
+
+
+def write_changed_digits(segments, shown):
+    """Only the digit rows that differ from `shown`."""
+    for digit in range(DISP_DIGITS):
+        row = [chip[digit] for chip in segments]
+        if row != [chip[digit] for chip in shown]:
+            write_chain([((MAX_DIGIT_0 + digit) << 8) | b for b in row])
+
+
+def displays_dark(chips):
+    """Blank and asleep, as a chip is at power-on."""
+    write_chain([MAX_TEST << 8] * chips)
+    for digit in range(DISP_DIGITS):
+        write_chain([(MAX_DIGIT_0 + digit) << 8] * chips)
+    write_chain([MAX_SHUTDOWN << 8] * chips)
+
+
+class Displays:
+    """What the displays show, and what to write to them on each scan.
+
+    The station's digits while its DISPLAYS lines keep coming, dashes once
+    it has been quiet STATION_QUIET_S. Everything on the first write; after
+    that only the digit rows that change, and otherwise one register every
+    DISP_REFRESH_STEP_S, in turn.
+    """
+
+    def __init__(self, chips, intensity):
+        self.chips, self.intensity = chips, intensity
+        self.station, self.station_at = None, None
+        self.shown = None
+        self.next_refresh, self.row = 0.0, 0
+
+    def heard(self, segments, now):
+        self.station, self.station_at = segments, now
+
+    def step(self, now):
+        """Write what is due now; True if anything was written."""
+        fresh = self.station_at is not None and now - self.station_at < STATION_QUIET_S
+        segments = self.station if fresh else own_displays(self.chips)
+        wrote = True
+        if self.shown is None:
+            write_displays(segments, self.intensity)
+        elif segments != self.shown:
+            write_changed_digits(segments, self.shown)
+        elif now >= self.next_refresh:
+            rows = display_rows(segments, self.intensity)
+            write_chain(rows[self.row % len(rows)])
+            self.row += 1
+            self.next_refresh = now + DISP_REFRESH_STEP_S
+        else:
+            wrote = False
+        self.shown = segments
+        return wrote
+
+
 def magic_packet(mac):
     """Wake-on-LAN: six 0xFF, then the MAC sixteen times."""
     raw = bytes.fromhex(mac.replace(':', '').replace('-', ''))
@@ -398,6 +520,11 @@ def main():
     parser.add_argument('--wake-pin', type=int, help='switch 1, on GPIO 3 (D-072)')
     parser.add_argument('--outputs', type=int, default=0,
                         help='light outputs: 8 per 74HC595 on GPIO 17, 27, 22, 18')
+    parser.add_argument('--displays', type=int, default=0,
+                        help='7-segment displays: MAX7219s chained on GPIO 10, 11, 8')
+    parser.add_argument('--display-intensity', type=int, default=15,
+                        choices=range(16), metavar='0-15',
+                        help="the displays' brightness, the chips' 16 steps")
     parser.add_argument('--boot-light', type=int,
                         help='the output that blinks while no station is connected')
     parser.add_argument('--wake-mac', help="Wake-on-LAN to the station computer's MAC")
@@ -444,6 +571,11 @@ def main():
         GPIO.setup(OUT_DATA, GPIO.OUT, initial=GPIO.LOW)
         GPIO.setup(OUT_CLOCK, GPIO.OUT, initial=GPIO.LOW)
         GPIO.setup(OUT_LATCH, GPIO.OUT, initial=GPIO.LOW)
+    if args.displays:
+        # LOAD high while idle: its rising edge latches.
+        GPIO.setup(DISP_LOAD, GPIO.OUT, initial=GPIO.HIGH)
+        GPIO.setup(DISP_DATA, GPIO.OUT, initial=GPIO.LOW)
+        GPIO.setup(DISP_CLOCK, GPIO.OUT, initial=GPIO.LOW)
 
     bus = None
     client = None
@@ -477,6 +609,8 @@ def main():
         switch_on = wake is None or wake.level == 0
         station_lights, lights_at = None, None
         shown = None
+        displays = Displays(args.displays, args.display_intensity) if args.displays else None
+        disp_writes, disp_longest = 0, 0.0
         wol_until = now + WOL_FOR_S if switch_on else 0.0
         next_wol = now
         power = PowerDown() if args.halt else None
@@ -530,6 +664,12 @@ def main():
                     if shown is None:
                         GPIO.output(OUT_ENABLE, GPIO.LOW)
                     shown = bits
+
+            if displays is not None:
+                began = monotonic()
+                if displays.step(now):
+                    disp_writes += 1
+                    disp_longest = max(disp_longest, monotonic() - began)
 
             if wake is not None:
                 was_asked = asked_now
@@ -590,6 +730,9 @@ def main():
                         lit = lights_from(text, args.outputs) if args.outputs else None
                         if lit is not None:
                             station_lights, lights_at = lit, now
+                        drawn = displays_from(text, args.displays) if args.displays else None
+                        if drawn is not None:
+                            displays.heard(drawn, now)
                     level = None if wake is None else wake.level
                     said = None if wake is None else asked_now
                     line = format_line(seq, inputs.state, adc, encoder, level,
@@ -610,10 +753,14 @@ def main():
             if now >= next_status:
                 knob = ('' if encoder is None else
                         f', knob {encoder.count} steps, {encoder.missed} missed')
+                shows = ('' if not args.displays else
+                         f', displays {disp_writes} writes, longest {1000 * disp_longest:.1f} ms')
                 print(f'STATUS {scans / STATUS_EVERY_S:.0f} scans/s, {sent} lines sent, '
-                      f'client {"yes" if client is not None else "none"}{knob}', flush=True)
+                      f'client {"yes" if client is not None else "none"}{knob}{shows}',
+                      flush=True)
                 next_status = now + STATUS_EVERY_S
                 scans = sent = 0
+                disp_writes, disp_longest = 0, 0.0
 
             # Leaves the Pi 1's one core time for SSH and its desktop. The
             # scan rate that leaves is in the status line.
@@ -629,6 +776,9 @@ def main():
             write_outputs([0] * args.outputs)
             GPIO.output(OUT_ENABLE, GPIO.HIGH)
             pins += [OUT_DATA, OUT_CLOCK, OUT_LATCH, OUT_ENABLE]
+        if args.displays:
+            displays_dark(args.displays)
+            pins += [DISP_DATA, DISP_CLOCK, DISP_LOAD]
         if args.wake_pin is not None:
             pins.append(args.wake_pin)
         GPIO.cleanup(tuple(pins))

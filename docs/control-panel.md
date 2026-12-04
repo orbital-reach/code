@@ -30,6 +30,10 @@
 > **Section 22 (2026-12-04) is EMPIRICAL: every light's 595 output, lit
 > one at a time and named by the user; its map overtakes the plan of
 > 2026-11-18 in `panel.yaml`. The panel has no help light.**
+> **Section 24 (2026-12-04): the three 7-segment displays. Which chip
+> is which display is EMPIRICAL (a check run on the panel); the station
+> drawing them, and the Pi's sender driving them, are BUILT and tested
+> against a fake panel, not yet on the panel's Pi.**
 > **Section 13 (D-079, built 2026-11-22) is BUILT, tested offscreen, and
 > in `main`, so live at the station's next start: switch 6 is SCREEN MODE,
 > overtaking section 11's switch 6. Never run with the panel, and never
@@ -158,8 +162,8 @@ says: the switch puts its own mode back at once.
 | L4 door | Door open | `/station/door/state` (D-061): UNKNOWN while the arm is off, since the switch's board runs from the arm's plug | None |
 | L5 help | The help latch | The help latch | None |
 | Display 1 | The time of day | The host's clock | None |
-| Display 2 | Runs from the press of START MISSION; stops at MISSION ACCOMPLISHED or on going back to the mission list (user, 2026-10-15). Until the next START MISSION it shows that last time | Only inside the GUI today (`MissionPanel`'s `step_changed(0)`, `mission_completed`, `mission_closed`) | A mission start and stop on a typed topic: the long-planned `/station/mission_event`, never built |
-| Display 3 | The gripper's speed, in mm/s (user, 2026-10-15) | Nothing publishes it. The TF `base_link` to `tcp` has it | The `panel` node works it out from TF and smooths it. On the real arm `/joint_states` is the commanded pose, not a measurement (`mycobot_bridge.py`), so this is the commanded speed. For scale, full stick on Normal is 0.037 m/s by `cartesian_teleop`'s `linear_scale`: from code, not measured |
+| Display 2 | Runs from the press of START MISSION; stops at MISSION ACCOMPLISHED or on going back to the mission list (user, 2026-10-15). Until the next START MISSION it shows that last time | Only inside the GUI today (`MissionPanel`'s `step_changed(0)`, `mission_completed`, `mission_closed`) | A mission start and stop on a typed topic: the long-planned `/station/mission_event`, never built. **Built 2026-12-04 as `/station/mission_clock`** (s24) |
+| Display 3 | The gripper's speed, in mm/s (user, 2026-10-15) | Nothing publishes it. The TF `base_link` to `tcp` has it | The `panel` node works it out from TF and smooths it. On the real arm `/joint_states` is the commanded pose, not a measurement (`mycobot_bridge.py`), so this is the commanded speed. For scale, full stick on Normal is 0.037 m/s by `cartesian_teleop`'s `linear_scale`: from code, not measured. **Built 2026-12-04 in `panel_driver`** (s24) |
 
 ## 4. Who wins: the panel or the screen
 
@@ -4080,3 +4084,127 @@ asked.
 `run_station.sh` builds the workspace when `src/` has changed
 (`install_sync.py`), so at the station's first start after the merge,
 from switch 2 or the icon. A station already open keeps the old code.
+
+## 24. The displays: checked, and drawn by the station (BUILT 2026-12-04)
+
+The user, 2026-12-04: "can we do seven segment displays". The teammate had
+built and wired them to section 10's plan (her diagram's page 5: three
+MAX7219s on the output board, GPIO 10, 11 and 8 through a 74HCT125, each
+display on its own 12 pins); nothing had ever sent them anything (s12).
+
+### The check (EMPIRICAL, 2026-12-04)
+
+`scripts/panel_display_check.sh`, started by the user on the OptiPlex at
+17:28:20 (its log's name), showed each pattern from the panel's Pi, and
+the user typed what they saw
+(`/tmp/panel_display_check-20261204-172820.log` on the OptiPlex):
+
+| Step | Shown | The user typed |
+|---|---|---|
+| all off | every chip blank | (Enter: as asked) |
+| all on | display test, every segment | (Enter: as asked) |
+| MAX 1 | 1111, the others blank | speed |
+| MAX 2 | 2222, the others blank | period in mission |
+| MAX 3 | 3333, the others blank | current time |
+| 1234 | 1.2.3.4. on all three | period in mission missingdots. thats okay, just make a note for now. speed 4 is missing a segment, but thats okay. ignore for now, hjust make anote |
+| 5678 | 5678 on all three | 7 on speed is missing a segment. make a note, ignore for now |
+
+- **Each chip drives the display the panel's label names**: MAX 1 (first
+  in the chain, its DIN the Pi's) the speed, MAX 2 the mission's time,
+  MAX 3 the time of day. That is section 3's numbering backwards (its
+  display 1 is the time). `panel.yaml`'s `display_chain:` and `displays:`
+  hold it, and `test_panel_displays.py`'s `MEASURED_DISPLAYS`.
+- **Noted, not looked into** (the user: "ignore for now"): the mission
+  display's decimal points did not light in 1.2.3.4.; on the speed display
+  one segment of the 4 (its rightmost digit there) and one of the 7 (its
+  third digit in 5678) did not. Which segment, and whether every time,
+  was not asked. At the display test step before, the user pressed
+  Enter, which its prompt asked for when every segment was lit.
+- Until the mission display's dots light, its time reads ` 512` for 5:12.
+
+### What each shows, and how it gets there (BUILT, not yet on the Pi)
+
+What each shows is section 3's, the user's of 2026-10-15:
+
+| Display | Shows | From |
+|---|---|---|
+| time (MAX 3) | The time of day, 12-hour, the hours' last dot for the colon: ` 5.31` | The OptiPlex's clock, in `panel_driver` |
+| mission (MAX 2) | The mission's time, minutes and seconds the same way (` 5.12`; 99.59 at most): from START MISSION to MISSION ACCOMPLISHED or the mission list, then held until the next START MISSION. Back to the briefing and START MISSION again does not start it over. 0.00 before any mission; blank while no GUI runs | The GUI's `MissionTimer` (`panel/displays.py`), from the mission panel's signals, on `/station/mission_clock` (`arm_interfaces/MissionClock`, latched): the time at a wall-clock stamp, and whether it still runs |
+| speed (MAX 1) | The gripper tip's speed in mm/s, over the last 0.5 s; blank while no arm runs | TF, `base_link` to `tcp`, read by `panel_driver` 10 times a second. Both arms' `/joint_states` come from ros2_control at 100 Hz moving or not, so TF that stops is an arm that has gone. On the real arm TF is the commanded pose, so this is the commanded speed |
+
+- **Chosen here, not asked**: the 12-hour clock; 99.59 as the most; 0.00
+  before any mission; the speed's 10 reads a second, its 0.5 s window and
+  a new number at most 4 times a second (ESTIMATED, first choices); full
+  brightness (15 of the chips' 16 steps: the diagram's ISET resistors,
+  "30/68 kOhm", already give less current than the usual 10 kOhm).
+- **The panel stays dumb.** `panel_driver` (and `panel_keeper`, the same
+  program) draws the digits and sends `DISPLAYS seg=` with one byte a
+  digit in hex, in the chips' own segment order (DP A B C D E F G), MAX 1's
+  leftmost digit first, on each change and twice a second, beside the
+  LIGHTS line. `panel_sender.py --displays 3` shifts them into the chips.
+  With no DISPLAYS line for 2 s it shows dashes; stopped, it leaves them
+  dark.
+- **The Pi writes only the digit rows that change, and one register every
+  0.1 s besides, in turn**, so every setting and digit is sent again
+  within 0.9 s. A MAX7219 a spike has upset comes right on its own, and no
+  write holds up the scan that counts the knob for long. How long a write
+  takes on the Pi 3 B+ is not measured: the sender's STATUS line now says
+  the longest, every 10 s. Watch it, and the knob's missed steps
+  (`encmiss`), once it runs there.
+- **The check and the sender cannot run together any more** once the
+  sender has `--displays`: both drive GPIO 8, 10 and 11. Stop the sender
+  first (`sudo systemctl stop panel-sender`, then `start`).
+
+### Making it live
+
+1. **The OptiPlex builds `arm_interfaces` and `arm_station`**
+   (`MissionClock` is new). The icon does it at its next start (D-081);
+   by hand, `colcon build --packages-select arm_interfaces arm_station`.
+   A GUI without the new `arm_interfaces` says so in its terminal and
+   leaves the mission display blank; the rest runs.
+2. **`panel_keeper` restarts**: it is `panel_driver`. Reboot; not a logout
+   (s18).
+3. **The panel's Pi gets the new sender and unit** (`scripts/panel-sender.service`
+   now ends `--displays 3`). From the OptiPlex, the Pi's password at each
+   prompt, keeping the old two beside them:
+
+   ```bash
+   scp ~/arm_ws/scripts/panel_sender.py ~/arm_ws/scripts/panel-sender.service pi@192.168.0.73:/tmp/
+   ssh -t pi@192.168.0.73 'cp ~/arm_panel/panel_sender.py ~/arm_panel/panel_sender.py.pre-displays && cp /etc/systemd/system/panel-sender.service ~/arm_panel/panel-sender.service.pre-displays && cp /tmp/panel_sender.py ~/arm_panel/ && sudo cp /tmp/panel-sender.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl restart panel-sender && systemctl --no-pager status panel-sender | head -5'
+   ```
+
+   To undo: copy the two `.pre-displays` files back, `daemon-reload`, and
+   restart. What it should show, not yet seen: dashes on all three as
+   the sender starts, then the time once the station's driver connects.
+
+### Evidence (2026-12-04, the OptiPlex, the branch's worktree)
+
+- `test_panel_displays.py`: 58 passed, `arm_interfaces` built into the
+  worktree. Among them a real `panel_driver` against a fake panel on a
+  private domain, with the test publishing a stopped mission clock at
+  5:12 and TF moving at 37 mm/s: its DISPLAYS line read ` 5.12`, `  37`
+  and the time.
+- Eight breaks, each on a copy, each failing its own test. Seven on a
+  copy whose unbroken run passed 58: the chain shifted in the wrong order
+  (4 failed); the sender's refresh never sent; the driver sending no
+  DISPLAYS line; the driver with no TF; the speed not starting over on a
+  stamp that went back; a running mission not counting on; `speed` and
+  `time` swapped in `panel.yaml` (3 failed). The eighth, START MISSION
+  again restarting the clock, after the guard in the lessons below was
+  removed, against an unbroken run of the 57 tests other than the real
+  driver's.
+- The check script, before it was run, against a model of three chained
+  MAX7219s (a fake `RPi.GPIO`): each step as asked, and a copy with the
+  chain order flipped put 1111 on MAX 3.
+
+### Lessons
+
+- **A guard that can never decide is a claim.** The mission timer's
+  START MISSION guard first read `not armed or already running`. Broken on
+  a copy, the "already running" half changed nothing: starting clears
+  `armed`, so it could never be what stopped a restart, and no test could
+  tell it was gone. It was removed, and the break moved to the line that
+  does the work (clearing `armed`), which its test catches.
+- The display check put the displays' order on the record before any code
+  depended on it: the chain runs opposite to section 3's numbering, which
+  a map written from the plan would have had backwards.

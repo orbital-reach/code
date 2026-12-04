@@ -33,6 +33,10 @@ the Pi's sender reads, one character per output, OR1's QA first:
 `0` off, `1` on, `s` slow blink, `b` blink, `f` fast blink. The Pi does the
 blinking, so a busy station does not make a light stutter.
 
+**So do the three 7-segment displays** (2026-12-04): which MAX7219 in the
+chain shows which is `outputs:`'s `display_chain:` and `displays:`, and
+`panel/displays.py` draws them into a DISPLAYS line.
+
 **Out comes what a gamepad reader would publish**: axes and buttons at the
 indices `panel.yaml` names, so the GUI reads the panel with the same engine
 and the same kind of layout as the F310. A 3-way knob becomes three buttons,
@@ -52,6 +56,7 @@ import time
 import yaml
 
 from arm_station.control.gamepad import GAMEPAD_DIR
+from arm_station.panel import displays as panel_displays
 from arm_station.panel import startup
 
 PANEL_LAYOUT = 'panel'
@@ -154,6 +159,8 @@ class Wiring:
     encoders: dict = field(default_factory=dict)   # name -> Knob
     outputs: int = 0                               # how many light outputs
     lights: dict = field(default_factory=dict)     # light name -> output
+    display_chips: int = 0                         # MAX7219s in the displays' chain
+    displays: dict = field(default_factory=dict)   # display name -> chip, 0 = MAX 1
     flipped: frozenset = frozenset()               # buttons on while released
 
     def axis_names(self) -> set:
@@ -243,6 +250,42 @@ def lights_line(wiring, patterns: dict) -> str:
 
 
 # --- reading the map -----------------------------------------------------------
+
+def _displays(raw_out, problems) -> tuple:
+    """(chips, name -> chip) from `outputs:`'s `display_chain:` and
+    `displays:`, or (0, {}) where it has neither."""
+    if not isinstance(raw_out, dict) or ('display_chain' not in raw_out
+                                         and 'displays' not in raw_out):
+        return 0, {}
+    chain = raw_out.get('display_chain')
+    if not isinstance(chain, list) or not chain:
+        problems.append('wiring.outputs.display_chain: list the MAX7219s, the one '
+                        "on the Pi's GPIO 10 first")
+        chain = []
+    chain = [str(c) for c in chain]
+    if len(set(chain)) != len(chain):
+        problems.append('wiring.outputs.display_chain: a chip is listed twice')
+    raw = raw_out.get('displays')
+    if raw is not None and not isinstance(raw, dict):
+        problems.append('wiring.outputs.displays: each display by name, and its chip')
+        raw = {}
+    displays, taken = {}, {}
+    for name, chip in (raw or {}).items():
+        where = f'wiring.outputs.displays.{name}'
+        if str(name) not in panel_displays.NAMES:
+            problems.append(f'{where}: not a display: one of '
+                            f'{", ".join(panel_displays.NAMES)}')
+            continue
+        if str(chip) not in chain:
+            problems.append(f'{where}: {chip!r} is not a chip in display_chain')
+            continue
+        spot = chain.index(str(chip))
+        if spot in taken:
+            problems.append(f"{where}: {chip} is also {taken[spot]}'s")
+        taken[spot] = str(name)
+        displays[str(name)] = spot
+    return len(chain), displays
+
 
 def from_dict(data) -> tuple:
     """(Wiring, axes index, buttons index) from a whole panel layout.
@@ -381,6 +424,7 @@ def from_dict(data) -> tuple:
                                    steps_per_click=steps, sign=sign)
 
     outputs, lights = 0, {}
+    display_chips, displays = 0, {}
     raw_out = raw.get('outputs')
     if raw_out is not None:
         out_chain = raw_out.get('chain') if isinstance(raw_out, dict) else None
@@ -409,11 +453,12 @@ def from_dict(data) -> tuple:
                 problems.append(f'{where}: {pin} is also {taken[spot]}\'s')
             taken[spot] = str(name)
             lights[str(name)] = spot
+        display_chips, displays = _displays(raw_out, problems)
 
     wiring = Wiring(inputs=8 * len(chain), pressed=pressed, buttons=buttons,
                     knobs=knobs, sticks=sticks, pots=pots, pot_ends=pot_ends,
                     bands=bands, encoders=encoders, outputs=outputs, lights=lights,
-                    flipped=flipped)
+                    display_chips=display_chips, displays=displays, flipped=flipped)
 
     axes_index = data.get('axes') if isinstance(data.get('axes'), dict) else {}
     buttons_index = data.get('buttons') if isinstance(data.get('buttons'), dict) else {}

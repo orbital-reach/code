@@ -12,6 +12,10 @@
 #                   2026-12-04 (control-panel.md s22); left out until then
 #   --boot-light 8  light A (OR2.QA): blinks while no LIGHTS line has come
 #                   from the station for 2 s (panel_sender.py)
+#   --displays 3    the 7-segment displays: three MAX7219s on GPIO 10, 11
+#                   and 8, each found by panel_display_check.sh on
+#                   2026-12-04 (control-panel.md s24); dashes while no
+#                   DISPLAYS line has come from the station for 2 s
 [Unit]
 Description=Control panel sender (arm_ws): reads the panel, lights it, wakes the station
 After=network-online.target
@@ -19,7 +23,7 @@ Wants=network-online.target
 
 [Service]
 User=pi
-ExecStart=/usr/bin/python3 -u /home/pi/arm_panel/panel_sender.py --port 9200 --wake-pin 3 --i2c-bus 3 --wake-mac 54:bf:64:7e:ef:88 --halt --outputs 24 --boot-light 8
+ExecStart=/usr/bin/python3 -u /home/pi/arm_panel/panel_sender.py --port 9200 --wake-pin 3 --i2c-bus 3 --wake-mac 54:bf:64:7e:ef:88 --halt --outputs 24 --boot-light 8 --displays 3
 Restart=on-failure
 RestartSec=2
 

@@ -27,8 +27,7 @@ in that account on the Pi.
 
 It publishes one message per line, so at the sender's rate (50 a second),
 and nothing while the panel is unreachable: the GUI lets go of everything
-after 0.5 s of silence and logs CONTROL PANEL DISCONNECTED. The station half
-of the panel (lights, displays, T1-T4) is the planned `panel` node, not this.
+after 0.5 s of silence and logs CONTROL PANEL DISCONNECTED.
 **Nor while the panel reads what no hand could make** (`wiring.impossible`:
 every input pressed, a stick two opposite ways, a knob at both ends), a
 fault in reading the panel and not a press: those lines are dropped, the
@@ -50,6 +49,12 @@ the desktop session; run_station.sh then leaves the panel to it.
 the GUI publishes them, and its own otherwise (`panel/outputs.py`), as
 LIGHTS lines down the same connection. That needs a ROS executor, on a
 thread of its own; the link stays on this one.
+
+**And fills its three 7-segment displays** (2026-12-04), where panel.yaml
+maps them (`wiring: outputs: displays:`): the time of day by this
+computer's clock, the GUI's mission clock from /station/mission_clock,
+and the gripper's speed from TF, as DISPLAYS lines (`panel/displays.py`,
+control-panel.md s24).
 """
 
 import os
@@ -68,8 +73,10 @@ from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile, ReliabilityPolicy
 from rclpy.signals import SignalHandlerOptions
+from rclpy.time import Time
 from sensor_msgs.msg import Joy
 
+from arm_station.panel import displays as panel_displays
 from arm_station.panel import keeper as panel_keeper
 from arm_station.panel import link
 from arm_station.panel import outputs as panel_outputs
@@ -84,7 +91,8 @@ from arm_station.panel.keeper import (launcher_running, script_running,  # noqa:
 TOPIC = '/station/panel/joy'
 DEFAULT_PORT = 9200
 KNOB_STILL_S = 1.0
-# How often to ask whether the GUI still publishes the lights.
+# How often to ask whether the GUI still publishes the lights, and its
+# mission clock.
 GUI_CHECK_S = 1.0
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                      reliability=ReliabilityPolicy.RELIABLE)
@@ -102,6 +110,32 @@ KEEPER_DEFAULTS = {
 }
 # How often panel_keeper asks whether the station runs.
 STATION_CHECK_S = 1.0
+
+
+def tool_from_tf(node, log):
+    """A function giving (stamp in seconds, (x, y, z)) for the gripper's tip
+    in the arm's base frame from TF, or None; or None for no TF at all.
+    Its listener fills the buffer from the node's executor."""
+    try:
+        from tf2_ros import TransformException
+        from tf2_ros.buffer import Buffer
+        from tf2_ros.transform_listener import TransformListener
+    except ImportError as error:
+        log.warning(f'no tf2_ros ({error}): the speed display stays blank')
+        return None
+    buffer = Buffer()
+    listener = TransformListener(buffer, node)
+
+    def tool():
+        try:
+            t = buffer.lookup_transform(panel_displays.ARM_FRAME,
+                                        panel_displays.TOOL_FRAME, Time())
+        except TransformException:
+            return None
+        p = t.transform.translation
+        return t.header.stamp.sec + t.header.stamp.nanosec * 1e-9, (p.x, p.y, p.z)
+    tool.listener = listener          # kept as long as the function is
+    return tool
 
 
 def panel_path() -> Path:
@@ -294,6 +328,23 @@ def main(args=None, keeper=False):
                 PanelLights, startup.LIGHTS_TOPIC,
                 lambda msg: lights_out.gui_lights(
                     panel_outputs.from_message(msg.name, msg.pattern)), LATCHED)
+
+    # Its displays (control-panel.md s24), where the wiring maps them.
+    displays_out = None
+    if wiring.display_chips:
+        displays_out = panel_displays.DisplaysOut(wiring, tool=tool_from_tf(node, log))
+        try:
+            from arm_interfaces.msg import MissionClock
+        except ImportError:
+            log.warning('arm_interfaces has no MissionClock (build it): the mission '
+                        'display stays blank')
+        else:
+            node.create_subscription(
+                MissionClock, panel_displays.MISSION_CLOCK_TOPIC,
+                lambda msg: displays_out.mission_clock(
+                    (bool(msg.running), float(msg.seconds),
+                     msg.stamp.sec + msg.stamp.nanosec * 1e-9)), LATCHED)
+    if lights_out is not None or displays_out is not None:
         executor = SingleThreadedExecutor()
         executor.add_node(node)
 
@@ -302,7 +353,7 @@ def main(args=None, keeper=False):
                 executor.spin()
             except ExternalShutdownException:
                 pass
-        spinner = threading.Thread(target=spin, name='panel_lights', daemon=True)
+        spinner = threading.Thread(target=spin, name='panel_outputs', daemon=True)
         spinner.start()
     gui_checked = {'at': 0.0}
 
@@ -405,17 +456,24 @@ def main(args=None, keeper=False):
             return station['running']
 
     def outgoing():
-        if lights_out is None:
+        if lights_out is None and displays_out is None:
             return b''
         now = time.monotonic()
         if now - gui_checked['at'] >= GUI_CHECK_S:
             gui_checked['at'] = now
             # The GUI has gone: its last lights stay latched in this
             # subscription, and would show a station that is not there.
-            if lights_out.gui_running and node.count_publishers(startup.LIGHTS_TOPIC) == 0:
+            if (lights_out is not None and lights_out.gui_running
+                    and node.count_publishers(startup.LIGHTS_TOPIC) == 0):
                 lights_out.gui_lights(None)
                 log.info('the GUI has stopped publishing the lights: the panel shows its own')
-        return lights_out.take(now)
+            # And its mission clock, or a closed GUI's mission would go on
+            # counting on the panel.
+            if (displays_out is not None and displays_out.gui_running
+                    and node.count_publishers(panel_displays.MISSION_CLOCK_TOPIC) == 0):
+                displays_out.mission_clock(None)
+        return ((lights_out.take(now) if lights_out is not None else b'')
+                + (displays_out.take(now) if displays_out is not None else b''))
     hello = panel_wiring.hello(wiring).encode('ascii')
     knob = {'seen': None, 'logged': None, 'changed_at': 0.0}
 
@@ -475,6 +533,8 @@ def main(args=None, keeper=False):
             reader.restart()
             if lights_out is not None:
                 lights_out.restart()
+            if displays_out is not None:
+                displays_out.restart()
             knob.update(seen=None, logged=None)
             log.info(f'control panel at {host}:{port}: connected')
         else:

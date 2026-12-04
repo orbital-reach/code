@@ -35,6 +35,7 @@ from arm_station.lights.settings import load_settings as load_light_settings
 from arm_station.missions.store import MissionStore, data_root
 from arm_station.objects.library import ObjectLibrary
 from arm_station.objects.store import ObjectStore
+from arm_station.panel.displays import MissionTimer
 from arm_station.power import arm_sequence
 from arm_station.power import restart
 from arm_station.power.tool import read_tool
@@ -605,6 +606,14 @@ def main(argv=None) -> int:
         # Never kept: every start says phrases only, over anything latched.
         bridge.publish_code_typing(False)
         bridge.publish_attention(missions.wants_attention)
+        # The control panel's mission display (control-panel.md s24): from
+        # START MISSION to MISSION ACCOMPLISHED or the list, latched. Made
+        # after bridge.start(), so its first time, 0, goes out.
+        mission_timer = MissionTimer(bridge.publish_mission_clock)
+        missions.mission_started.connect(mission_timer.mission_opened)
+        missions.step_changed.connect(mission_timer.step_changed)
+        missions.mission_completed.connect(mission_timer.mission_completed)
+        missions.mission_closed.connect(mission_timer.mission_closed)
         # The switches where they start, panel or not (D-072).
         startup_controller.start()
 
