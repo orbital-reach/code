@@ -1843,6 +1843,29 @@ but every untick would start the song over, and the director would have
 to know the mute as well as the mission. Overturned if a song decoded at
 no level is found to cost the station host something it needs.
 
+**Amended 2026-12-04: the computer's own volume at full as the station
+starts.** The user: "computer vulume and panel volume control are
+separeate. can you make computer volume default to max that way panel
+control gets full range".
+
+- **The sound node puts the default output at full, unmuted, once as it
+  starts**, with `wpctl` (`desktop_volume`, 1.0; below 0 leaves it alone).
+  The Volume slider is unchanged: a gain inside the station's own
+  pipelines, cubed.
+- **Why:** the computer's volume read 0.13 that day, which puts the station
+  at 100% 53 dB under the output's full (worked out, `sound.md` s11), and
+  the lower part of the slider, and the panel's Pot 1 with it, gave the
+  user nothing they could hear.
+- **This takes back half of the 2026-11-11 amendment's rejection**: the
+  node now moves the desktop's volume, once, and every other program's
+  sound with it. It still never follows the slider with `wpctl`.
+
+Rejected: leaving the computer's volume to whoever last set it, as before;
+a station started after someone turned it down plays quieter than its
+slider says, which is the report this answers. Overturned if a station
+host needs its desktop volume for something else, or a speaker with no
+knob of its own is too loud at full.
+
 ### D-034 · A finished mission calls the teacher; Lunar Lander while the students wait
 *2026-10-13*
 

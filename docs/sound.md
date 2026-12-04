@@ -107,6 +107,7 @@ Started by `run_station.sh` on every machine, after the lights. Stopped by
 | `speech_language` | `en-us` | espeak only |
 | `music_volume` | 0.5 | the music's level, as a share of the song as recorded, when nothing is being read. From measured levels (section 7) |
 | `duck_volume` | 0.1 | the music's level while the voice reads, the same way. From measured levels (section 7) |
+| `desktop_volume` | 1.0 | the computer's own volume, on wpctl's scale, put there and unmuted once as the node starts (section 11, 2026-12-04). Below 0 leaves it alone |
 
 `/station/sound/state` is `NO_VOICE`, `READY` or `SPEAKING`. SPEAKING ends
 when the voice's last sentence has played (Piper) or speech-dispatcher says
@@ -1041,7 +1042,8 @@ mono one does.
 ## 11. The Volume slider (2026-11-11)
 
 > STATUS: built and tested silently 2026-11-11; nobody has heard it, and it
-> is not yet seen from the icon.
+> is not yet seen from the icon. The computer's volume put at full as the
+> station starts (2026-12-04, below): built and tested silently, not heard.
 
 The user: "can we add a slider in the controls gui that controls volume of
 the gui?" (D-033, amended the same day).
@@ -1057,8 +1059,9 @@ the gui?" (D-033, amended the same day).
   espeak's from its next page.
 - **100% is the station as it sounded before the slider**, and where it
   starts on a machine that has never moved it. It cannot go louder than
-  that: the desktop's own volume is the ceiling, and the slider leaves it
-  alone.
+  that. Since 2026-12-04 the computer's own volume is put at full as the
+  station starts (below), so the slider has the whole range and the
+  speakers' own knob is the ceiling.
 - **It is remembered**, in `~/.config/arm_station/volume`, half a second
   after it stops moving, and is where it was left at the next start.
 - **The panel's speakers (D-060) should follow it**: they play a copy of
@@ -1146,6 +1149,70 @@ sticks, no scroll bar. Not yet seen on the station's screen.
   `re.findall(r'self\._master(?!\w)', t)`, 7. `self.sliders_row`
   expected 5 where the edit wrote 6, and `/station/sound/volume` 3 in the
   contracts where the new text names it twice: plain miscounts.
+
+### The computer's volume at full (2026-12-04)
+
+The user: "theres like a wierd issue with the souund. like, its reading
+the soundslider, but it does not well map to actual speaker volume", and
+then: "computer vulume and panel volume control are separeate. can you make
+computer volume default to max that way panel control gets full range".
+
+**What was read first**, with the station open on the real arm:
+
+- The node had every level the slider sent, each with its gain:
+  `volume: 50% (gain 0.128)` at 17:17:51, `69% (gain 0.330)` at 17:18:16,
+  `100%` at 17:18:38, `0%` at 17:19:51 (`/tmp/arm_station_sound.log`).
+- `wpctl get-volume @DEFAULT_AUDIO_SINK@` said `Volume: 0.13`. The
+  computer's volume comes after the slider, and wpctl's scale is cubed
+  too: 0.13 is a gain of 0.0022, -53 dB, so the station at 100% was
+  already 53 dB under the output's full, and the slider's lower part lower
+  still. Worked out, not measured at the speaker; how it sounded is the
+  user's report.
+- At the next read, `Volume: 1.00`. WirePlumber had saved the headphone
+  output at 1.0 at 17:23:56 (`~/.local/state/wireplumber/default-routes`),
+  before this change existed: set at the desktop.
+
+**What it does now.** As the sound node starts (its `main()`, so once each
+station start), it puts the default output at its `desktop_volume`
+parameter, 1.0, and unmutes it, with `wpctl`, and logs one line:
+`desktop volume: 0.13 -> 1.00` (`0.13 muted -> 1.00` if it was muted), or
+why it left it alone (no wpctl, no sound server), or what it reads if the
+change did not take. Below 0 leaves the computer's volume alone. Turned
+down at the desktop while the station runs, it stays down until the next
+start. The slider is unchanged: a gain inside the station's own sound,
+cubed.
+
+**The speakers' own knob is now the ceiling**: the slider at 100% is the
+output at its full. Set the knob so that 100% is the loudest anyone should
+hear.
+
+**The panel's speakers (section 8)**: whether their copy is taken before
+this machine's volume is still not measured. If after, they get louder by
+the same step.
+
+| What | Where |
+|---|---|
+| The call | `sound/volume.py`: `set_desktop_volume`, `read_desktop_volume` |
+| Who calls it | `sound/node.py`: `main()`, through `SoundNode.take_desktop_volume`; never a node the tests build |
+| Tests | `test/test_volume.py`, "the computer's own volume": `wpctl` faked, so no test moves this machine's |
+
+### Lessons (2026-12-04)
+
+- **A default argument holds the function from before any patch.** The
+  test that no node the tests build touches the computer's volume first
+  patched `subprocess.run`, and could not fail: `set_desktop_volume`'s
+  `run=subprocess.run` was bound at import. Caught on reading the test,
+  before it ran; it watches `volume.set_desktop_volume` itself.
+- **A break that puts a device call where the tests build nodes runs it
+  for real.** The negative control that moved the call into the
+  constructor ran the real `wpctl` from every node the other tests built,
+  and set this machine to 1.00, unmuted. It was already that (WirePlumber's
+  file unchanged since 17:23:56), so nothing moved. Fake the device in the
+  break too, or run it where the device is nobody's.
+- **A count gate fired on the expectation**, nothing written:
+  `desktop_volume` expected 4 in this section's edit and there 7, inside
+  `set_desktop_volume` and `read_desktop_volume` (a name inside a longer
+  name, CLAUDE.md's rename section).
 
 ## 12. Muting the music (2026-11-18)
 

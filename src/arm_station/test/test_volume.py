@@ -313,6 +313,133 @@ def test_the_log_says_where_it_came_to_rest_once(made):
     assert node._master_moved is None
 
 
+# --- the computer's own volume (2026-12-04) ---------------------------------------------
+
+class FakeWpctl:
+    """subprocess.run for wpctl, on a pretend default output: nothing real moves."""
+
+    def __init__(self, volume=0.13, muted=False, missing=False, fail=None, sticks=False):
+        self.volume, self.muted = volume, muted
+        self.missing, self.fail, self.sticks = missing, fail, sticks
+        self.calls = []
+
+    def __call__(self, argv, **kwargs):
+        import subprocess
+        assert argv[0] == 'wpctl' and kwargs.get('timeout'), (argv, kwargs)
+        self.calls.append(argv[1:])
+        if self.missing:
+            raise FileNotFoundError(2, 'No such file or directory', 'wpctl')
+        word = argv[1]
+        if word == self.fail:
+            return subprocess.CompletedProcess(argv, 1, '', 'Could not connect to PipeWire\n')
+        if word == 'set-volume' and not self.sticks:
+            self.volume = float(argv[3])
+        elif word == 'set-mute' and not self.sticks:
+            self.muted = argv[3] == '1'
+        out = (f'Volume: {self.volume:.2f}' + (' [MUTED]' if self.muted else '') + '\n'
+               if word == 'get-volume' else '')
+        return subprocess.CompletedProcess(argv, 0, out, '')
+
+
+def test_wpctls_answer_is_read_muted_or_not():
+    assert volume.read_desktop_volume('Volume: 0.13\n') == (0.13, False)
+    assert volume.read_desktop_volume('Volume: 0.23 [MUTED]\n') == (0.23, True)
+    assert volume.read_desktop_volume('') is None
+    assert volume.read_desktop_volume('Volume: loud') is None
+
+
+def test_the_computers_volume_goes_to_full_and_unmuted_on_the_default_output():
+    wpctl = FakeWpctl(volume=0.13, muted=True)
+    line = volume.set_desktop_volume(run=wpctl)
+    assert volume.DESKTOP_VOLUME == 1.0
+    assert wpctl.calls == [['get-volume', '@DEFAULT_AUDIO_SINK@'],
+                           ['set-volume', '@DEFAULT_AUDIO_SINK@', '1.00'],
+                           ['set-mute', '@DEFAULT_AUDIO_SINK@', '0'],
+                           ['get-volume', '@DEFAULT_AUDIO_SINK@']]
+    assert (wpctl.volume, wpctl.muted) == (1.0, False)
+    assert line == 'desktop volume: 0.13 muted -> 1.00'
+
+
+def test_never_above_full():
+    """Never 1.5, which wpctl takes and plays louder than the output's own full."""
+    wpctl = FakeWpctl()
+    volume.set_desktop_volume(1.5, run=wpctl)
+    assert wpctl.volume == 1.0
+
+
+@pytest.mark.parametrize('why', ['missing', 'no sound server'])
+def test_a_machine_without_wpctl_or_its_server_is_left_alone(why):
+    wpctl = FakeWpctl(missing=why == 'missing', fail='get-volume')
+    line = volume.set_desktop_volume(run=wpctl)
+    assert len(wpctl.calls) == 1 and wpctl.volume == 0.13
+    assert line.startswith('desktop volume: left alone (wpctl get-volume: '), line
+
+
+def test_a_refused_change_says_so():
+    line = volume.set_desktop_volume(run=FakeWpctl(fail='set-volume'))
+    assert line == ('desktop volume: 0.13, not changed '
+                    '(wpctl set-volume: Could not connect to PipeWire)')
+
+
+def test_a_change_that_did_not_take_says_what_it_reads():
+    line = volume.set_desktop_volume(run=FakeWpctl(muted=True, sticks=True))
+    assert line == "desktop volume: 0.13 muted, asked for 1.00, now reads 'Volume: 0.13 [MUTED]'"
+
+
+def test_the_node_puts_its_parameter_and_logs_it(made):
+    node = made()
+    wpctl = FakeWpctl(volume=0.4)
+    lines = []
+    node.get_logger = lambda: type('L', (), {'info': lambda self, m: lines.append(m)})()
+    node.take_desktop_volume(run=wpctl)
+    assert wpctl.volume == 1.0
+    assert lines == ['desktop volume: 0.40 -> 1.00']
+
+
+def test_below_0_leaves_the_computers_volume_alone(made):
+    from rclpy.parameter import Parameter
+    node = made()
+    node.set_parameters([Parameter('desktop_volume', value=-1.0)])
+    wpctl = FakeWpctl()
+    node.take_desktop_volume(run=wpctl)
+    assert wpctl.calls == []
+
+
+def test_the_nodes_the_tests_build_never_touch_it(made, monkeypatch):
+    """Only main() asks: a SoundNode built here sets nothing of the computer's.
+
+    set_desktop_volume itself is watched, not subprocess.run, which its
+    default argument holds from before any patch.
+    """
+    asked = []
+    monkeypatch.setattr(volume, 'set_desktop_volume', lambda *a, **k: asked.append(a) or '')
+    made()
+    made(level=None)
+    assert asked == []
+
+
+def test_the_station_puts_it_at_full_once_as_the_node_starts(monkeypatch):
+    from arm_station.sound import node as node_module
+    calls = []
+
+    class Started:
+        def take_desktop_volume(self, run=None):
+            calls.append(('desktop', run))
+
+        def stop(self):
+            calls.append('stop')
+
+        def destroy_node(self):
+            calls.append('destroyed')
+
+    monkeypatch.setattr(node_module, 'SoundNode', Started)
+    monkeypatch.setattr(node_module.rclpy, 'init', lambda: None)
+    monkeypatch.setattr(node_module.rclpy, 'spin', lambda node: calls.append('spin'))
+    monkeypatch.setattr(node_module.rclpy, 'ok', lambda: False)
+    node_module.main()
+    assert calls == [('desktop', None), 'spin', 'stop', 'destroyed']
+
+
 # --- the voices and the players ---------------------------------------------------------
 
 def test_speechd_volume_undoes_the_nodes_share():

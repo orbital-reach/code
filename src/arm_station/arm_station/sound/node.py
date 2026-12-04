@@ -46,6 +46,11 @@ the level kept in ~/.config/arm_station/volume, then follows the topic.
 What /station/sound/heard says an object sounds like is before the volume,
 so the radar draws the same at any setting.
 
+**The computer's own volume goes to full as the node starts** (2026-12-04),
+and unmuted, so the slider has the whole of its travel to work with: its
+`desktop_volume` parameter, wpctl's scale, below 0 to leave the computer's
+volume alone. Done once, from main(), never by a SoundNode the tests build.
+
 **Options can mute the music (2026-11-18)**, every song and nothing else:
 /station/sound/music_muted (latched). The song keeps playing at no level,
 so unmuting brings it back where it has got to rather than from its start.
@@ -178,6 +183,7 @@ class SoundNode(Node):
             self.declare_parameter('piper_sentence_silence', DEFAULT_SENTENCE_SILENCE_S).value)
         self._level = float(self.declare_parameter('music_volume', MUSIC_VOLUME).value)
         self._duck = float(self.declare_parameter('duck_volume', DUCK_VOLUME).value)
+        self.declare_parameter('desktop_volume', volume.DESKTOP_VOLUME)
         self._root = root or data_root()
         self._pub = self.create_publisher(String, STATE_TOPIC, LATCHED)
         self._state = None
@@ -445,6 +451,21 @@ class SoundNode(Node):
 
     # --- the station's volume ------------------------------------------------
 
+    def take_desktop_volume(self, run=None) -> None:
+        """Put the computer's own volume at desktop_volume, unmuted, and log it.
+
+        Below 0 leaves it alone. `run` stands in for subprocess.run in the
+        tests; main() calls this with none, once, as the station starts.
+        """
+        wanted = float(self.get_parameter('desktop_volume').value)
+        if wanted < 0:
+            line = 'desktop volume: left alone (desktop_volume below 0)'
+        elif run is None:
+            line = volume.set_desktop_volume(wanted)
+        else:
+            line = volume.set_desktop_volume(wanted, run=run)
+        self.get_logger().info(line)
+
     def _volume_text(self) -> str:
         return f'{round(self._master_level * 100)}% (gain {self._master:.3f})'
 
@@ -553,6 +574,7 @@ class SoundNode(Node):
 def main():
     rclpy.init()
     node = SoundNode()
+    node.take_desktop_volume()
     try:
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
