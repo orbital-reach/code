@@ -577,13 +577,13 @@ def test_triggers_are_needed_only_by_a_layout_with_layers(contract):
 # --- what each control does: Point the head -----------------------------------------
 
 @pytest.mark.parametrize('stick, pin_index, semantic, value', [
-    ('j3', 0, 'linear_z', 1.0), ('j3', 2, 'linear_y', 1.0),
-    ('j2', 0, 'head_nod', 1.0), ('j2', 3, 'head_turn', -1.0),
+    ('j2', 0, 'linear_z', 1.0), ('j2', 2, 'linear_y', 1.0),
+    ('j3', 0, 'head_nod', 1.0), ('j3', 3, 'head_turn', -1.0),
     ('j1', 1, 'head_tilt', -1.0), ('j1', 2, 'head_yaw', 1.0),
 ])
 def test_point_the_head_sticks(mapper, reader, stick, pin_index, semantic, value):
     """Move, Aim, and Tilt and turn: the plan's three sticks (s3), with
-    Move on J3 and Tilt and turn on J1 since the user swapped them."""
+    Tilt and turn on J1, Move on J2 and Aim on J3 (the user, 2026-12-04)."""
     on(mapper, reader)
     pin = MEASURED_STICKS[stick][pin_index]
     assert driven(feed(mapper, reader, pin)) == {semantic: value}
@@ -721,11 +721,11 @@ def assisted(mapper, reader):
 
 def test_in_assisted_the_move_stick_is_local_move_and_the_others_do_nothing(assisted, reader):
     """As on the screen (schemes/default.yaml's ASSIST) and the F310's."""
-    up, _, left, _ = MEASURED_STICKS['j3']
+    up, _, left, _ = MEASURED_STICKS['j2']
     assert driven(feed(assisted, reader, up)) == {'linear_z': 1.0}
     feed(assisted, reader)
     assert driven(feed(assisted, reader, left)) == {'linear_y': 1.0}
-    for stick in ('j1', 'j2'):
+    for stick in ('j1', 'j3'):
         feed(assisted, reader)
         assert driven(feed(assisted, reader, MEASURED_STICKS[stick][0])) == {}
 
@@ -970,7 +970,7 @@ def test_it_moves_the_on_screen_controls_and_the_log_says_so(shell, contract, la
     physical = GamepadInput(panel, layout, clock=clock, on_event=shell.note_panel)
     physical.set_mode('HEAD')
     physical.on_joy(*joy(reader))
-    physical.on_joy(*joy(reader, MEASURED_STICKS['j2'][2]))
+    physical.on_joy(*joy(reader, MEASURED_STICKS['j3'][2]))
     panel.tick()
     assert sent[-1][contract.axis_index('head_turn', 'HEAD')] == 1.0
     physical.set_ignored(True)

@@ -120,17 +120,18 @@ screen_levels: [volume]
 
 modes:
   # Point the head: the plan's three sticks, Move, Aim, and Tilt and turn,
-  # with Move on J3 (far right) and Tilt and turn on J1 (far left): the
-  # user swapped them, 2026-10-24.
+  # with Tilt and turn on J1 (far left): the user swapped it with Move,
+  # 2026-10-24. Aim and Move then swapped too (the user, 2026-12-04):
+  # Move on J2 (middle), Aim on J3 (far right), here and in Assisted.
   HEAD:
     sticks:
       none:
         j1_x: head_yaw           # Tilt and turn
         j1_y: head_tilt
-        j2_x: head_turn          # Global move
-        j2_y: head_nod
-        j3_x: linear_y           # Local move: left and right
-        j3_y: linear_z           #       up and down
+        j2_x: linear_y           # Local move: left and right
+        j2_y: linear_z           #       up and down
+        j3_x: head_turn          # Global move
+        j3_y: head_nod
     hold:
       forward: {linear_x: 1}
       backward: {linear_x: -1}
@@ -187,14 +188,15 @@ modes:
 
   # Assisted mode (D-053), the mode knob's right (the user, 2026-12-01:
   # "knob does not turn on assisted mode"). The on-screen controls' own
-  # (schemes/default.yaml), as the F310's: Move on the far right stick,
-  # Forward and back along the path on the Forward and Backward buttons,
-  # the jaws, and the previous and next waypoint on Swing left and right.
+  # (schemes/default.yaml): Move on the middle stick (far right until
+  # 2026-12-04, as the F310's), Forward and back along the path on the
+  # Forward and Backward buttons, the jaws, and the previous and next
+  # waypoint on Swing left and right.
   ASSIST:
     sticks:
       none:
-        j3_x: linear_y           # Local move: left and right
-        j3_y: linear_z           #       up and down
+        j2_x: linear_y           # Local move: left and right
+        j2_y: linear_z           #       up and down
     hold:
       forward: {assist_along: 1}
       backward: {assist_along: -1}
@@ -263,8 +265,8 @@ wiring:
 
   sticks:
     j1: {up: IR3.D, down: IR3.C, left: IR3.B, right: IR3.A}     # Tilt and turn, far left
-    j2: {up: IR2.C, down: IR2.D, left: IR2.A, right: IR2.B}     # Aim, middle
-    j3: {up: IR4.D, down: IR4.C, left: IR4.B, right: IR4.A}     # Move, far right
+    j2: {up: IR2.C, down: IR2.D, left: IR2.A, right: IR2.B}     # middle: Move since 2026-12-04 (was Aim)
+    j3: {up: IR4.D, down: IR4.C, left: IR4.B, right: IR4.A}     # far right: Aim since 2026-12-04 (was Move)
 
   # The ADS1115's channel for each slider, and what its two ends read.
   # MEASURED 2026-12-01: each read 2.75-2.79 V at the bottom and -0.26 to
