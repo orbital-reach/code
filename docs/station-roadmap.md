@@ -4224,6 +4224,16 @@ description, but the guard held each box inside the walls only. Branch
 - [ ] The teachers' manual's "What the MISSION LOG says" page: add ARM
   WOULD BUMP INTO ITSELF, if it lists each line (`~/arm_manual` is not on
   the OptiPlex, so not checked)
+- [x] **link4 and the flashlight close to their shapes** (2026-12-04, the
+  operator: "just build teh colliding one first"): link4's joint-5 housing
+  as a star of 4 turned boxes, the flashlight a URDF cylinder tested as
+  one. The joint-5 sweep that held link4 at the flashlight at 32-43 of 61
+  steps holds it at none, the meshes no closer than 5.97 mm in any pose
+  drawn; the guard
+  check 576-635 us against 490-571 (`arm-end.md` s7)
+- [ ] The plate's other neighbours: link3 up to 5.1 mm into the plate's box
+  where the meshes are 1.2-11.9 mm apart, link4's boxes 0.4-1.2 mm in where
+  they are 6.0-12.5 (`arm-end.md` s7)
 - [x] **SCAN no longer refused by it** (2026-12-04): SCAN kept joint 6
   where it was, and with the plate on few joint 6 angles clear all its
   stops; every press was refused, unseen. SCAN now turns joint 6 clear

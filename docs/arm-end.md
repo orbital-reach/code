@@ -85,7 +85,7 @@ face at z 1.7 mm:
 | a gripper's mounting face | the flange face | the pins' collar, **4.78 mm** out (`tool_flange`) | CAD for the collar; that a gripper seats there is ESTIMATED |
 | the C1's base | 20.66 mm | 20.66 mm | MEASURED, and the CAD's mount top is 20.67 |
 | the magnet's face (tcp) | 16.7 mm (bare magnet) | **111.4 mm**, on a 90 mm post | CAD |
-| collision | the lidar's and magnet's boxes | plus the plate, flashlight, strain relief, its clamp, the camera, each tool's stack, the post's foot | CAD |
+| collision | the lidar's and magnet's boxes | plus the plate, flashlight (a cylinder since 2026-12-04, s7), strain relief, its clamp, the camera, each tool's stack, the post's foot | CAD |
 
 - **The camera's 12 mm.** 3.3 + 7.75 + 4.55 mm was given on 2026-10-29;
   the CAD puts the lens top 27.54 mm out. The operator, 2026-11-28: "use
@@ -307,7 +307,7 @@ nearest vertex to nearest vertex.
   at link4 and the flashlight (2 mm in, the meshes 6-7 mm apart) and 9.5-9.8
   mm at link3 and the plate in the two rest poses. `self_collision_margin`
   is 0, and the meshes are the vendor's and the operator's CAD, not measured
-  parts.
+  parts. (link4 and the flashlight: closer since 2026-12-04, below.)
 - The description's own collision boxes (and so the walls guard and
   Gazebo) are unchanged.
 - **Station Lite is not done**: it builds this teleop, and was neither
@@ -348,3 +348,131 @@ publishes `/arm_teleop/blocked_by_self`, and the strip says ARM WOULD BUMP
 INTO ITSELF (D-013, amended). How far apart the real link4 and flashlight
 were at those holds was not seen. The walls were then switched off, which
 turns this check off too.
+
+### link4 and the flashlight, closer to their shapes (2026-12-04)
+
+The operator, the same day: "you said the flashlight collision box is
+a little oversized? could you make it exact, or close to it?", and to the
+offer of every link: "just build teh colliding one first". Branch
+`link4-spheres`.
+
+**Where the room went.** 60 poses that `main` held at link4 and the
+flashlight, drawn at random with no tool (60 of 385 draws, each 0.05-1.98
+mm into the boxes): the meshes were 5.97-9.99 mm apart, median 6.25 (link4's
+nearest vertex to the flashlight's cylinder). Of that, link4's boxes took a
+median 6.78 mm and the flashlight's box 0.08. link4's nearest points were
+all on its joint-5 housing: in link4's mesh frame a disc about the mesh's z
+axis, centred at (0, -33.4) mm, 19.22 mm in radius, z -36.64 to -20.81 mm,
+on joint 5's own axis (0.16 mm off it).
+Its square box stands 7.96 mm past a disc that size at the corners
+(19.22 (sqrt 2 - 1), worked out).
+
+**What changed.**
+
+- **link4's joint-5 housing is a star** of 4 thin boxes, turned 45 deg
+  apart about the disc's axis (`mesh_boxes.star_boxes`). Each is as long as
+  the disc is wide and 2 r sin(22.5 deg) across, so together they hold the
+  disc and stand past it only at their ends: r (sqrt(1 + sin^2(22.5 deg)) -
+  1), 1.36 mm at 19.22, by the formula. As written to the file, their
+  corners are at most 20.76 mm from the axis, 1.54 mm past (the rest from
+  rounding each box outward to 0.1 mm, inferred). The flat faces are exact
+  either way. Which meshes get a star is `STARS` in `mesh_boxes.py`, link4's
+  alone; which part of one is round is `round_axis` (square across the axis
+  to 0.95, no point over 3% past the half-width). link4 has 5 boxes, the
+  other six meshes 2 each as before. A box in `self_collision_boxes.yaml`
+  may now carry an `rpy`.
+- **The flashlight is a URDF cylinder** (`collision_cylinders` in
+  `arducam_flange.yaml`, the macro `arm_end_cylinder`): about its mesh's
+  own centre line, 12.71 mm in radius and 25.42 mm long, the CAD's 12.700
+  and 25.400 rounded outward 0.01 mm. The self check tests a cylinder as 4
+  boxes the same way (`SELF_CYLINDER_STAR`): 0.90 mm past it at most, where
+  its square box stood 5.26 mm (both by the formula). The walls test reads
+  a cylinder as its bounding box, as before. Gazebo, which reads the
+  plate's collision too, now has a cylinder there (not run in the twin).
+
+**Evidence, on the OptiPlex, 2026-12-04**, the real arm's description, the
+final shapes:
+
+- **The sweep above** (joints 1-4 at 0, 0.1, -1.27, 0.33, the adaptive
+  gripper), joint 5 from -150 to 150 deg by 5, joint 6 at -60, -45 and -30:
+  on `main` link4 was into the flashlight's box at 32, 43 and 32 of the 61
+  steps, 2.31 mm at the deepest. On the branch, at none: its boxes 3.90 and
+  4.15 mm clear at the closest, where the meshes are 6-7 mm apart.
+- **40,000 random poses** in the joints' limits, no tool: link4's boxes
+  into the flashlight's at none. Of `main`'s 60 holds above, 32 are free and
+  28 are still held, all by pairs whose boxes did not change: link3 and the
+  plate 9, base_link and link3 7, link2 and the strain relief 4, link2 and
+  the plate 2, link2 and link5 2, and one each of base_link with the strain
+  relief, link2 and the camera, and link1 with link3. Random poses are not
+  the poses the arm is flown in.
+- **Both sides were needed.** With link4's star alone, the flashlight's
+  square corners took over: holds came 60 in 1284 draws (against 60 in
+  385), the meshes 5.97-6.28 mm apart at them, link4's boxes now taking a
+  median 1.91 mm and the flashlight's 0.84 (up to 4.76).
+- **Cost**: the self check tests 292 box pairs with the adaptive gripper,
+  against 190. One guard check 576-635 us on the branch, 490-571 on `main`
+  (500 random poses, the best of 5 passes in each of 3 runs taken in
+  turn, load average 17.7), on the cylinder before its 0.01 mm rounding,
+  the same pairs. HOME's planning was not timed again: it runs this check
+  at every step, so it is very likely slower by about as much (inferred).
+- **Tests** (`test_self_collision.py`): a star holds a disc and stands past
+  it no more than its formula (3, 4 and 6 boxes); a square is not taken for
+  round; link4's housing is the only star; the hull places link4's turned
+  boxes round its mesh; the flashlight is a cylinder its star holds, every
+  vertex; and the sweep above, every one of the 20 link4-flashlight pairs
+  at every step, none into another and the closest within 5 mm, so the
+  sweep does pass close by. `test_arm_end_meshes.py` reads a cylinder.
+  Full suites on the commit merged with `main`:
+  `arm_teleop` 1156 passed, 1 skipped, 4 xfailed; `arm_lidar` 147 passed;
+  `arm_bringup` 106; `arm_gazebo` 319 passed, 2 skipped. Before that merge
+  `arm_teleop`'s linters failed on 10 lines of this change (fixed), and
+  `arm_lidar`'s `test_closing_the_link_stops_the_driver_with_sigterm`
+  failed once on the branch's older copy of it (`driver exited 143`),
+  which nothing here touches; not looked into.
+- **Breaks**, each restored from its saved bytes and its hash checked
+  after: the file without the star (8 failed); the cylinder tested as its
+  box (4); the star half as wide (4); the hull ignoring a box's turn (9);
+  the cylinder's 4 boxes left unturned (1); the loader dropping `rpy` (12);
+  the generator's own inside test ignoring the turn (4). Out of 58 tests
+  and 4 xfails in `test_self_collision.py` and `test_arm_end_meshes.py`,
+  which all passed unbroken. The unturned cylinder's was run again after
+  the lint fix reshaped its line, and failed 1 again.
+
+**Not done:**
+
+- Not run on the real arm, or from the icon.
+- **The plate's other neighbours keep their room.** At the sweep's joint 6
+  -45, by joint 5: link3 is up to 5.1 mm into the plate's box from 60 to
+  135 deg (2.3 at 60), where the meshes are 1.2-11.9 mm apart; link4's
+  boxes are 0.4-1.2 mm into it from 45 to 135 deg except at 90, where the
+  meshes are 6.0-12.5 mm apart. `main` reads the same at every step.
+- The walls guard and the description's other boxes, as above. Station
+  Lite, as above.
+
+**Lessons.**
+
+- **Two shapes share one overlap: measure each one's share.** The hold was
+  link4's boxes and the flashlight's box together. Measured, link4's took
+  a median 6.78 mm and the flashlight's 0.08, which pointed at link4; once
+  link4's was a star, the flashlight's corners were what was left (0.84,
+  up to 4.76). Measure again after fixing the first side.
+- **A test's expectation is a claim too.** The first version of the sweep
+  test asserted that only link3 and the plate would hold as joint 5 swept,
+  written before the sweep was read; link4 and the plate hold too, from 45
+  deg, as on `main` (box room this change did not touch). It failed on
+  correct code:
+
+  ```
+  E       AssertionError: [(45, 'link4', 'wrist_camera_mount_base:plate'), (50, 'link4', 'wrist_camera_mount_base:plate'), (55, 'link4', 'wrist_...ount_base:plate'), (65, 'link4', 'wrist_camera_mount_base:plate'), (70, 'link4', 'wrist_camera_mount_base:plate'), ...]
+  ```
+
+  It now reads the link4-flashlight pairs themselves, and asserts there are
+  5 x 4 of them, so it cannot pass by testing none.
+- **A part's centre from its mesh, not from a number rounded for a box.**
+  The cylinder's first centre was the old box's, (-25.23, 25.23) mm; the
+  mesh's own is (-25.2259, 25.2259), and from the first the mesh stood
+  0.006 mm past the radius. Found by measuring the mesh against the
+  cylinder before its test was written.
+- **xacro writes a cylinder's `length` before its `radius`**: a probe
+  asserting `<cylinder radius=` in the expanded URDF failed on a correct
+  file. Check the parsed geometry, not the text.

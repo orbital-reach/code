@@ -480,7 +480,11 @@ parts of the arm that are not neighbours is tested against each other
 are tested as two boxes around each of their meshes
 (`config/self_collision_boxes.yaml`, written by `scripts/self_collision_boxes.py`),
 because their collision boxes are not where the meshes are; everything else
-as its collision boxes. The depth two boxes overlap is held by the same rule
+as its collision boxes. A round part is tested as a star of four thin boxes
+turned about its axis, which stands past it far less than its square box:
+link4's joint-5 housing (`mesh_boxes.STARS`), and any URDF cylinder, the
+flashlight on the plate (`SELF_CYLINDER_STAR`; 2026-12-04, `docs/arm-end.md`
+s7). The depth two boxes overlap is held by the same rule
 as the walls: no deeper than where the move began, each test against its own
 start, so an arm resting with two boxes touching cannot spend that on a wall.
 Pairs that overlap in every pose tried are left out at start, and the log
