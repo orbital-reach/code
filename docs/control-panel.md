@@ -1058,7 +1058,8 @@ plus the lights' supplies.
   MAX7219.
 - **A finished display shows nothing until the Pi sends it something**
   (it starts blank), so its check needs a program on the Pi, like the
-  lights' (not yet written).
+  lights': `scripts/panel_display_check.sh` (2026-12-04), which shows
+  each chip's number and two test patterns and asks what lit.
 - **Before the 5 V buck arrives**, one display can run from the Pi's 5 V
   pin (pin 2) for a bench test. All three belong on the buck: each
   MAX7219 can draw up to about 330 mA (datasheet).
