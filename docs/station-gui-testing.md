@@ -4170,6 +4170,34 @@ Mutter marked the left one `_NET_WM_STATE_DEMANDS_ATTENTION` in all
 four probe runs, and the right one too in one of them. What that showed
 on screen in the 4 s was not looked at.
 
+**Which monitor was main followed the order they were switched on
+(2026-12-04).** The user: "if i turn it on after the other monitor, it
+will no longer show main view". On 2026-11-16 DP-1 was primary at x 0.
+On 2026-12-04 Mutter's own answer (`gdbus call` to
+`org.gnome.Mutter.DisplayConfig.GetCurrentState`) had DP-2 (serial
+HCHKC00944) primary at x 0 and DP-1 (HCLK902735) at x 1920, with the
+operations window on DP-1 (`xwininfo`), where on 2026-11-16 the cameras
+window was. There was still no `~/.config/monitors.xml`, so Mutter had no
+stored layout for the pair and (inferred) made one up each time the set
+of monitors changed, with its primary at x 0. The dock and top bar move with the
+primary, and so, through `screens_for`'s left-to-right order, do the two
+station windows.
+
+The fix is a stored layout: `~/.config/monitors.xml`, written by hand that
+day with DP-2 primary at x 0 and DP-1 at x 1920, each monitor named by
+connector, vendor, product and serial. A cable moved to the other port,
+or a monitor replaced, will not match it, and the guessing comes back.
+Its element names were checked against `strings` of the installed
+`libmutter-14.so.0` (Mutter 46.2), where `layoutmode` is nowhere, so the
+file has none; it parses with `xml.dom.minidom`. It was written by
+hand, not through `ApplyMonitorsConfig`'s persistent method, because that
+method saves only once someone confirms it on screen (as remembered, not
+tried here), and the station was open. **Not yet seen:** Mutter reading
+the file; whether it does before the next login was not checked. The
+test is a boot with DP-1 switched on first: the dock should still come
+up on DP-2. To move the main monitor or swap sides later, use GNOME
+Settings, Displays, and Apply: that rewrites this file.
+
 ### Lessons from six cameras at once (2026-11-19)
 
 The user asked for the cameras window to open showing six, with the six
