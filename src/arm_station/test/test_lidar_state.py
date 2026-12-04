@@ -95,7 +95,7 @@ def test_every_scan_that_did_not_start_says_so(shell, word):
 
 
 def test_each_refused_press_is_a_line_of_its_own(shell):
-    """Nine presses were refused that day: each is something that happened."""
+    """21 presses were refused on 2026-12-04: each is something that happened."""
     shell.note_scan_result('INTO_ITSELF')
     shell.note_scan_result('INTO_ITSELF')
     assert titles(shell.ops_view.log_panel) == ['THE SCAN DID NOT START'] * 2
