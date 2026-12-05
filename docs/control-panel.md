@@ -34,6 +34,10 @@
 > is which display is EMPIRICAL (a check run on the panel); the station
 > drawing them, and the Pi's sender driving them, are BUILT and tested
 > against a fake panel, not yet on the panel's Pi.**
+> **Section 25 (2026-12-05): the faceplate's printed names, read from
+> the user's picture of the panel's top and mapped to the station's. The
+> knobs' small words are unconfirmed, and which job BIG MOVE and SMALL
+> MOVE should do, light E's rule and the screen's names are left open.**
 > **Section 13 (D-079, built 2026-11-22) is BUILT, tested offscreen, and
 > in `main`, so live at the station's next start: switch 6 is SCREEN MODE,
 > overtaking section 11's switch 6. Never run with the panel, and never
@@ -4212,3 +4216,112 @@ What each shows is section 3's, the user's of 2026-10-15:
 - The display check put the displays' order on the record before any code
   depended on it: the chain runs opposite to section 3's numbering, which
   a map written from the plan would have had backwards.
+
+## 25. The faceplate's printed names (from a picture, 2026-12-05)
+
+The user sent a picture of the artwork printed on the panel's top
+(`control-panel/faceplate-2026-12-05.jpg`, 684x540, their
+`Downloads/control panel.jpg`) and asked for the manual's and the GUI's
+labels to follow it. Every part has a printed name. This section maps
+each to the station's names. The manual's Control Panel page and its
+Mission Manual use the printed names since the manual repo's `0cfa4d4`,
+with a copy of the picture carrying the page's own numbers and letters
+(`docs/operate/images/control-panel-labelled.jpg` there). Nothing in this
+repo's code changed: which of the screen's names should follow the panel
+is the user's to decide, from the list below.
+
+**Read from a small picture.** The knobs' position words are 3-4 rows of
+the picture tall (rows reading above 70 of 255, over a background of
+about 25-50: HAND 67-69, ASSEMBLY 75-78), where a switch's name is 7
+(MONITORS, 113-119), and enlarging them adds nothing. LOOK DOWN / FREE / LOOK FORWARD and
+DIRECT / HAND / ASSEMBLY are likely readings, **unconfirmed** (the user,
+2026-12-05: "Not sure: mark unconfirmed"). Every other name reads
+cleanly. No sharper copy was found in the user's Downloads. The preview
+there of 2026-10-23
+(`Read Orbital_Reach_Panel_preview_19x15_joysticks_rotated.png`: J1
+Translate, J2 Lift/Yaw and J3 Wrist in one row, Task and Aux squares) is
+an older layout and settles nothing.
+
+### The map
+
+The user, 2026-12-05: "assume for now the picture i sent you is
+correct". Matched by name and by order (switches top to bottom, lights
+left to right), not by anything worked on the panel. "Manual" is the
+manual page's number or letter.
+
+| Region | Printed | `panel.yaml` | The station's name (on screen, where it shows) | Manual |
+|---|---|---|---|---|
+| top left | OFF / ON | `switch_1` | POWER | 1 |
+| SYSTEMS | MONITORS | `switch_2` | SCREENS | 2 |
+| | CAMERA | `switch_3` | CAMERA FEED (Startup switches: `3  CAMERA FEED`) | 3 |
+| | LIGHTS | `switch_4` | LIGHTS | 4 |
+| | CONTROL ARM | `switch_5` | REAL ARM (`5  REAL ARM`) | 5 |
+| | INPUT | `switch_6` | SCREEN MODE (its banner: `SCREEN MODE  -  the arm is frozen`) | 6 |
+| | five lights, unnamed | F-J | F-J | F-J |
+| STATUS & MODE | COMPUTER | light A | `A  STATION COMPUTER` | A |
+| | CAMERA | light B | `B  CAMERA COMPUTER` | B |
+| | ARM | light C | `C  ARM` | C |
+| | ENCLOSURE | light D | `D  DOOR` | D |
+| | HELP | light E | `E  FROZEN` | E |
+| | ARM POSITION: LOOK DOWN / FREE / LOOK FORWARD | `head_left` / `_middle` / `_right` | Head mode: Downward / Free / Horizontal | 17 |
+| | CONTROL MODE: DIRECT / HAND / ASSEMBLY | `mode_left` / `_middle` / `_right` | Single joint mode / Manual mode / Assisted mode | 18 |
+| MISSION | CURRENT TIME | display `time` (MAX3) | none | K |
+| | PERIOD IN MISSION | display `mission` (MAX2) | none | L |
+| | SPEED (display) | display `speed` (MAX1) | none | M |
+| | LIGHTS slider, DIM to BRIGHT | `pot_3` | Flashlight | 25 |
+| | AUDIO slider, SOFT to LOUD | `pot_1` | Volume | 23 |
+| | SPEED slider, SLOW to FAST | `pot_2`, `bands: speed` | Speed: Slow / Normal / Fast (the screen's Fastest the panel has not) | 24 |
+| | SWITCH JOINT | `square_1` | none (Single joint mode's Pick a joint buttons) | 13 |
+| | GO REST | `square_2` | GO TO REST POSE | 12 |
+| | GO HOME | `square_3` | GO HOME | 11 |
+| top right | HELP | `big` | STOP | 14 |
+| ARM | TURN LEFT | `a3` | Swing (a slider) | 15 |
+| | TURN RIGHT | `a1` | Swing | 16 |
+| | TILT/TURN: TILT UP, TILT DOWN, TURN LEFT, TURN RIGHT | `j1` | Tilt and turn | 22 |
+| FLIGHT | ROTATE, LEFT and RIGHT | `knob` | Spin (a slider) | 19 |
+| | OPEN GRIPPER | `a4` | Open | 7 |
+| | CLOSE GRIPPER | `a2` | Close | 8 |
+| | BIG MOVE: FORWARD, BACK, LEFT, RIGHT | `j2` | Local move | 20 |
+| | FORWARD | `forward` | Forward and back (a slider) | 9 |
+| | BACK | `backward` | Forward and back | 10 |
+| | SMALL MOVE: FORWARD, BACK, LEFT, RIGHT | `j3` | Global move | 21 |
+
+### Left open (the user, 2026-12-05)
+
+- **The screen's names.** Asked how far the screen should follow the
+  printed words, the user asked for the differences to be listed first:
+  "list the discrepancies out for me so i can see better and decide that
+  way". The table above is that list.
+- **BIG MOVE and SMALL MOVE.** In the picture BIG MOVE is FLIGHT's
+  middle stick and SMALL MOVE its right-hand one. With `fc370bf`'s map
+  (the user, 2026-12-04: Local move on the middle stick, Global move far
+  right) that puts Local move, the gripper sliding, under BIG MOVE, and
+  Global move, the whole arm turning on its base, under SMALL MOVE: the
+  other way round from what the names suggest. And both sticks print
+  FORWARD and BACK on their up and down, where Local move's up and down
+  are the gripper's up and down and Global move's tip the wrist. The
+  user: "ignore this for now but make a note. assume for now the picture
+  i sent you is correct". `panel.yaml` is unchanged, and the manual says
+  what each stick does now.
+- **Where each wired stick sits.** `panel.yaml`'s comments call `j1`
+  far left (2026-10-24), `j2` the middle and `j3` far right
+  (2026-12-04). The faceplate has two sticks in FLIGHT and TILT/TURN up
+  in ARM, at the right. The map above takes TILT/TURN as
+  `j1` by its name, and BIG MOVE and SMALL MOVE as `j2` and `j3` by
+  `fc370bf`'s "middle" and "far right". Nobody has looked on the panel.
+- **Light E.** Section 22 named its output (`OR3.QB`) "E, frozen", the
+  user's words, and section 23 says the panel has no help light. The
+  faceplate prints that light HELP. `lights()` lights it whenever
+  `/arm_teleop/halted` is set, and SCREEN MODE sets it (s13, from the
+  code, not seen), so in SCREEN MODE the light printed HELP is on
+  throughout. Whether it should show only Help's own freeze is the
+  user's to decide. If so, that light is already worked out:
+  `startup.HELP_LIGHT`, `help`, shows `help_on`, as the big button's own
+  light does, and `wiring.outputs.lights` could name `help` on `OR3.QB`
+  in place of `E` (not tried).
+- **The sliders are printed sideways**, DIM, SOFT and SLOW at the left.
+  Section 14 found them wired top to bottom; which end of the printed
+  slot reads 0 has not been checked against the printing. The manual
+  takes the printed ends as the ends the station reads.
+- **LIGHTS twice.** Switch 4 is the room's lights; the LIGHTS slider is
+  `pot_3`, the flashlight on the arm. The manual says so beside each.

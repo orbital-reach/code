@@ -2770,6 +2770,18 @@ the teammate's MAX7219s, wired to s10's plan.
 - [ ] The mission display's dots, and one segment each of the speed
   display's 4 and 7, dark in the check (the user: a note for now)
 
+**The faceplate's printed names, 2026-12-05 (`control-panel.md` s25):**
+the user's picture of the panel's top names every part.
+- [x] The manual's Control Panel page and Mission Manual use the printed
+  names, with the picture numbered (manual repo, `0cfa4d4`)
+- [ ] Which of the screen's names follow the panel: the user, from s25's
+  table
+- [ ] Light E, printed HELP: on for every freeze, or for Help's own
+- [ ] Which job BIG MOVE and SMALL MOVE do (the user: "ignore this for
+  now but make a note")
+- [ ] The knobs' small words, and which wired stick is under which
+  printed one, read off the panel
+
 **No longer waiting** (2026-10-15): the head lock holds since 87c2bc1 ("A
 lock holds" above). What that means for a switch that re-sends it is in
 `control-panel.md` s3, the head switch's row.
