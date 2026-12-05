@@ -1253,7 +1253,7 @@ class Setup:
                   % ', '.join('%.1f' % a for a in angles[-1]))
         else:
             ui.fail('The motors did not answer (%s). Is the arm stiff? If it is floppy, '
-                    'see the manual\'s "The arm is floppy".'
+                    'see the manual\'s "Floppy Arm".'
                     % (done.stderr.strip().splitlines()[-1:] or 'no answer'))
         power = (self.motor.get('is_power_on') or [''])[0]
         if power not in ('1', ''):

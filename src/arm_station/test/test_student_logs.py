@@ -16,17 +16,17 @@ CATALOG = codes.load_catalog()
 REQUIRED_KEYS = ('title', 'detail', 'manual')
 
 # The teachers' manual pages a help box may name, by their titles in the
-# manual's menu (~/arm_manual, zensical.toml's nav, 2026-11-22). A title
+# manual's menu (~/arm_manual, zensical.toml's nav, 2026-12-05). A title
 # that is not a page there sends a teacher looking for nothing: rename a
 # page in the manual, and rename it here and in student_logs.yaml too.
 MANUAL_PAGES = (
-    'What the MISSION LOG says',
-    'The arm stopped',
-    'The arm is floppy',
-    'The arm will not switch on',
-    'A camera shows no picture',
-    'Restart the station',
-    'The real arm and the arm on the screen',
+    'MISSION LOG Messages',
+    'Arm Stopped',
+    'Floppy Arm',
+    'Arm Power Problems',
+    'No Camera Picture',
+    'Station Restart',
+    'Real Arm and Simulation',
 )
 
 # The MISSION LOG strip is one line at the bottom of the Ops window. A title
