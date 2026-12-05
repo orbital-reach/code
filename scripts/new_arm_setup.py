@@ -10,7 +10,7 @@ everything goes over the trailer's own network.
     ~/arm_ws/scripts/new_arm_setup.py --check    check the arm the station uses; change nothing
     ~/arm_ws/scripts/new_arm_setup.py --address 192.168.0.57    skip the search
 
-The teachers' manual has the step by step ("Replace the arm"); the
+The teachers' manual has the step by step ("Arm Replacement"); the
 engineering notes are docs/mycobot-hardware.md section 15.
 
 WHAT A NEW myCobot 280 JN NEEDS, which the old one had. Each is checked
@@ -1281,7 +1281,7 @@ class Setup:
         elif address:
             ui.say('READY: the station can use the arm at %s.' % address)
             ui.say("Next: open the station and switch to the real arm, as the manual's")
-            ui.say('"Replace the arm" page says, and watch its first moves with a hand')
+            ui.say('"Arm Replacement" page says, and watch its first moves with a hand')
             ui.say('near STOP.')
         if ui.warnings:
             ui.say('To tell the team (the arm can still be used):')
