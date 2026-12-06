@@ -123,7 +123,7 @@ What in each repo names the other, and has to change with it:
 
 | In the manual | Names in this repo |
 |---|---|
-| `docs/fix/replace-the-arm.md`, `docs/hardware/arm-cords.md` | `~/arm_ws/scripts/new_arm_setup.py` and its `--check` |
+| `docs/maintain/replace-the-arm.md`, `docs/hardware/arm-cords.md` | `~/arm_ws/scripts/new_arm_setup.py` and its `--check` |
 | `docs/software/index.md` | `~/arm_ws` and its packages |
 | `scripts/install-offline.sh` | cites `docs/station-gui-testing.md` here |
 | `docs/reproduce/parts/*/index.md`, "Its tag on the station" | each part's seed object's tag number (`src/arm_station/arm_station/objects_seed/`) |
