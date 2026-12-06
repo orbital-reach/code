@@ -7,33 +7,43 @@
   "created": "2026-11-06T00:00:00+00:00",
   "modified": "2026-11-06T00:00:00+00:00",
   "briefing": {
-    "image": null,
+    "image": "images/briefing.png",
     "text": "Three lost space machines are sending out signals: a satellite, a pulsar probe and a moon rover. This mission happens in the simulation. Listen! Once a camera spots a machine, you hear its sound, faint and crackly. Move the arm close to a machine and its sound gets louder and clearer. Scan each one to find out what it is."
   },
   "steps": [
     {
-      "images": [],
+      "images": [
+        "images/steps/step_1.png"
+      ],
       "text": "Look at the SIMULATION views in the camera window. Can you find the three machines on the dark ground? Listen: you may hear faint, crackly sounds."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_2.png"
+      ],
       "text": "Move the arm toward one of the machines, and lower it slowly (E). The closer the arm gets, the louder and clearer that machine's sound. Which one is it?"
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_3.png"
+      ],
       "text": "When a machine has a green box around it in a camera view, tap the box to scan it. Its sound plays in full, and its card tells you about it. Press LISTEN to hear the card read aloud."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_4.png"
+      ],
       "text": "Close the card. That machine goes quiet now. Find the other two machines and scan them too."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_5.png"
+      ],
       "text": "All three found? Press HOME (H) to bring the arm back."
     }
   ],
   "complete": {
-    "image": null,
+    "image": "images/complete.png",
     "music": null
   },
   "lighting": null,

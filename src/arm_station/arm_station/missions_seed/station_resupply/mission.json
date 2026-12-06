@@ -13,28 +13,38 @@
   "steps": [
     {
       "images": [
-        "images/steps/scene.png"
+        "images/steps/step_1.png"
       ],
       "text": "Find the cargo ship's open bay on the left, with three crates inside, and the orange cargo hatch on the right."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_2.png"
+      ],
       "text": "Open the gripper. Move the gripper until it is right above one of the crates. Green is food, blue is water and orange is science."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_3.png"
+      ],
       "text": "Lower the arm slowly. It stops by itself at the right height. Close the gripper to grab the crate, then lift it up."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_4.png"
+      ],
       "text": "Move over the cargo hatch and open the gripper. The crate drops in. If a crate floats away, it goes back to the cargo ship, so you can try again."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_5.png"
+      ],
       "text": "Fetch the other two crates the same way, and stack each one on top of the last. When all three are in, a green light shines around the hatch."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_6.png"
+      ],
       "text": "The astronauts have their supplies! Press Go home to bring the arm back."
     }
   ],

@@ -5127,6 +5127,58 @@ failed 1 of 9. The whole `arm_station` suite from the worktree, with
 against a real plug and stack, which would have read the real plug and
 restarted the open station's stack.
 
+
+### Lessons from the missions' step pictures (2026-12-05)
+
+`scripts/mission_pictures.py` flies each simulated mission in a private
+twin and keeps a frame from each of the six views at every step
+(`station-roadmap.md`, "Every step of the simulated missions has its
+picture"). Three things it met:
+
+**A twin's picture lags the joint states it is sent.** Station Resupply's
+"over a crate" frame, from the first run, had the gripper still swinging
+round the base, while the shot after it had the crate in its jaws. The
+script's commanded tool point, projected into that frame with
+`sim_view_objects`' own camera model (`cameras_from_urdf`, `project`), fell
+on the food crate; the rendered gripper was elsewhere. A frame taken
+1.65 s after the last command (a 1.5 s hold, then the first frame
+received 0.15 s later) was too soon after a long swing. Why the twin was
+that far behind was not measured: its controllers cap each joint at the
+URDF's velocity limit (`twin_description.py`), and the sim's pace against
+the wall clock, with six views rendering on this laptop, was not read.
+The fix is a gate on the pictures
+themselves: a shot is taken once two frames 0.6 s apart differ by under 0.3
+grey levels on average in every view. Block Tower's eight shots, flown
+again with it, went still 2.06 to 4.76 s after the last command. By
+the code, not seen in a frame: `twin_scene` plays its rules on the joint
+states it is sent (`_tcp_and_gap`), not on the rendered arm, so a held
+block is drawn at the commanded jaws while the arm catches up. A frame
+taken a fixed time after a command is a claim that the arm got there.
+
+**rclpy's own SIGINT handler, in a script.** The first batch, interrupted
+with SIGINT, stopped in its cleanup:
+
+```
+rclpy._rclpy_pybind11.RCLError: Failed to publish: publisher's context is invalid, at ./src/rcl/publisher.c:423
+```
+
+rclpy's handler had shut the context down, the cleanup's `send_scene('')`
+raised, and the `finally` never reached the twin's stop: its launch,
+`gzserver`, bridge and four nodes ran on. They were found by the session id
+of the `gzserver` (`ps -o sid=`, then `ps -eo pid=,sid=`) and stopped by
+PID. The script now starts rclpy with `SignalHandlerOptions.NO`, as
+CLAUDE.md's trap table says a node with a loop of its own must.
+
+**With the tool pointing straight down, the arm reaches only a little
+way up.** The first plan carried blocks at 0.20 m and found no IK there.
+On the twin's URDF (adaptive gripper and the plate), over 24 headings,
+the tool point reached z 0.15 m and not 0.17 m at (0.167, 0.030), a
+stand's place, and 0.11 m but not 0.13 m at (0.19, 0.13), Planet Order's
+first orbit spot. The script caps each point at the reach it finds by
+bisection. A straight line from one side of the base to the other also
+needed a 0.44 rad jump in a joint between two samples 4 mm apart; the
+script swings round the base on an arc instead, as joint 1 turns.
+
 ## 5. What the Pi actually has
 
 ```

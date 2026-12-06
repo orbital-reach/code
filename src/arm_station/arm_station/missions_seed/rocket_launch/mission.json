@@ -13,32 +13,44 @@
   "steps": [
     {
       "images": [
-        "images/steps/scene.png"
+        "images/steps/step_1.png"
       ],
       "text": "Find the launch pad beside the red tower, and the three blue carts. The rocket parts are on the carts."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_2.png"
+      ],
       "text": "Open the gripper. Move the gripper until it is right above the ENGINE: the dark grey part with red fins."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_3.png"
+      ],
       "text": "Lower the arm slowly. It stops by itself at the right height. Close the gripper to grab the engine, then lift it up."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_4.png"
+      ],
       "text": "Move over the launch pad and open the gripper. The engine drops onto the pad. If a part falls off, it goes back to its cart, so you can try again."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_5.png"
+      ],
       "text": "Now the white FUEL TANK: grab it the same way and put it on top of the engine."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_6.png"
+      ],
       "text": "Last, the CAPSULE with the red nose: put it on top of the fuel tank. When the rocket is built, a green light shines around it."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_7.png"
+      ],
       "text": "Rocket ready! Press Go home to bring the arm back."
     }
   ],

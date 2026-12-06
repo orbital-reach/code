@@ -1961,6 +1961,51 @@ THE SCREEN to turn the cameras window to SIMULATION, on 2026-10-15.
   - [ ] Flown by a person, from the icon. The seeds appear at the next
     station start; the running twin needs a restart for the scene-switch
     fix (`twin_scene` imports `sim_scenes` once).
+- [x] **Every step of the simulated missions has its picture** (2026-12-05;
+  the user: "right now, the simulated missions you created are missing a
+  lot of the pictures that go with the mission steps. would it be possible
+  for you to do the missions and take pictures corresponding to each step
+  so i dont have to by hand"). Nine of the ten missions with a scene had
+  a picture on step 1 only, and Sound Hunt none at all, not on its
+  briefing or completion either. In scope, by the user's choice: those
+  ten. The three real-arm missions are as they were.
+  - [x] `scripts/mission_pictures.py` flies each mission in a private twin
+    (its own ROS domain, `LOCALHOST`, its own Gazebo partition, the
+    adaptive gripper), publishing joint states from its own IK, and keeps a
+    frame from all six views at each moment a step shows: the scene, over
+    a block, lifted, over the goal, let go, home, and for Sound Hunt near
+    each machine. `plan` flies the same
+    flights offline through `sim_scenes.SceneWorld`; `compose` makes the
+    cards (the view at 480x360 on a starfield over a gold caption, as the
+    old step-1 pictures were; for some, a close-up round the jaws; on
+    Sound Hunt's scan step, the station's green scan box) and points each
+    step's `images` at its card. Which view and caption each step gets is
+    a table in the script, chosen by looking at every view of every shot.
+  - [x] Flown on domain 77, 2026-12-05: all ten flights to their end, 59
+    shots. At every shot the twin's own `SceneState` (held, tower, goal)
+    was the offline flight's, and at the last shot each mission's goal was
+    met, but Sound Hunt's, whose scans the twin does not see. A shot waits
+    for the pictures to stop changing (`station-gui-testing.md` s4,
+    "Lessons from the missions' step pictures"): 2.05 to 9.69 s after the
+    last command.
+  - [x] 62 pictures: one on each of the ten missions' 60 steps, and Sound
+    Hunt's briefing and completion. The nine `images/steps/scene.png` are
+    gone, each replaced by its mission's new step 1.
+  - [x] arm_station from the worktree, 2026-12-05: 3961 passed, 54
+    failed, 24 errors. The same 30 failures and 24 errors come on `main`
+    (`c93007a`) run the same way: `websockets` and GStreamer's `Gst` are
+    not on this laptop, and 4 in `test_panel.py` say
+    `assert {'head_nod': 1.0} == {'linear_z': 1.0}` (not looked into). The
+    other 24 are `test_station_launcher.py`'s, which wants an `install/`
+    beside `src/`, and the worktree has none; on `main` they pass.
+  - [ ] The other nine missions' briefing and completion pictures are as
+    they were: eight missions' were taken with the flexible gripper and
+    still show it (Block Tower's are drawings). Not retaken.
+  - [ ] A station already seeded keeps its own copies (`seeded.txt`) and
+    shows none of this until they are replaced.
+  - [ ] The manual's nine mission guides (`~/arm_manual/docs/teach/`) show
+    their own copy of the old step 1, captioned "The scene, as step 1
+    shows it".
 - [ ] Space decor for the scene (secondary, by the user's word); more scenes
 - [ ] A full simulator (`run_sim.sh`) shows its own world, not the scene: the
   twin, and so `twin_scene`, is not started there. Open

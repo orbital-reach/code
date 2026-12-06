@@ -13,24 +13,32 @@
   "steps": [
     {
       "images": [
-        "images/steps/scene.png"
+        "images/steps/step_1.png"
       ],
       "text": "Find the astronaut floating beside the ship, and the airlock: the round hatch with an orange ring, on the front of the ship."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_2.png"
+      ],
       "text": "Open the gripper. Turn the arm and move the gripper until it is right above the astronaut."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_3.png"
+      ],
       "text": "Lower the arm slowly. It stops by itself at the right height. Close the gripper to hold the astronaut, then lift them up."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_4.png"
+      ],
       "text": "Move over the airlock hatch. Lower the astronaut onto it and open the gripper. If you let go out in space, the astronaut floats back to where they started, so you can try again."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_5.png"
+      ],
       "text": "When the astronaut is safe on the hatch, a green light shines around it. Press Go home to bring the arm back."
     }
   ],

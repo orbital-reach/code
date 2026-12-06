@@ -13,36 +13,50 @@
   "steps": [
     {
       "images": [
-        "images/steps/scene.png"
+        "images/steps/step_1.png"
       ],
       "text": "Look at the camera window: it shows the SIMULATION views now. Find the red, green and blue blocks on their grey stands, and the gold pad."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_2.png"
+      ],
       "text": "Open the gripper (keyboard: R, or F to open it all the way). Move the gripper until it is right above the RED block."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_3.png"
+      ],
       "text": "Lower the arm (E) slowly. The arm stops by itself at the right height, with the block between the fingers."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_4.png"
+      ],
       "text": "Close the gripper (V, or F) to grab the block. Then lift it UP (Q)."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_5.png"
+      ],
       "text": "Move over the gold pad and open the gripper (R or F). The block drops onto the pad. If a block falls off, it goes back to its stand, so you can try again."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_6.png"
+      ],
       "text": "Now the GREEN block: grab it the same way and drop it on top of the red one."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_7.png"
+      ],
       "text": "Last one! Put the BLUE block on top of the green one. When the tower is finished, a green light shines around it."
     },
     {
-      "images": [],
+      "images": [
+        "images/steps/step_8.png"
+      ],
       "text": "Press HOME (H) to bring the arm back."
     }
   ],
