@@ -46,7 +46,17 @@ POLL_MS = 200
 FIND_TIMEOUT_S = 30.0
 RESPAWN_DELAY_MS = 5000
 # Mutter let go of a withdrawn window in 0.01-0.03 s in every measured run.
+# WSLg's Weston never puts one back on the root, so there this wait runs its
+# whole second, once per RViz start (1.009 s, measured 2026-12-07).
 WITHDRAW_WAIT_S = 1.0
+# WSLg's Weston takes a window back the moment it is reparented out of its
+# frame: into "Weston WM", a 10x10 unmapped window of its own, where nothing
+# shows. It forgets the window as it does, so the next reparent stays put
+# (both measured on two test windows, 2026-12-07). So while showing, every
+# poll checks that RViz is still in the panel and puts it back if not. On the
+# OptiPlex's Mutter it stays where it is put (D-018) and the check does
+# nothing. Bounded, so a manager that kept taking it ends in a message.
+MAX_READOPTS = 5
 
 NEEDS_X11 = 'needs_x11'
 IDLE = 'idle'
@@ -140,6 +150,7 @@ class EmbeddedRvizView(QStackedWidget):
         self._x11 = None
         self._process = None
         self._window = None
+        self._readopts = 0
         self._sim_time = False
         self._started_at = 0.0
         self.title = window_title()
@@ -225,6 +236,9 @@ class EmbeddedRvizView(QStackedWidget):
         if self._process.poll() is not None:
             self._on_exit()
             return
+        if self.state == SHOWING:
+            self._keep_adopted()
+            return
         if self.state != STARTING:
             return
         window = self._x11.find(self.title, RVIZ_WM_CLASS)
@@ -249,9 +263,23 @@ class EmbeddedRvizView(QStackedWidget):
         # Shown first: the host's X window has to exist, and be the size the
         # layout gave it, before anything is put inside it.
         self._window = window
+        self._readopts = 0
         self._set_state(SHOWING)
         width, height = self.host.pixel_size()
         self._x11.adopt(window, int(self.host.winId()), width, height)
+
+    def _keep_adopted(self) -> None:
+        """Put RViz back in the panel if the window manager took it. See MAX_READOPTS."""
+        host = int(self.host.winId())
+        parent = self._x11.parent(self._window)
+        # None: the window is gone, and the exit path is about to say so.
+        if parent is None or parent == host:
+            return
+        if self._readopts >= MAX_READOPTS:
+            self._set_state(FAILED, 'The window manager keeps taking it back.')
+            return
+        self._readopts += 1
+        self._x11.adopt(self._window, host, *self.host.pixel_size())
 
     def _fit(self) -> None:
         if self._window is not None and self._x11 is not None:

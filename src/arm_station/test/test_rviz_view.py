@@ -17,6 +17,10 @@ from arm_station.ui.rviz_view import (FAILED, IDLE, NEEDS_X11, SHOWING,
 from arm_station.ui.views import OpsView
 
 ROOT = 1
+# The 10x10 window WSLg's window manager keeps for itself ("Weston WM", its
+# _NET_SUPPORTING_WM_CHECK window), where it puts a window taken out of its
+# frame by anyone else. Nothing in it shows.
+WESTON_WM = 7
 
 
 class FakeProcess:
@@ -46,6 +50,10 @@ class FakeX11:
         self.parents = {}
         self.calls = []
         self.closed = False
+        # How many adopts the window manager undoes. 0 is Mutter on the
+        # OptiPlex, which leaves a window where it is put (D-018). WSLg's
+        # Weston undoes the first and then forgets the window, so 1 is it.
+        self.takes_back = 0
 
     def find(self, title, wm_class):
         assert wm_class == 'rviz2', 'Mutter frames share the title; the class is what tells them apart'
@@ -60,6 +68,11 @@ class FakeX11:
 
     def adopt(self, window, host, width, height):
         self.calls.append(('adopt', window, host))
+        if self.takes_back:
+            self.takes_back -= 1
+            self.parents[window] = WESTON_WM
+        else:
+            self.parents[window] = host
 
     def resize(self, window, width, height):
         self.calls.append(('resize', window, width, height))
@@ -202,6 +215,66 @@ def test_the_embedded_window_follows_the_panel(rig):
     x11.calls.clear()
     view.host.resize(300, 200)
     assert x11.calls and x11.calls[-1][:2] == ('resize', 42)
+
+
+# --- a window manager that takes the window back -----------------------------
+
+def adopts(x11):
+    return [call for call in x11.calls if call[0] == 'adopt']
+
+
+def show(view, x11):
+    view.start()
+    x11.windows[view.title] = 42
+    view._tick()
+    assert view.state == SHOWING
+
+
+def test_a_window_left_in_the_panel_is_adopted_once(rig):
+    """Mutter, on the OptiPlex: every later poll finds it home and does nothing."""
+    view, _, x11 = rig
+    show(view, x11)
+    for _ in range(10):
+        view._tick()
+    assert len(adopts(x11)) == 1
+    assert view.state == SHOWING
+
+
+def test_a_window_taken_back_is_put_back_in_the_panel(rig):
+    """On WSLg, Weston moves it into its own window once, then forgets it."""
+    view, _, x11 = rig
+    x11.takes_back = 1
+    show(view, x11)
+    assert x11.parent(42) == WESTON_WM, 'precondition: the first adopt was undone'
+    view._tick()
+    host = int(view.host.winId())
+    assert x11.parent(42) == host
+    for _ in range(10):
+        view._tick()
+    assert [call[2] for call in adopts(x11)] == [host, host]
+    assert view.state == SHOWING
+
+
+def test_a_window_manager_that_never_lets_go_ends_in_a_message(rig):
+    """Bounded: a message, not a window flickering five times a second."""
+    view, _, x11 = rig
+    x11.takes_back = 10_000
+    show(view, x11)
+    for _ in range(rviz_view.MAX_READOPTS + 10):
+        view._tick()
+    assert len(adopts(x11)) == 1 + rviz_view.MAX_READOPTS
+    assert view.state == FAILED
+    assert view.currentWidget() is view.message
+
+
+def test_a_window_that_has_gone_is_left_to_the_exit_path(rig):
+    """On a window that is gone XQueryTree fails, and parent() says None."""
+    view, _, x11 = rig
+    show(view, x11)
+    x11.parents[42] = None
+    view._tick()
+    assert len(adopts(x11)) == 1
+    assert view.state == SHOWING
 
 
 def test_shutdown_stops_rviz_and_lets_go_of_x(rig):
