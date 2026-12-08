@@ -124,6 +124,7 @@ What in each repo names the other, and has to change with it:
 | In the manual | Names in this repo |
 |---|---|
 | `docs/maintain/replace-the-arm.md`, `docs/hardware/arm-cords.md` | `~/arm_ws/scripts/new_arm_setup.py` and its `--check` |
+| `docs/maintain/replace-the-camera-computer.md` | `~/arm_ws/scripts/new_camera_pi_setup.py`, its `--stick` and `--check`, and the stick's `arm-setup/camera_pi_prepare.sh` (`scripts/camera_pi_prepare.sh`); the messages in both are quoted in its tables |
 | `docs/software/index.md` | `~/arm_ws` and its packages |
 | `scripts/install-offline.sh` | cites `docs/station-gui-testing.md` here |
 | `docs/reproduce/parts/*/index.md`, "Its tag on the station" | each part's seed object's tag number (`src/arm_station/arm_station/objects_seed/`) |

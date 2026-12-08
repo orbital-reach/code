@@ -564,9 +564,10 @@ class ArmLink:
     """
 
     def __init__(self, shell, host, workdir, trust='station', password=None,
-                 pinned_keys=()):
+                 pinned_keys=(), user=ARM_USER):
         self.shell = shell
         self.host = host
+        self.user = user
         self.workdir = Path(workdir)
         self.trust = trust
         self.password = password
@@ -593,7 +594,7 @@ class ArmLink:
             argv += ['-o', 'BatchMode=no', '-o', 'PubkeyAuthentication=no',
                      '-o', 'PreferredAuthentications=password,keyboard-interactive',
                      '-o', 'NumberOfPasswordPrompts=1']
-        return argv + ['%s@%s' % (ARM_USER, self.host), remote]
+        return argv + ['%s@%s' % (self.user, self.host), remote]
 
     def env(self):
         """Return the environment for ssh: an askpass helper when logging in by password."""
@@ -668,10 +669,11 @@ class Ui:
     MARKS = {'ok': ('[ OK ]', '32'), 'warn': ('[WARN]', '33'),
              'fail': ('[FAIL]', '31'), 'info': ('[ -- ]', '36')}
 
-    def __init__(self, log_path, color, answers=None):
+    def __init__(self, log_path, color, answers=None, steps=STEPS):
         self.log_path = log_path
         self.color = color
         self.answers = answers
+        self.steps = steps
         self.failures = []
         self.warnings = []
         self.changes = []
@@ -691,7 +693,7 @@ class Ui:
     def step(self, number, title):
         """Start a numbered step."""
         self.say('')
-        self.say('Step %d of %d: %s' % (number, len(STEPS), title))
+        self.say('Step %d of %d: %s' % (number, len(self.steps), title))
 
     def mark(self, status, text):
         """Print one result line, coloured when on a terminal."""

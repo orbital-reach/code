@@ -11,6 +11,9 @@
 > **Section 8 is the second camera Pi, `orbitalreach-pi3` (2026-11-19 and
 > 20): set up and health-checked from the demo laptop, EMPIRICAL. No camera
 > on it yet.**
+> **Section 9, replacing the camera computer (2026-12-07): FORWARD-LOOKING.
+> Two programs, rehearsed on the dev laptop against stand-ins only; neither
+> has run on a Pi.**
 
 *Written 2026-09-29, as a handover.*
 
@@ -939,3 +942,117 @@ green light to stop flashing.
 - **A heatsink and fan**, and whether `unattended-upgrade` should run on
   an exhibit Pi at all: on 2026-11-19 it was still installing 47 minutes
   after it started, holding the dpkg lock.
+
+## 9. Replacing the camera computer (2026-12-07, FORWARD-LOOKING)
+
+> Written on the dev laptop. Both programs below were rehearsed there against
+> stand-ins (`src/arm_station/test/test_new_camera_pi_setup.py`, a fake Pi
+> behind ssh; `test_camera_pi_prepare.py`, stand-ins for sudo, systemd and
+> NetworkManager under a real git and a real stick folder). **Neither has run
+> on a Pi or against the camera computer.** The teachers' steps are the
+> manual's "Camera Computer Replacement".
+
+The user, 2026-12-07, asked for a way to replace each computer in the
+exhibit "with like a script and stuff ... including what to plug in
+where". For this board: the exhibit has no internet, and a new card needs
+it (Ubuntu's updates, ROS 2, the build). The user: "we can assume the users
+can find a way to access internet elsewhere". Spare cards were offered and
+left as a suggestion: the group has no time to make them, and teachers are
+not to be asked to.
+
+So two programs, and two cases:
+
+| What failed | What the teacher does | Programs |
+|---|---|---|
+| The board, not its card | the old card into a new Pi 4 at the exhibit | `scripts/new_camera_pi_setup.py` on the station computer |
+| The card (or both) | a stick from the station computer; a new card written and prepared somewhere with internet; then the exhibit | `new_camera_pi_setup.py --stick`, then `camera_pi_prepare.sh` on the Pi, then `new_camera_pi_setup.py` |
+
+### Why the address moved onto the card (D-086)
+
+`.246` came from the Archer's reservation for this board's MAC (camera-pipeline.md
+s9). A new board, even with the old card, would have come up at a pool
+address, and the station, Power Switches, RESTART CAMERAS, `pi_wake.sh`
+and the card's own `fastdds.xml` all name `.246`. `new_camera_pi_setup.py`
+gives any card a NetworkManager profile, `arm-lan`, holding `192.168.0.246/24`
+(manual, no gateway, no DNS, autoconnect priority 100), as `new_arm_setup.py`
+does for the arm's `192.168.50.2`. The reservation stays: it keeps the
+router from handing `.246` to anything else. **The card there now has no
+such profile**: its first `--check` says so as a WARN, and a run without
+`--check` adds it (the connection drops for a moment as the address is
+made its own).
+
+### `new_camera_pi_setup.py`, on the station computer
+
+Modelled on `new_arm_setup.py` (mycobot-hardware.md s15), and uses its
+terminal, ssh and sudo machinery (that file's `Ui` and `ArmLink` take a
+step list and a user since 2026-12-07). Six steps: this computer (station
+closed, except for `--check`; `ROS_DOMAIN_ID` in its `ros.env`; its key; an
+address on the camera computer's network); find it (at `.246`, else a
+search of that network for a Raspberry Pi MAC, on the adapter's port only,
+never `.73`, the panel's Pi on `eno1`; a Pi that refuses ssh is named as an
+unprepared card, from the neighbour table the search fills); log in (its
+key, else its password once); set it up; restart it; check it.
+
+What it sets, each only when missing: the station's key; `video`; the
+shutdown rule, `/etc/sudoers.d/arm-camera-power`, word for word as
+remote-power.md s14 has it (a test holds it to `switches.py`'s
+`CAMERA_PI_SHUTDOWN`); `ros.env`'s `ROS_DOMAIN_ID` (the station's) and
+`ARM_DDS_PROFILE`, other lines kept, and an `ARM_CAMERA_HOST` other than
+`pi` removed (a card from the second Pi becomes the first); `fastdds.xml`
+naming `.246`, kept as it is if it already names only that (the old card's
+file is the one measured); `multi-user.target`; the `arm-cameras` unit, from
+the Pi's own `run_cameras.sh --print-service`, installed from a file
+because `sudo -S` already reads the password from stdin; then `arm-lan`;
+then the station's `known_hosts` for `.246`, read over a login made with
+the station's own key. What it checks: a Pi 4 (a Pi 5's USB paths differ
+from `cameras.yaml`'s), `noble`, ROS and the build; the service running;
+its power (s5: power has crashed this board three times), from
+`vcgencmd get_throttled`'s under-voltage bits, or where that says nothing
+(it needs the `video` group, s8 step 4) from the Pi's `rpi_volt` alarm
+and the kernel log's under-voltage lines since boot. This board logged
+one at every boot in late September (camera-pipeline.md s10), so on it,
+with that supply, a WARN is to be expected (ESTIMATED: no record says
+whether it still does); each camera `cameras.yaml`
+gives host `pi` in its socket, and the hub's own cable in another socket of
+the Pi said as such; each one's `camera_info` reaching the station, by a
+listener on the station's graph (`station_env.sh`), within 90 s.
+
+Its record is in `~/.local/share/arm_station/new_camera_pi_setup/`.
+
+### `camera_pi_prepare.sh`, on the new Pi
+
+Section 8's hand steps, as one program run from the stick in a terminal on
+the Pi's own desktop (Ubuntu Desktop 24.04 for the Pi, as both Pis run;
+Desktop has no SSH server, so nothing is done over the network). Its
+settings are files `--stick` wrote from the station computer's own
+(`settings.env`, `ros.env`, `fastdds.xml`, the sudoers line, the key), so it
+repeats none of them. It stops `apt-daily*` and `unattended-upgrades`
+first (s8 step 3), keeps sudo alive while it runs, clones the stick's git
+bundle (`HEAD` and the branch; 63,296,475 bytes at `99b43de`), runs
+`bootstrap.sh`, sets what the station needs, and adds `arm-lan` without
+bringing it up (the cable may be that place's internet). It enables the
+camera service without starting it: here it would wait for `.246`. The
+record goes in the stick's `arm-setup/logs/`.
+
+### Found on the way
+
+- **`run_cameras.sh --install-service` printed `gdm: command not found`
+  at every install.** The unit's heredoc is unquoted, so a backticked
+  `gdm` in one of its comments ran as a command, and the installed
+  comment lost the word. Harmless, and fixed (the word is no longer in
+  backticks). Seen by running the new `--print-service`.
+
+### Not known
+
+- Whether Ubuntu Desktop 24.04's first-start screens on a Pi ask what the
+  manual says they ask (user name, computer name, password). Not
+  recorded for either Pi.
+- How long the prepare script takes. ESTIMATED at about an hour, from the
+  second Pi: `bootstrap.sh` alone ran 00:40:46 to 01:04:28 there (s8
+  step 8), and the upgrade before it, 120 packages, was not timed.
+- Whether `apt-get -o DPkg::Lock::Timeout=1800` outlasts an
+  `unattended-upgrade` that the `systemctl stop` does not stop.
+- Which physical socket of the Pi `1.1` is. The program can only say the
+  hub is in a different one; the manual asks for a photo.
+- The Archer's DHCP pool: `.246` outside it is assumed (D-086, what would
+  overturn it).

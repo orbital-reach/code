@@ -42,6 +42,9 @@
 #   scripts/run_cameras.sh --check          # verify everything, start nothing
 #   scripts/run_cameras.sh --no-watchdog    # launch only, for debugging
 #   scripts/run_cameras.sh --install-service # install + enable the systemd unit
+#   scripts/run_cameras.sh --print-service   # print that unit, install nothing
+#                                            # (scripts/new_camera_pi_setup.py
+#                                            # installs it with its own sudo)
 set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -65,13 +68,15 @@ RETRY_S="${ARM_CAMERA_RETRY_S:-5}"
 CHECK_ONLY=0
 WITH_WATCHDOG=1
 INSTALL_SERVICE=0
+PRINT_SERVICE=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --check) CHECK_ONLY=1; shift ;;
     --no-watchdog) WITH_WATCHDOG=0; shift ;;
     --install-service) INSTALL_SERVICE=1; shift ;;
-    -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
+    --print-service) PRINT_SERVICE=1; shift ;;
+    -h|--help) sed -n '2,/^set -eu$/p' "$0" | sed '$d'; exit 0 ;;
     *) echo "run_cameras.sh: unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -81,11 +86,10 @@ die() { echo "run_cameras: $*" >&2; exit 1; }
 
 # --- the systemd unit -------------------------------------------------------
 
-install_service() {
-  [ -w /etc/systemd/system ] || [ "$(id -u)" = 0 ] || say 'this needs sudo'
-  local unit
-  unit="$(mktemp)"
-  cat > "$unit" <<UNIT
+# The unit, for the user running this. Printed, not installed: install_service
+# and new_camera_pi_setup.py both take it from here, so there is one copy.
+service_unit() {
+  cat <<UNIT
 [Unit]
 Description=Arm exhibit camera capture (docs/camera-pi-runbook.md)
 Documentation=file://$WS_ROOT/docs/camera-pi-runbook.md
@@ -104,7 +108,7 @@ User=$(id -un)
 # WITHOUT THIS THE CAMERAS ARE PERMISSION DENIED AT BOOT. /dev/video* is
 # root:video 0660, and on a desktop install nobody is in the video group -
 # access comes from an ACL that systemd-logind grants to whoever holds the
-# active local seat. At a GDM login prompt that is the user `gdm`, so a service
+# active local seat. At a GDM login prompt that is the user gdm, so a service
 # starting at boot is locked out, and gscam reports only "Failed to initialize
 # gscam stream!". Naming the group here makes access a property of the service
 # rather than of who happens to be sitting at the screen.
@@ -122,6 +126,13 @@ TimeoutStopSec=20
 [Install]
 WantedBy=multi-user.target
 UNIT
+}
+
+install_service() {
+  [ -w /etc/systemd/system ] || [ "$(id -u)" = 0 ] || say 'this needs sudo'
+  local unit
+  unit="$(mktemp)"
+  service_unit > "$unit"
   sudo install -m 0644 "$unit" "$SERVICE_PATH"
   rm -f "$unit"
   sudo systemctl daemon-reload
@@ -129,6 +140,11 @@ UNIT
   say "installed and started $SERVICE_NAME"
   say "watch it with:  journalctl -u $SERVICE_NAME -f"
 }
+
+if [ "$PRINT_SERVICE" = 1 ]; then
+  service_unit
+  exit 0
+fi
 
 if [ "$INSTALL_SERVICE" = 1 ]; then
   install_service
