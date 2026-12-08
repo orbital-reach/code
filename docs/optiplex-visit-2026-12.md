@@ -84,13 +84,13 @@ points the computer at the new repository.
 
 - [ ] **6. The station kit.** `password-list.md` check 9, last: the station
   closed, the USB stick, `~/arm_ws/scripts/new_station_setup.py --kit`.
-  Where it is kept is the user's decision; the place and the passphrase go
-  into the list.
+  Then, on any computer with internet, the kit goes into the passwords
+  repository's Releases (the manual's Station Kit, step 6) and its
+  passphrase into the list.
 
 - [ ] **7. Afterwards, at the dev laptop: what changed goes back in.** Tell
   a session which steps were done; it ticks them here and in
-  `password-list.md`, with no values, and changes
-  `station-computer-replacement.md` s2 to say where the kit is kept. When
+  `password-list.md`, with no values. When
   every computer has switched, the gatech repository can be archived and
   `git remote remove gatech` run on each (`github-move.md` s4, the end):
   the user's decision when.

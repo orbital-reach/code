@@ -5500,7 +5500,8 @@ not the team's notes, for the path that starts from a new disk.
   (`remote-power.md` s15: "Whoever has them controls the plug") and the SSH
   key the arm, the camera computer and the panel's Pi trust. The team keeps
   it on a private shared drive; the manual says to ask the team for it
-  and its passphrase.
+  and its passphrase. **Superseded 2026-12-08:** kept in the private
+  passwords repository, as a release file (amended below).
 - **Restored in two stages,** as the camera computer is (D-086): the kit's
   restore script where there is internet (Ubuntu's updates, ROS 2,
   chip-tool, the voices, the offline manual), then `new_station_setup.py`
@@ -5518,3 +5519,22 @@ not the team's notes, for the path that starts from a new disk.
 **What would overturn it:** nowhere to keep the file that teachers can
 reach and the public cannot; or the station's own files (music, pictures)
 growing past what is reasonable to download.
+
+**Amended 2026-12-08: the kit is kept in the private passwords
+repository, as a release file.** The user, the day the passwords went
+into the private `orbital-reach/passwords` repository (`password-list.md`):
+"if the kit if a set of files or whatever, maybe we put it in the private
+passwords repo???". It is one file, so it goes under that repository's
+Releases, not into a commit. GitHub's docs, read that day: "Each file
+included in a release must be under 2 GiB"; a file added in the browser
+"can be no larger than 25 MiB"; "GitHub blocks files larger than 100
+MiB" pushed. A commit would also keep every old kit in the history, where
+a release is deleted. The kit's size on the station is not known (none
+has been made); on the dev laptop that day, the bundle `--kit` makes
+(`HEAD` and `main`) measured 63 MB, and `~/.local/share/arm_station`
+8.7 MB. **The cost:** the kit and its passphrase now sit behind one lock,
+GitHub's access to that repository, so whoever is given it has both. The
+passphrase still guards every copy that leaves GitHub (the stick, a
+Downloads folder). Who is given the repository, and how: the manual's
+GitHub Access page (manual `efd8330`). The overturn clause's "nowhere to
+keep the file" is answered for as long as the organization has an owner.

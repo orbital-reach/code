@@ -17,8 +17,9 @@ missions, tagged objects and music (~/.local/share/arm_station), chip-tool's
 pairing with the three smart plugs, its SSH keys and the host keys it knows,
 its screens' layout, and station_restore.sh. Locked with gpg (AES-256) and a
 passphrase, because whoever has the pairing switches the plugs, and whoever
-has the key logs in to the arm (remote-power.md s15). The team keeps it on a
-private shared drive, never on the public manual.
+has the key logs in to the arm (remote-power.md s15). It is kept as a release
+file of the private orbital-reach/passwords repository, beside its passphrase,
+never on the public manual (D-087, amended 2026-12-08).
 
 A NEW DISK starts with Ubuntu Desktop 24.04, the user orbitalreach, and the
 kit, somewhere with internet: the manual's paste decrypts it and runs
@@ -339,8 +340,8 @@ def make_kit(ui, shell, args, home, workdir, mounts='/proc/mounts', user=None):
         ui.log('(the passphrase was shown on the screen, and is not kept here)')
         ui.say('')
     ui.say('READY: eject the stick (the arrow beside it in the Files window). Then, on a')
-    ui.say('computer with internet, copy the kit to where the team keeps it, as the')
-    ui.say('manual says ("Station Computer Replacement"), replacing any older kit.')
+    ui.say('computer with internet, add the kit to the passwords repository\'s Releases')
+    ui.say('and delete the older kit there, as the manual says ("Station Kit").')
     return 0
 
 

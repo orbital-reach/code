@@ -8,8 +8,10 @@
 > handover sheet (this file's first version, `15304f8`), then, the same day,
 > "i dont want handover sheet. lets do private repo". The list is a private
 > repository in the `orbital-reach` organization,
-> `github.com/orbital-reach/passwords`, with every password, the kit's
-> passphrase and where the kit is kept. The manual's pages say "the
+> `github.com/orbital-reach/passwords`, with every password and the kit's
+> passphrase, and the kit itself under its Releases (the user, the same
+> day: "if the kit if a set of files or whatever, maybe we put it in the
+> private passwords repo???"; D-087, amended). The manual's pages say "the
 > exhibit's password list" where they need one of these (manual `f4a2df4`),
 > and its Lost Passwords page says how to get back in without it.
 
@@ -32,10 +34,12 @@ done: these are GitHub's own steps, not tried here.
    type a value into this file, a commit of this repo, a chat or the
    manual: both repos are public.
 4. **Give it to whoever looks after the exhibit**: the repository's
-   **Settings**, **Collaborators and teams**. At least two people, so one
-   lost account does not lose the list.
+   **Settings**, **Collaborators & teams** (GitHub's name for it, read
+   2026-12-08; the manual's GitHub Access page). At least two people, so
+   one lost account does not lose the list.
 5. **Make a new station kit on the day** (`new_station_setup.py --kit`), so
-   the list's passphrase and the kit match, and write where it is kept.
+   the list's passphrase and the kit match, and add the kit to the
+   repository's Releases (the manual's Station Kit, step 6).
 
 When anything in it changes (a new card, a new plug, a new kit), change the
 list the same day.
@@ -64,7 +68,7 @@ ask; do not choose.
   privileges**, **Base permissions** says **No permission** (How to make
   it, step 1: what GitHub's default covers was not confirmed); its README
   is the template below (step 3); and who it is given to, under its
-  **Settings**, **Collaborators and teams** (step 4: at least two people).
+  **Settings**, **Collaborators & teams** (step 4: at least two people).
   No value goes in before the first of these.
 
 - [ ] **1. The station computer's password** (user `orbitalreach`). The
@@ -194,12 +198,13 @@ ask; do not choose.
   --kit` has never run on the station). Making one: the manual's Station
   Kit (the station closed, a USB stick, `~/arm_ws/scripts/new_station_setup.py
   --kit`; at the passphrase prompt, **Enter** makes one and shows it once).
-  Where to keep it is the user's decision: the private repository's
-  releases (GitHub takes release files up to 2 GB; the kit's size is not
-  known until one is made, and the kit would then sit behind the same lock
-  as its passphrase), or a stick kept at the school. The place and the
-  passphrase go into the list. Then `station-computer-replacement.md` s2's
-  "The team keeps it on a private shared drive" changes to say where.
+  The passphrase goes into the list, and the kit into the private
+  repository's Releases, from any computer with internet (the manual's
+  Station Kit, step 6; D-087, amended 2026-12-08). Its size is not known
+  until one is made: on the dev laptop, 2026-12-08, the bundle `--kit`
+  makes measured 63 MB and `~/.local/share/arm_station` 8.7 MB. A release
+  file may be up to 2 GiB; a file added in the browser stops at 25 MiB.
+  Then check that the release lists the file, at the stick copy's size.
 
 ## The list
 
@@ -207,7 +212,7 @@ ask; do not choose.
 |---|---|---|---|
 | Station computer, user `orbitalreach`: its password | the set-up programs (sudo) | | nowhere: reset from Ubuntu's recovery screen (the manual's Lost Passwords) |
 | Station PIN | the PIN box on the station | | cleared with `rm ~/.config/arm_station/pin`; the next PIN button asks for a new one |
-| Station kit: where it is kept | a new disk (Station Computer Replacement) | | a working station makes a new one at any time |
+| Station kit: the file itself, under the repository's Releases, not in its README | a new disk (Station Computer Replacement) | | a working station makes a new one at any time |
 | Station kit: its passphrase | opening the kit | | none: make a new kit, with a new passphrase |
 | Camera computer, user `orbitalreach`: its password | its set-up program (sudo) | | none: a new card sets a new one (Camera Computer Replacement, New Card) |
 | Arm, user `er`: its password | Arm Replacement | | Elephant Robotics' instructions, in the arm's box |
@@ -254,8 +259,8 @@ board's network card, `d8:3a:dd:40:01:08`, which a new router lacks.
 The same rows as the two tables above, written for a teacher: each
 says what it is for, and links the manual's page for when it is lost.
 Paste it whole; the values go only into the copy on GitHub. Its
-rendering was checked with Python-Markdown (2026-12-08): 15 `FILL IN`
-values as code, the router table's 7 rows, 12 links. GitHub's own
+rendering was checked with Python-Markdown (2026-12-08): 14 `FILL IN`
+values as code, the router table's 7 rows, 13 links. GitHub's own
 rendering, and its `[!CAUTION]` box, not yet seen.
 
 ```markdown
@@ -284,8 +289,9 @@ been filled in.
 
 **Who can see this page:** the owners of the `orbital-reach` organization,
 and the people given it under this repository's **Settings**,
-**Collaborators and teams**. Keep at least two people on it, so that one lost
-account does not lose this page.
+**Collaborators & teams**. Keep at least two people on it, so that one lost
+account does not lose this page. How:
+[GitHub Access](https://orbital-reach.github.io/manual/maintain/github-access.html).
 
 If this page cannot be opened, every value on it can be got back or
 replaced: the manual's
@@ -299,9 +305,10 @@ replaced: the manual's
 - **The station PIN:** `FILL IN`  
   For the station's PIN-protected buttons. Keep it out of the students'
   sight. If lost: [Lost PIN](https://orbital-reach.github.io/manual/operate/the-pin.html#lost-pin).
-- **Where the station kit is kept:** `FILL IN`  
-  Needed only to set up a new disk. If lost: make a new kit from the working
-  station: [Station Kit](https://orbital-reach.github.io/manual/maintain/replace-the-station-computer.html#station-kit).
+- **The station kit:** under this repository's **Releases** (on the right
+  of its main page), the newest one. Needed only to set up a new disk.
+  Making and adding a new one, and if it is lost:
+  [Station Kit](https://orbital-reach.github.io/manual/maintain/replace-the-station-computer.html#station-kit).
 - **The station kit's passphrase:** `FILL IN`  
   Opens the kit. Whoever has the kit and its passphrase can switch the
   exhibit's smart plugs and log in to its arm. If lost: make a new kit, with a new

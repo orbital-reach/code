@@ -306,8 +306,10 @@ only been run against a pretend one (`station-computer-replacement.md`).
 - Run its Check-Only Run on the station computer there now. If it names
   the router's port (that profile's autoconnect priority has never been
   read), run it once without `--check`.
-- Make the first station kit, and keep it and its passphrase where the
-  team keeps passwords (the page says to ask the team for both).
+- Make the first station kit, add it to the passwords repository's
+  Releases and its passphrase to the list (the page's Station Kit, step
+  6; `password-list.md` check 9). Neither that upload nor the restore
+  steps' download from Releases has been tried.
 - The setup screen settings the page gives (Wake on LAN/WLAN: LAN Only;
   Deep Sleep Control: Disabled) on the station computer there now, and
   whether switch 1 wakes it from off.
@@ -356,13 +358,34 @@ manual `f4a2df4`, not a printed sheet).
 - **Lost Passwords**: the station computer's recovery-screen steps (Esc
   at the Dell logo, Advanced options, recovery mode, root) have not been
   tried on the OptiPlex.
-- **The password list itself**: make the private repository, fill it
-  in, give it to whoever looks after the exhibit, and make a station kit
-  the same day (`docs/password-list.md`, "How to make it").
+- **The password list itself**: fill in the private repository (the
+  user made it on 2026-12-08), give it to whoever looks after the
+  exhibit, and make a station kit the same day, into its Releases
+  (`docs/password-list.md`, "How to make it").
 - **Getting Help** (manual `25c5de2`) sends a reader to the engineering
   notes first, then to the team, saying it may not answer, and every
   page's warning sends a reader there. The school's own contact could
   go there too.
+
+### GitHub Access (2026-12-08)
+
+The manual's page (manual `efd8330`) gives GitHub's steps, with button
+names from GitHub's help pages read that day. Nobody has followed them on
+`orbital-reach`, and the page says so.
+
+- Give someone the passwords repository (**Collaborators & teams**,
+  **Add people**, **Write**), and see that GitHub emails them an
+  invitation they must accept, as the page says. GitHub's page on
+  outside collaborators implies the acceptance and says nothing of an
+  email or of how long it lasts.
+- Invite someone as an owner (**People**, **Invite member**, **Role in
+  the organization**, **Owner**). The page's "within seven days" is
+  GitHub's own, for an organization's invitation.
+- Add a kit to the passwords repository's Releases, and delete the older
+  one. The page's **Create a new release**, for a repository with no
+  release yet, is from memory, not from GitHub's docs, which name only
+  **Draft a new release**.
+- Take a person off a repository, and an owner off the organization.
 
 ### Follow a page once
 

@@ -67,10 +67,11 @@ gpg runs in a home of its own (`GNUPGHOME` in the temporary folder),
 `--no-symkey-cache`, `--pinentry-mode loopback`, the passphrase on stdin:
 nothing is left in `~/.gnupg`, and no agent remembers it.
 
-**Kept off the public manual** (D-087). The team keeps it on a private
-shared drive; the manual's page says to ask the team for the kit and its
-passphrase, and lists the check that the first kit is made in this repo's
-`manual-repo.md` s5. `--kit` refuses while the station is open, so no mission is
+**Kept off the public manual** (D-087, amended 2026-12-08): a release file
+of the private `orbital-reach/passwords` repository, whose README holds its
+passphrase (`password-list.md`). The manual's Station Kit, step 6, says how
+to add one and delete the older; its restore steps download it from there.
+The check that the first kit is made is in this repo's `manual-repo.md` s5. `--kit` refuses while the station is open, so no mission is
 half saved (`missions/store.py` swaps a save in by two renames).
 
 ## 3. `station_restore.sh`, somewhere with internet
