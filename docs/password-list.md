@@ -61,7 +61,7 @@ otherwise, and none of them moves the arm. When a check is done, tick it
 here in a commit, with no value. Where a step says a decision is the user's,
 ask; do not choose.
 
-- [ ] **0. The list is ready for values.** The repository exists: the user
+- [x] **0. The list is ready for values.** The repository exists: the user
   made `orbital-reach/passwords` on 2026-12-08 (private: a read with no
   sign-in is refused, and an owner's key lists its `main`). Still to check,
   on GitHub's website: the organization's **Settings**, **Member
@@ -70,6 +70,10 @@ ask; do not choose.
   is the template below (step 3); and who it is given to, under its
   **Settings**, **Collaborators & teams** (step 4: at least two people).
   No value goes in before the first of these.
+  **Done 2026-12-08**: the user, at the OptiPlex, "its all good", to the
+  three asked for here (base permission No permission, the README the
+  template with its red Caution box, at least two people besides the
+  owner).
 
 - [ ] **1. The station computer's password** (user `orbitalreach`). The
   station logs in by itself, so this may be forgotten.
