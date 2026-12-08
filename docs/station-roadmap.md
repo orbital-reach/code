@@ -4575,3 +4575,11 @@ digger" is new. The tool words underneath are unchanged (D-063, amended;
 - **Assisted mode** is where mission steps eventually drive the arm. Buttons 3–5 are
   already reserved for it (`arm_teleop_README.md`). Out of scope here; the mission
   system is the UI half of it.
+- **How long SWITCH TO REAL ARM takes to connect: not measured.** Asked in
+  the manual's Daily Startup checklist, and taken out of the manual on
+  2026-12-08 (the user: "maybe dont worry about it. make a note, but not
+  in manual"). The press runs `arm_sequence.to_real`: CONNECTING, then ON
+  or ON_PARKED, or FAILED_CONNECT after `CONNECT_TIMEOUT_S` (90 s). Each
+  state is an `arm power: <state>` line, timestamped, in
+  `${TMPDIR:-/tmp}/arm_station_arm_power.log` on the station host, so the
+  next real-arm session can read the time from CONNECTING to ON there.
