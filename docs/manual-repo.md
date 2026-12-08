@@ -157,3 +157,158 @@ already here"); then tick its "Still to come" box.
 Both were written from the team's 3D Model Catalog (2026-11-16), kept
 here at `additional cad/3D_Model_Catalog.docx`: each part's size,
 material, source and pictures, and the Moon floor's laying steps.
+
+## 5. Checks taken out of the manual (2026-12-08)
+
+The user, on the manual's to-check items: "im ignore the at the station:
+watch it once things. ive done most. can circle back to later. dont
+necessarily mark as done, but dont include in manual either." And on Arm
+Replacement and Camera Computer Replacement: "no time to follow a page
+for replacement. dont ignore, but remove from manual, and makea note."
+
+So these came out of the manual in its commit `4d8cff8`. **None is
+recorded as done.** The user has done most of the first list and will
+come back to it; nobody has followed either replacement page. Each item
+is as the manual had it, by page. The two replacement pages keep a
+warning that they are untried, and to ask the team if anything differs.
+
+### Watch it once, at the station
+
+- **Daily Startup**: turn switch 1 on, then switch 2, and check the
+  screens say STANDBY, then PLEASE WAIT. Both switches started the
+  station on 2026-12-01, before these two loading screens were added.
+  The page's banner said its steps and messages were taken from the
+  station's software and notes, not watched on the real screen; the
+  MISSION LOG's order was checked against the code on 2026-12-08.
+- **Daily Shutdown**: watch SHUT DOWN and switch 1 once, and correct
+  anything that differs.
+- **Floppy Arm**: SHUT DOWN switching a floppy arm off has not been seen
+  (worked out from the code, 2026-12-08). The page was taken from the one
+  time this happened, 20 October 2026.
+- **Arm Stopped**: watch the door hold the real arm once: open the door
+  while flying, then shut it, and check both messages.
+- **Hardware**: whether the door's messages appear on the station
+  computer.
+- **Station Restart**: run the emergency stop steps once (THE POWER WAS
+  CUT and RESTART EVERYTHING have never been through a real power cut);
+  how long the enclosure's network takes to come back ("about a minute"
+  was not timed); where the station's terminal window is, and a photo.
+- **Computer and Screens**: where the station's terminal window is while
+  its windows are up.
+- **No Camera Picture**: that the Wrist and Overhead cameras come back by
+  themselves after the arm is switched off and on again; how long the
+  slowest camera can take after startup.
+- **Real Arm and Simulation**: watch each case on the page once:
+  switching to the real arm and to the simulation, TURN ARM ON and
+  TURN ARM OFF.
+- **Control Panel**: try every control in each mode (Assisted mode has
+  not been tried from the panel); the displays K, L and M have not been
+  seen working.
+- **Arm Controls**: try every control in the tables, and correct any
+  direction described wrongly; fly one mission with a path in Assisted
+  mode, and add what a teacher needs to know.
+- **Student Mission Manual**: try every control in its tables; its
+  control panel section was rewritten on 2026-12-05 from the station's
+  map of the panel: try every row on the panel.
+- **Mission Guides**: open a simulation mission with the real arm in
+  use, then press SWITCH TO SIMULATION: does the scene then show?
+- **Screen Layout**: which monitor shows which window at the student
+  desk.
+- **Block Code** (TurboWarp 1.17.0 was installed at `/opt/TurboWarp` on
+  2026-10-28): run the starter program with the green flag and stop it;
+  BLOCK CODE with the real arm in use switches to the simulation after
+  the PIN; the pictures match the station (they were drawn from its code,
+  and TurboWarp's from 1.17.1); the File menu says Save as....
+- **Exploration Descent** (nobody had played it on the station): tick
+  it for a mission, finish the mission, and play; the on-screen buttons
+  with a finger on the touch screen; the pictures.
+- **Mission Editing**: make a mission start to finish, with a picture
+  from a USB stick and a song, and run it; change a ready-made mission
+  and see it run; type a tag's name (`tag_12`) as a step for a mission
+  you made, and check assisted mode's PATH offers it.
+- **Music and Sound** (tested silently; most never heard on the
+  speakers): add a song from a USB stick and hear it; a mission's song
+  takes over; a finished-page song starts at MISSION ACCOMPLISHED; Mute
+  the background music stops the songs and LISTEN still reads;
+  headphones take the sound and give it back when unplugged; the Song
+  Folder command opens the folder.
+- **Room Lighting** (tested in code, not on the room's lights): SAVE a
+  lighting between missions and see the room change; TEST LIGHTS then
+  CANCEL goes back; a mission's own lighting, and the lighting between
+  missions coming back after it; TEST LIGHTS on a mission's page (what
+  shows, and when the lights go back); switch 4 off and on; each colour
+  square against the strips; Blink and Smooth fade; the picture against
+  the station's window.
+- **Arm Tools** (nobody had followed the steps on the station): the
+  magnet's push (Magnet on pressed twice) on the real magnet; set a home
+  and a rest pose for one tool, and check GO HOME and GO TO REST POSE go
+  there. Kept in the manual: photograph each tool on the arm. Checked in
+  the code on 2026-12-08: a TOOL chosen while the real arm is off is the
+  one TURN ARM ON starts the arm with.
+- **Lidar Scanning**: record a scan in each of the three ways, on the
+  screen arm and on the real arm. SCAN THE ROOM had never been run on
+  the real arm; the cable check before it is now a warning on the page.
+- **Power Switches Icon**: follow the steps once, with the station
+  closed.
+- **Terminal Commands**: in the station's offline manual (the Manual
+  icon), a copy button at the top right of a grey command box, and what
+  it copies pastes into the terminal whole.
+- **Running Missions**: run one mission start to finish, and correct
+  anything that differs. LISTEN was heard working on the station on
+  2026-10-13.
+
+### Arm Replacement
+
+Nobody has replaced the arm, and `scripts/new_arm_setup.py` has only been
+run against a pretend arm.
+
+- Run its `--check` on the arm there now, with the station closed: every
+  line should say OK.
+- What holds the arm's base down, and what tool opens it.
+- Follow the page once, start to finish, and fix what differs.
+
+### Camera Computer Replacement
+
+Nobody has replaced the camera computer, and both programs on the page
+have only been run against a pretend one.
+
+- Run the Check-Only Run on the camera computer there now: every line
+  should say OK but one WARN, about the router. Then run it once without
+  `--check`, so the card keeps its network address itself.
+- Where the camera computer sits, whether it is in a case, and how the
+  case opens (photos); which of its USB sockets the cameras' hub goes
+  into (photo).
+- Whether Raspberry Pi Imager's and Ubuntu's first-start screens ask what
+  New Card says they ask.
+- The times on the page are guesses (it now says "estimates").
+- Follow the page once, start to finish, and fix what differs.
+
+### New, from the same day's answers: not tried
+
+- **Switch 1 after surge protector A has been off.** The user recommends,
+  as an optional last step of the day, switching surge protector A off
+  and pressing the emergency stop, and the reverse in the morning (the
+  manual's Daily Shutdown and Daily Startup, "Power Off at the Wall" and
+  "Power On at the Wall"). A off takes the OptiPlex's standby power, which
+  Wake-on-LAN needs. Whether it wakes after its power was cut, not only
+  after a shutdown, is still the open check in `control-panel.md` s10
+  ("The key switch") and s11 ("The panel's cable"): some PCs wake only
+  after a clean shutdown. The manual says to press the computer's own
+  button if switch 1 does not start it.
+
+### The user's answers that changed the manual (2026-12-08)
+
+- Getting Help: an email address and a text number, now on the public
+  site.
+- The PIN: teachers ask the team for it and write it down; it is never
+  on the site. A lost PIN is cleared with `rm ~/.config/arm_station/pin`
+  (`pin.py`: with no file, `pin_dialog.require` asks to choose one).
+- A standing arm that cannot be rested: shut down anyway, FORCE SHUT
+  DOWN if asked, and catch the arm. "not best for arm, but we've done it
+  before and will likely be fine. there is also time after force shutdown
+  to walk to arm and catch before falls."
+- Classes can go on without the gripper (Floppy Arm: TOOL Nothing).
+- Part files: teachers without a GitHub account keep them.
+- No suggested mission order: Mission Guides groups them by kind.
+- BIG MOVE and SMALL MOVE: to be decided later; the manual's check stays.
+- The code repository's address is on the Software page.
