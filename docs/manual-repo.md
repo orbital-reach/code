@@ -70,6 +70,10 @@ offline copy and its **Manual** desktop icon. There, instead of the venv
 line above, run `~/arm_manual/scripts/install-offline.sh` once while it has
 internet; it makes the venv, builds `site/` and installs the icon. To
 update it later: `cd ~/arm_manual && git pull && scripts/install-offline.sh --build`.
+Each build also fetches the manual's one-file PDF from the website, which
+the copy's **PDF** button opens; GitHub's build makes it (manual
+`scripts/make_pdf.py`, since manual commit `b70b802`), and without
+internet the build keeps the one it fetched last.
 
 Keep `~/arm_manual` out of hidden folders (a name starting with a dot):
 Firefox cannot open the offline copy there, and the install script refuses.
