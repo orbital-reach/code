@@ -826,6 +826,12 @@ synced. Before an assistant starts on a doc another machine might also be
 editing, sync first, or it will build on a stale copy and produce exactly this
 kind of divergence.
 
+**The repo is moving off `github.gatech.edu`** (prepared 2026-12-08, not
+yet done): `docs/github-move.md` gives the order, every computer's step, and
+what still names gatech afterwards. `scripts/github_move.sh copy|switch NEW_URL`
+does the git part, and refuses before pushing whenever a plain push would not
+settle a difference. The user runs it, because it pushes.
+
 **Since 2026-11-22, each session works on a branch of its own.** The
 user: "rather than communicating with the other sessions, could you make a
 branch and just work in that branch, and then at the end merge everything
