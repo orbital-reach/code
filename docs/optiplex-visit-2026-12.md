@@ -1,6 +1,6 @@
 # The next visit to the station computer (December 2026)
 
-> **STATUS: FORWARD-LOOKING (2026-12-08).** A plan; steps 2 and 4 done
+> **STATUS: FORWARD-LOOKING (2026-12-08).** A plan; steps 2, 3 and 4 done
 > the same day (their notes say how), the rest not yet.
 > Each step points at the section that holds its detail, and those are as
 > trusted as their own banners say: `github-move.md` s2 was rehearsed only
@@ -77,7 +77,7 @@ points the computer at the new repository.
   so a station restored from it pulls with no key but needs a push
   address set before it can push.
 
-- [ ] **3. The camera Pi, from the OptiPlex.** The camera computer on:
+- [x] **3. The camera Pi, from the OptiPlex.** The camera computer on:
 
   ```bash
   ssh orbitalreach@192.168.0.246 'git -C ~/arm_ws remote set-url origin https://github.com/orbital-reach/code.git && git -C ~/arm_ws remote get-url origin'
@@ -86,6 +86,13 @@ points the computer at the new repository.
   It prints `https://github.com/orbital-reach/code.git`. It changes where
   the Pi looks for updates, not the code it runs (`github-move.md` s2's
   table). The second camera Pi is retired: nothing to do there.
+
+  **Done before it was asked** (checked 2026-12-08 from the OptiPlex, the
+  Pi `arm-cameras.service` running): its `origin` already fetched and
+  pushed `https://github.com/orbital-reach/code.git`, its `.git/config`
+  last changed 2026-11-14. Nothing was changed. Its code is `94d0632`
+  (2026-11-16); since then `run_cameras.sh` gained only `--print-service`
+  and the second Pi's host filter, which one Pi does not need.
 
 - [x] **4. The manual's offline copy on the OptiPlex.** `manual-repo.md`
   s2:
