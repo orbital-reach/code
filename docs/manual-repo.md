@@ -131,6 +131,10 @@ What in each repo names the other, and has to change with it:
 | `docs/maintain/replace-the-camera-computer.md` | `~/arm_ws/scripts/new_camera_pi_setup.py`, its `--stick` and `--check`, and the stick's `arm-setup/camera_pi_prepare.sh` (`scripts/camera_pi_prepare.sh`); the messages in both are quoted in its tables |
 | `docs/maintain/replace-the-station-computer.md` | `~/arm_ws/scripts/new_station_setup.py`, its `--kit` and `--check`, and the kit's `station_restore.sh` (`scripts/station_restore.sh`) and its one paste; the messages in both are quoted in its tables |
 | `docs/maintain/replace-the-panel-computer.md` | `~/arm_ws/scripts/new_panel_pi_setup.py` and its `--check`; its messages are quoted in its tables |
+| `docs/maintain/replace-a-smart-plug.md` | `~/arm_ws/scripts/new_plug_setup.py` and its `--check`; its messages are quoted in its table |
+| `docs/maintain/replace-a-board.md` | `~/arm_ws/scripts/new_board_setup.py` and its `--check`, and `scripts/install_board_tools.sh`; the wiring pages it links |
+| `docs/maintain/replace-the-router.md` | the four set-up programs' `--check`s; the password sheet's Router Settings, whose template is `docs/handover-sheet.md` here |
+| `docs/fix/lost-passwords.md` and every page that says "the exhibit's password sheet" | `docs/handover-sheet.md`: the sheet's rows, and how each is got back; the Wi-Fi command reads `firmware/led_strips/secrets.yaml` |
 | `docs/software/index.md` | `~/arm_ws` and its packages |
 | `scripts/install-offline.sh` | cites `docs/station-gui-testing.md` here |
 | `docs/reproduce/parts/*/index.md`, "Its tag on the station" | each part's seed object's tag number (`src/arm_station/arm_station/objects_seed/`) |
@@ -324,6 +328,35 @@ card has moved to a new board once, on 2026-12-01, without the page.
   `RPi.GPIO` and `smbus`, and whether Imager's settings screen matches
   the page's table.
 - Follow the page once, start to finish, and fix what differs.
+
+### Smart plugs, the two boards, the router, Lost Passwords (2026-12-08)
+
+Written untried, each with the replacement pages' warning (manual
+`784882b`). The user's answers that shaped them: "smart plugs: walk
+teacher through. esp32 boards: teachers. router: fine with page", and,
+with the team leaving the project, a private password sheet
+(`docs/handover-sheet.md`, the template).
+
+- **Smart Plug Replacement**: `new_plug_setup.py` has only met a pretend
+  chip-tool. Pair one plug with it, and say how this plug model is factory
+  reset (a used plug needs it); whether the three plugs' codes were ever
+  photographed (`remote-power.md` s16).
+- **Lights and Flashlight Board Replacement**: `new_board_setup.py` and
+  `install_board_tools.sh` have only met stand-ins. Flash a spare ESP32
+  with each program; check the lights board's log really prints `IP
+  Address:` over USB within 45 s.
+- **Router Replacement**: the router's model, for the sheet; whether its
+  first login asks for a new admin password and offers to skip the
+  internet set-up, as the page says; a reservation for the lights board
+  at `.180` (none is recorded today).
+- **Lost Passwords**: the station computer's recovery-screen steps (Esc
+  at the Dell logo, Advanced options, recovery mode, root) have not been
+  tried on the OptiPlex.
+- **The password sheet itself**: fill it in, give it to the school, and
+  make a station kit the same day (`docs/handover-sheet.md`, "How to make
+  it"). **Getting Help still names the team** (another session's page),
+  and every page's "stop and ask the team" warning with it: when the
+  team leaves, that page needs the school's own contact.
 
 ### Follow a page once
 

@@ -16,6 +16,9 @@
 > (`docs/led-strips/`). Reattaching it as the waker means flashing
 > `firmware/remote_power/` back over that.
 >
+> **Section 16 (2026-12-08): replacing a smart plug, `scripts/new_plug_setup.py`.
+> FORWARD-LOOKING: tested against a pretend chip-tool only, never with a plug.**
+>
 > STATUS: MIXED. **Section 2 and the stage 1 result in section 7 are
 > EMPIRICAL**, measured on the camera Pi on 2026-09-29. **The GPIO3 wake works on
 > this board.** Section 11 (the ESP32, flashed and answering on the network) is
@@ -1344,3 +1347,50 @@ ON with its power off, has not been seen; the arm's and the lights' plugs
   ```bash
   ssh orbitalreach@192.168.0.246 'for p in /sys/bus/usb/devices/1-1.1*:1.0/*-port*; do echo "$p $(cat $p/state)"; done'
   ```
+
+## 16. Replacing a smart plug (2026-12-08, FORWARD-LOOKING)
+
+> Written on the dev laptop. `scripts/new_plug_setup.py` was rehearsed
+> against a pretend chip-tool only (`src/arm_station/test/test_new_plug_setup.py`,
+> 17 tests; five breaks of the program, each failing 1 to 4). **Never run
+> with a plug.** The teachers' steps are the manual's "Smart Plug
+> Replacement".
+
+The user, 2026-12-08: "smart plugs: walk teacher through". The program runs
+on the station computer, the station closed, and pairs a new plug under the
+old one's node number, so `ARM_PLUG_NODE`, `plug_node` and the camera
+computer's node 1 stay as they are:
+
+1. **Checks**: chip-tool (the station's own `switches.chip_tool_present`),
+   a Bluetooth adapter (`/sys/class/bluetooth/hci*`), and section 15's
+   `paa-root-certs` (the station kit carries them). The Wi-Fi name and
+   password come from the first `secrets.yaml` holding both: `lights.toml`'s
+   `secrets`, then `firmware/led_strips/`, then `firmware/remote_power/`
+   (the led-strips yaml: a copy of the latter, "same Wi-Fi and passwords"),
+   else they are asked for, from the exhibit's password sheet.
+2. **Which plug**: the station's own list (`switches.devices`), so its
+   titles and nodes are the station's.
+3. **Pairing**: section 15's `chip-tool pairing code-wifi`, under the
+   station's chip-tool lock (`flock` on `plug.py`'s `CHIP_TOOL_LOCK`, as
+   `pi_wake.sh` takes it), read through a pipe; success is chip-tool's
+   `Device commissioning completed with success`. The 11 or 21 digits of
+   the code, dashes allowed. The Wi-Fi password is masked in anything
+   kept, though section 15 found chip-tool's log does not print it.
+4. **After a power cut**: `start-up-on-off` 1 for CAMERAS, 0 for REAL ARM
+   and ROOM LIGHTS, as read on the plugs there (above, "The camera plug
+   said OFF").
+5. **A read** of the new plug as the station reads it
+   (`MatterPlug.is_on(tries=1)`), and a reminder to make a new station kit:
+   the old kit's pairing files do not know the new plug.
+
+`--check` reads every plug and pairs nothing.
+
+### Not known
+
+- Whether chip-tool pairs a new device under a node id its storage already
+  holds for a dead one without complaint. Not tried; the program does not
+  `unpair` first, since the old plug is gone.
+- How this plug model is factory reset, which a used plug, or every plug
+  after a station disk lost without its kit, needs before pairing.
+- Whether the three plugs' QR codes were photographed when they were
+  paired, as above asked: without a code a plug can never be paired again.

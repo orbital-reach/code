@@ -281,3 +281,35 @@ unknown; opening the USB serial port can reset these boards. The firmware
 now reports its own health on the web page instead: **Reset reason**,
 **Uptime** (a drop means it restarted), **WiFi signal** and **DMX frame rate**
 (about 30 when frames flow, 0 if the DMX task stalls).
+
+## Replacing the lights board (2026-12-08, FORWARD-LOOKING)
+
+> `scripts/new_board_setup.py`, rehearsed against stand-ins only
+> (`src/arm_station/test/test_new_board_setup.py`); **never run with a
+> board.** The teachers' steps: the manual's "Lights and Flashlight Board
+> Replacement".
+
+The user, 2026-12-08: the ESP32 boards are replaced by teachers. On the
+station computer, the station closed, with the new board on its USB:
+`esphome run firmware/led_strips/led-strips.yaml --device <port>
+--no-logs` with the station's own tools (`~/.local/share/esp-tools/venv`,
+as above), then `esphome logs` on the same cable for up to 45 s, whose
+`IP Address:` line is the board's new address from the router. That goes
+into `lights.toml`'s `host`, the only line changed, and the board must
+then take the web password from `secrets.yaml` (digest login, as the
+lights node uses). A new board keeps the old one's name, `led-strips`.
+
+**The router gives the board its address.** It was `192.168.0.180` by DHCP
+on 2026-10-12, with no reservation recorded; the manual's Router
+Replacement asks for one, so a new router gives it the same address.
+
+**`secrets.yaml` is git-ignored**, so the code's git bundle never carried
+it: a station computer restored from its kit before 2026-12-08 would have
+had no lights password. The kit now carries `firmware/*/secrets.yaml`
+(D-087, `station-computer-replacement.md` s2), and the board can only be
+built with it.
+
+`scripts/install_board_tools.sh` installs the tools (esphome 2026.9.1,
+esptool 5.3.1, as on the OptiPlex) and builds this program once, so its
+toolchain is downloaded while there is internet; the station kit's restore
+runs it.

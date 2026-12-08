@@ -44,6 +44,7 @@ One file, `station-kit-<date>-<time>.gpg`: a gzipped tar locked with
 | `arm_ws.bundle` | the code: `git bundle` of `HEAD` and the branch, as the camera computer's stick carries it (`camera-pi-runbook.md` s9). The station computer is the only copy at the exhibit, so a new disk has no other source |
 | `home/.config/arm_station/` | every setting: `ros.env`, `fastdds.xml`, `panel.toml`, `lights.toml`, `flashlight.toml`, the PIN, the tool, rest poses, volumes, `chip-tool-backup/` |
 | `home/.local/share/arm_station/` | missions, tagged objects, music, the lander's scores; not the three set-up programs' records, which describe the old computer |
+| `home/arm_ws/firmware/*/secrets.yaml` (since 2026-12-08) | the boards' Wi-Fi and passwords. Git ignores them, so the code's bundle never had them: a kit made before 2026-12-08 restores a station with no lights password, and no Wi-Fi for `new_plug_setup.py` to pair with |
 | `home/snap/chip-tool/common/chip_tool_*` and `paa-root-certs/` | the plugs' pairing (`remote-power.md` s15: "Whoever has them controls the plug. Lose them and the plug must be factory reset and paired again") and the certificates pairing needs |
 | `home/.ssh/` `id_*`, `known_hosts`, `config`, `authorized_keys` | the key the arm and the camera computer already trust, and the host keys the station already trusts for them |
 | `home/.config/monitors.xml` | the two screens' layout (`station-gui-testing.md` s4) |
@@ -80,7 +81,7 @@ The manual's one paste, in `~/Downloads`:
 cd ~/Downloads && gpg --decrypt "$(ls -t station-kit-*.gpg | head -n 1)" | tar -xz && bash station-kit/station_restore.sh
 ```
 
-Eight steps: checks (x86_64, `noble`, the kit's user, 40 GB free,
+Nine steps: checks (x86_64, `noble`, the kit's user, 40 GB free,
 ESTIMATED as ROS with Gazebo and the build with room to spare, not
 measured; internet); sudo, kept alive; Ubuntu's updates, with `unattended-upgrade`
 stopped first (`camera-pi-runbook.md` s8 step 3); `git`, `python3-venv`
@@ -91,7 +92,9 @@ files by `rsync -a --backup --suffix=.before-restore`, so a second run
 changes nothing and a file the kit would change is kept beside it;
 `bootstrap.sh`; then `install_voice.sh`, the manual cloned from
 `github.com/orbital-reach/manual` and its offline copy built, and ROS in
-`~/.bashrc`.
+`~/.bashrc`; and since 2026-12-08 a ninth step, the `dialout` group and
+`install_board_tools.sh` (the ESP32 boards' tools, with both programs built
+once so a new board can be flashed at the exhibit with no internet).
 
 **`rsync -a` from the kit's `home/` sets the home folder's own mode** to
 that folder's, 755 as unpacked, where Ubuntu 24.04 makes it 750. The script

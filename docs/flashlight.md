@@ -30,6 +30,8 @@
 > bench the same night ("First readings"). Built into `install/`
 > 2026-11-11 00:03. **Not yet seen in the station or on the arm.**
 > Decision: D-056 in `station-decisions.md`.
+> **Section 13 (2026-12-08): replacing the board, `scripts/new_board_setup.py`.
+> FORWARD-LOOKING: tested against stand-ins only, never with a board.**
 
 ## 0. Switching it on
 
@@ -1524,3 +1526,30 @@ label changed.
 but so can an ordinary move with big joint motion; the 2x margin from
 three recordings is gone with the fourth. A detector would need the
 turn each move should give, servo lag and all; it is not built.
+
+## 13. Replacing the flashlight board (2026-12-08, FORWARD-LOOKING)
+
+> `scripts/new_board_setup.py`, rehearsed against stand-ins only
+> (`src/arm_station/test/test_new_board_setup.py`); **never run with a
+> board.** The teachers' steps: the manual's "Lights and Flashlight Board
+> Replacement".
+
+The user, 2026-12-08: the ESP32 boards are replaced by teachers. The new
+board comes off the arm's USB strip to the station computer's USB, the
+station closed, and is flashed as section 3 says
+(`PLATFORMIO_CORE_DIR=~/.local/share/esp-tools/platformio pio run -t upload
+--upload-port <port>`), by its `/dev/serial/by-path` name, since two of
+these ESP32s share a `by-id` name (section 7). Then the program opens the
+port at 115200, waits out the restart the open causes, drops the boot
+lines, sends `STATE`, and needs a `LIGHT`, a `MAGNET` and a `DOOR` line back
+within 4 s (section 3's table: STATE changes nothing). Then the board goes
+back on the arm's strip.
+
+**What a new board cannot inherit:** the BNO055's calibration profile, kept
+in the board's own flash (section 12, "Calibration"). The program says so.
+The wiring to the flashlight, the magnet's L298N and the door switch moves
+across by hand (sections 2 and 10).
+
+The serial port needs `dialout`. A login older than the group
+(`remote-power.md` s11's "Serial port permission") runs the tools through
+`sg dialout`; a user outside it is added with `sudo usermod -aG dialout`.
