@@ -1030,7 +1030,8 @@ repeats none of them. It stops `apt-daily*` and `unattended-upgrades`
 first (s8 step 3), keeps sudo alive while it runs, clones the stick's git
 bundle (`HEAD` and the branch; 63,296,475 bytes at `99b43de`), runs
 `bootstrap.sh`, sets what the station needs, and adds `arm-lan` without
-bringing it up (the cable may be that place's internet). It enables the
+bringing it up (the cable may be that place's internet; run again there
+after a restart, with no internet, it says to use the Wi-Fi). It enables the
 camera service without starting it: here it would wait for `.246`. The
 record goes in the stick's `arm-setup/logs/`.
 

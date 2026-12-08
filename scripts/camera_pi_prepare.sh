@@ -132,7 +132,13 @@ ok "Space on the card: $(( avail_kb / 1024 / 1024 )) GB free."
 if timeout 15 bash -c "exec 3<>/dev/tcp/$NET_HOST/$NET_PORT" 2>/dev/null; then
   ok 'It reaches the internet.'
 else
-  stop "It does not reach the internet ($NET_HOST). Connect it: the Wi-Fi menu at the top right of the screen, or a network cable to a router with internet."
+  why="It does not reach the internet ($NET_HOST). Connect it: the Wi-Fi menu at the top right of the screen, or a network cable to a router with internet."
+  # An earlier run's address profile takes the cable from the next start on,
+  # with no gateway: after a restart, only the Wi-Fi reaches the internet here.
+  if [ -n "$(nmcli -g ipv4.addresses connection show "$PROFILE_NAME" 2>/dev/null)" ]; then
+    why="$why An earlier run set its network cable for the exhibit, which has no internet: from its next start the cable has none here either, so use the Wi-Fi."
+  fi
+  stop "$why"
 fi
 
 # --- 2. sudo --------------------------------------------------------------------

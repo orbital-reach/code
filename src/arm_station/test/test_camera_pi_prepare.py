@@ -352,7 +352,16 @@ def test_no_internet_stops_before_changing_anything(rig, listener):
     done = rig.run(ARM_PREPARE_NET_PORT='1')
     assert done.returncode == 1
     assert 'It does not reach the internet' in done.stdout
-    assert rig.calls() == []
+    assert 'use the Wi-Fi' not in done.stdout
+    assert [c for c in rig.calls() if not c.startswith('nmcli -g ')] == []
+
+
+def test_no_internet_after_a_run_says_the_cable_is_the_exhibits(rig):
+    """Once a run has added the address profile, a restart gives the cable to it."""
+    assert rig.run().returncode == 0
+    done = rig.run(ARM_PREPARE_NET_PORT='1')
+    assert done.returncode == 1
+    assert 'from its next start the cable has none here either, so use the Wi-Fi' in done.stdout
 
 
 def test_a_failed_bootstrap_stops_it(rig):
