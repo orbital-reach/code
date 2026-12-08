@@ -1,6 +1,7 @@
 # The next visit to the station computer (December 2026)
 
-> **STATUS: FORWARD-LOOKING (2026-12-08).** A plan; none of it done yet.
+> **STATUS: FORWARD-LOOKING (2026-12-08).** A plan; step 2 done the same
+> day (its note says how), the rest not yet.
 > Each step points at the section that holds its detail, and those are as
 > trusted as their own banners say: `github-move.md` s2 was rehearsed only
 > against local repos, and `new_station_setup.py --kit` has never run on the
@@ -47,7 +48,7 @@ points the computer at the new repository.
   `git status -sb` in each then says nothing about "ahead". The manual's
   push rebuilds its website.
 
-- [ ] **2. At the OptiPlex: switch its code to the new repository.**
+- [x] **2. At the OptiPlex: switch its code to the new repository.**
   `github-move.md` s2, "At the OptiPlex", with
   `NEW=git@github.com:orbital-reach/code.git`. Close the station first: the
   pull changes the code it runs. In short: `ssh -T git@github.com` (a
@@ -59,6 +60,22 @@ points the computer at the new repository.
   repository, which brings step 1's commits; and `git push` only if the
   switch listed `main`. The next start of the icon builds what came in
   (D-081).
+
+  **Done 2026-12-08**, by the assistant at the OptiPlex, the station
+  closed. There was nothing to copy: gatech's `main` was the OptiPlex's
+  own (`0276186`), and all three of gatech's branches were on the new
+  repository already, its `main` 4 commits further on. The OptiPlex's key
+  is on no github.com account (`ssh -T git@github.com`: `Permission
+  denied (publickey)`), so the switch was given the HTTPS address, which
+  the public repository answers with no key: `origin` fetches from
+  `https://github.com/orbital-reach/code.git` and pushes to
+  `git@github.com:orbital-reach/code.git` (`git remote set-url --push`),
+  and gatech is the remote `gatech`. The switch listed no `main`, and
+  `main` fast-forwarded to `523a2d4`. **Still to do:** the OptiPlex's key
+  on github.com (`github-move.md` s3) before anything is pushed from it.
+  A kit made now records the fetch address (`git remote get-url origin`),
+  so a station restored from it pulls with no key but needs a push
+  address set before it can push.
 
 - [ ] **3. The camera Pi, from the OptiPlex.** The camera computer on:
 
