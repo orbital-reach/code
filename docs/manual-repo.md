@@ -8,9 +8,19 @@
 > can read over it (`ls-remote` under `BatchMode=yes`). Section 2's clone,
 > venv and build were run on that laptop into a scratch folder the same
 > day, from a ROS-sourced shell: clone with no sign-in, pip exit 0, build
-> `No issues found`, `site/index.html` written. FORWARD-LOOKING: not yet run
-> on another machine; `install-offline.sh` there and section 3's key setup
-> are the manual's README and GitHub's usual steps, not tried here.
+> `No issues found`, `site/index.html` written. EMPIRICAL, 2026-12-08:
+> `install-offline.sh` run once on the station computer
+> (`orbitalreach-OptiPlex-5060`, manual `efd8330`, the same as GitHub's
+> `main` after a fetch), on its Wi-Fi, from the assistant's VS Code shell
+> under `env -i`. Its `.venv` held only pip (dated 14:35, the clone's
+> time; how it was left so is not known), so the script installed
+> zensical into it, built `site/` (`No issues found`, 205 MB), fetched
+> the PDF and installed the Manual icon, marked trusted; exit 0. Until
+> then the station's "Open the teachers' manual..." had opened the
+> website, which the trailer cannot reach (the user, 2026-12-08). After,
+> `manual.manual_address()` gives `file:///home/orbitalreach/arm_manual/site/index.html`
+> and `offline`; not yet seen opening in a browser there. FORWARD-LOOKING:
+> section 3's key setup is GitHub's usual steps, not tried here.
 
 ## 1. What it is
 

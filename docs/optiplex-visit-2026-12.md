@@ -1,7 +1,7 @@
 # The next visit to the station computer (December 2026)
 
-> **STATUS: FORWARD-LOOKING (2026-12-08).** A plan; step 2 done the same
-> day (its note says how), the rest not yet.
+> **STATUS: FORWARD-LOOKING (2026-12-08).** A plan; steps 2 and 4 done
+> the same day (their notes say how), the rest not yet.
 > Each step points at the section that holds its detail, and those are as
 > trusted as their own banners say: `github-move.md` s2 was rehearsed only
 > against local repos, and `new_station_setup.py --kit` has never run on the
@@ -87,12 +87,23 @@ points the computer at the new repository.
   the Pi looks for updates, not the code it runs (`github-move.md` s2's
   table). The second camera Pi is retired: nothing to do there.
 
-- [ ] **4. The manual's offline copy on the OptiPlex.** `manual-repo.md`
+- [x] **4. The manual's offline copy on the OptiPlex.** `manual-repo.md`
   s2:
 
   ```bash
   cd ~/arm_manual && git pull && scripts/install-offline.sh --build
   ```
+
+  **Done 2026-12-08**, by the assistant at the OptiPlex, after the user
+  found OPTIONS' "Open the teachers' manual..." opening the website.
+  `~/arm_manual` had been cloned that afternoon and never built, so
+  `manual.py` fell back to the website. The clone was GitHub's `main`
+  (`efd8330`, after a fetch), so there was nothing to pull; the script
+  was run without `--build`, the first time on this computer, which also
+  installed the build tool and the desktop's Manual icon (`manual-repo.md`
+  STATUS has what it printed). The station needs no restart: it looks
+  for the copy at each click. **Again after any `git pull` of the manual**,
+  with `--build`, while the OptiPlex has internet.
 
 - [ ] **5. The password checks.** `password-list.md`, "Checks at the
   exhibit", checks 0 to 8: the list ready, then each password, and the
