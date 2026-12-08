@@ -1289,17 +1289,15 @@ class Setup:
 
 # --- the USB stick for a new card --------------------------------------------
 
-def make_stick(ui, shell, args, home, mounts='/proc/mounts', user=None):
-    """Write what camera_pi_prepare.sh needs onto a USB stick. Return the exit status."""
-    ui.say('Put what a new camera computer needs onto a USB stick')
-    env = common.read_ros_env(Path(home) / '.config' / 'arm_station' / 'ros.env', os.environ)
-    domain = env.get('ROS_DOMAIN_ID', '')
-    host = env.get('CAMERA_PI_HOST') or DEFAULT_PI_HOST
-    if not re.fullmatch(r'\d+', domain):
-        ui.fail("This computer's ros.env has no ROS_DOMAIN_ID. Tell the team.")
-        return 2
-    if args.stick != 'auto':
-        target = Path(args.stick)
+def choose_stick(ui, given, home, mounts='/proc/mounts', user=None):
+    """
+    Return the folder to write to: `given`, or the one USB stick plugged in.
+
+    `given` is a folder, or 'auto' for a stick under /media/<user>. With
+    several sticks it asks which. None, said as a FAIL, when there is none.
+    """
+    if given != 'auto':
+        target = Path(given)
     else:
         user = user or os.environ.get('USER') or Path(home).name
         try:
@@ -1310,7 +1308,7 @@ def make_stick(ui, shell, args, home, mounts='/proc/mounts', user=None):
         if not sticks:
             ui.fail('No USB stick found. Plug one in, wait until it shows in the Files '
                     'window, then run this again.')
-            return 2
+            return None
         if len(sticks) > 1:
             ui.say('  More than one USB stick is plugged in:')
             for i, stick in enumerate(sticks, 1):
@@ -1318,11 +1316,26 @@ def make_stick(ui, shell, args, home, mounts='/proc/mounts', user=None):
             choice = ui.ask('Type the number of the one to use, then press Enter: ')
             if not (choice.isdigit() and 1 <= int(choice) <= len(sticks)):
                 ui.fail('No stick was chosen.')
-                return 2
+                return None
             sticks = [sticks[int(choice) - 1]]
         target = Path(sticks[0])
     if not target.is_dir() or not os.access(target, os.W_OK):
         ui.fail('Cannot write to %s.' % target)
+        return None
+    return target
+
+
+def make_stick(ui, shell, args, home, mounts='/proc/mounts', user=None):
+    """Write what camera_pi_prepare.sh needs onto a USB stick. Return the exit status."""
+    ui.say('Put what a new camera computer needs onto a USB stick')
+    env = common.read_ros_env(Path(home) / '.config' / 'arm_station' / 'ros.env', os.environ)
+    domain = env.get('ROS_DOMAIN_ID', '')
+    host = env.get('CAMERA_PI_HOST') or DEFAULT_PI_HOST
+    if not re.fullmatch(r'\d+', domain):
+        ui.fail("This computer's ros.env has no ROS_DOMAIN_ID. Tell the team.")
+        return 2
+    target = choose_stick(ui, args.stick, home, mounts, user)
+    if target is None:
         return 2
     key_path = None
     config = shell.run(['ssh', '-G', '%s@%s' % (PI_USER, host)], timeout=10).stdout

@@ -5479,8 +5479,9 @@ camera computer that needs the same treatment and a numbering of its
 own.
 
 ### D-087 · The station computer is replaced from a locked kit that teachers download
-*2026-12-08. On branch `part-replacement`. A stub: the programs are being
-written; nothing has run on the station computer.*
+*2026-12-08. Built on branch `part-replacement`; tested against a pretend
+station computer and a real kit made and opened on the dev laptop, never
+yet run on the station computer. `station-computer-replacement.md`.*
 
 The user, offered a backup USB stick for the station computer's state,
 2026-12-08: "instead of backup usb stick, could we make a zip or something
