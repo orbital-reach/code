@@ -195,7 +195,7 @@ class Setup:
         if board == 'lights' and not (REPO / LIGHTS_SECRETS).is_file():
             ui.fail("The lights board's settings (%s: the Wi-Fi and its passwords) are not "
                     "on this computer. They come with the station kit; or see the exhibit's "
-                    'password sheet and the engineering notes.' % (REPO / LIGHTS_SECRETS))
+                    'password list and the engineering notes.' % (REPO / LIGHTS_SECRETS))
             return None
         ui.ok('The %s board.' % board)
         return board

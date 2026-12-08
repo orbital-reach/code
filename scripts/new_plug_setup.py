@@ -183,7 +183,7 @@ class Setup:
                       % (self.ssid, path))
                 return True
         ui.say("  This computer does not have the exhibit's Wi-Fi name and password. They")
-        ui.say("  are on the exhibit's password sheet.")
+        ui.say("  are in the exhibit's password list.")
         self.ssid = ui.ask('The Wi-Fi name: ').strip()
         self.password = ui.password('The Wi-Fi password: ')
         if not self.ssid or not self.password:
@@ -218,7 +218,7 @@ class Setup:
         ui.say('  2. Plug the new plug in where the old one was. It can be paired only for')
         ui.say('     a few minutes after it gets power.')
         ui.say('  3. Find its pairing code: 11 digits, printed on the plug or its box, beside')
-        ui.say('     its QR code. Take a photo of it now and keep it with the password sheet.')
+        ui.say('     its QR code. Take a photo of it now, and write it in the password list.')
         for attempt in range(3):
             code = code_digits(ui.ask("The plug's pairing code (dashes are fine): "))
             if code:

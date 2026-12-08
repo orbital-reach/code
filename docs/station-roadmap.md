@@ -3884,7 +3884,7 @@ often (read in the code, not measured on the station).
 - [x] Live for the icon: `arm_station` is an egg-link to `src/`
 - [ ] Seen on the station's cameras monitor
 
-## A second camera Pi, `orbitalreach-pi3` · `IN PROGRESS` 2026-11-19 (D-077), set up, no camera on it yet
+## A second camera Pi, `orbitalreach-pi3` · `RETIRED` 2026-12-08 (D-077), set up 2026-11-19, never given a camera
 
 The user bought a second Raspberry Pi 4B "in an attempt to reduce lag from
 cameras": a second USB 2.0 connection, since the first Pi's is full with

@@ -1367,7 +1367,7 @@ computer's node 1 stay as they are:
    password come from the first `secrets.yaml` holding both: `lights.toml`'s
    `secrets`, then `firmware/led_strips/`, then `firmware/remote_power/`
    (the led-strips yaml: a copy of the latter, "same Wi-Fi and passwords"),
-   else they are asked for, from the exhibit's password sheet.
+   else they are asked for, from the exhibit's password list.
 2. **Which plug**: the station's own list (`switches.devices`), so its
    titles and nodes are the station's.
 3. **Pairing**: section 15's `chip-tool pairing code-wifi`, under the

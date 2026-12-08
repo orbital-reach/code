@@ -108,7 +108,7 @@ sudo apt update && sudo apt full-upgrade -y && sudo reboot
 ```bash
 sudo apt install -y git               # bootstrap.sh installs git too, but you
                                       # need it to clone bootstrap.sh first
-git clone https://github.gatech.edu/bdavis382/mr_roboto-capstone-fall26.git ~/arm_ws
+git clone https://github.com/orbital-reach/code.git ~/arm_ws
 cd ~/arm_ws
 scripts/bootstrap.sh                  # auto-detects the 'pi' profile on aarch64
 ```

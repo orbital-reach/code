@@ -101,7 +101,8 @@ def usb_cameras(path=None, host=None):
 
     That is every one whose `host` is this board's, `host` if given, else
     this_host(): `pi`, the default, on the first camera Pi, `pi3` on the
-    second (D-077). One on the other Pi, or on the arm's Jetson (`host:
+    second (D-077; that board retired 2026-12-08). One on the other Pi,
+    or on the arm's Jetson (`host:
     jetson`, D-071), is skipped, since this board cannot open it.
 
     Returns dicts with `id`, `device` and `transport`, and `image_width` and

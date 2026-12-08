@@ -82,7 +82,8 @@ REGISTRY_RELATIVE = os.path.join('config', 'cameras', 'cameras.yaml')
 SOURCE_USB = 'usb'
 # A usb camera is on the first camera Pi unless its `host` says otherwise
 # (D-071). This board's own host comes from ARM_CAMERA_HOST, as in
-# cameras.launch.py (D-077): `pi` when unset, `pi3` on the second Pi.
+# cameras.launch.py (D-077): `pi` when unset, `pi3` on the second Pi
+# (retired 2026-12-08).
 HOST_PI = 'pi'
 HOST_ENV = 'ARM_CAMERA_HOST'
 

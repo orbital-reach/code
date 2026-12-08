@@ -618,8 +618,8 @@ or how the relay does when the arm is switched off and on again.
 
 **A second camera Pi since 2026-11-19 (D-077).** `orbitalreach-pi3`, a Pi
 4B with a USB 2.0 connection of its own: a camera marked `host: pi3` runs
-there. Set up, no camera on it yet (`camera-pi-runbook.md` s8). What it
-holds, and at what size, is not decided.
+there. Set up, no camera on it yet (`camera-pi-runbook.md` s8). **Retired
+2026-12-08**, never given a camera; `host: pi3` stays, unused.
 
 ## 8. Hub notes
 

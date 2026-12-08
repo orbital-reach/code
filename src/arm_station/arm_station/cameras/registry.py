@@ -96,7 +96,8 @@ PORT_PATH_PREFIX = '/dev/v4l/by-path/'
 # the camera Pi, whose arm-cameras service starts it through arm_bringup's
 # cameras.launch.py; `jetson` is the arm's Jetson, where no ROS runs, and
 # arm_hardware's jetson_cameras relays it from the station host. `pi3` is
-# the second camera Pi, `orbitalreach-pi3` (D-077), run the same way as the
+# the second camera Pi, `orbitalreach-pi3` (D-077; that board retired
+# 2026-12-08 with no camera, and the host stays), run the same way as the
 # first: each camera Pi's ros.env names its own host as ARM_CAMERA_HOST
 # (`pi` when unset), and its service starts only the cameras with that
 # host. A port_path is the by-path name on THAT machine. Where it is

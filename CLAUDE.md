@@ -679,7 +679,7 @@ The teachers' manual (<https://orbital-reach.github.io/manual/>) is not in
 this repo. It is `github.com/orbital-reach/manual`, public, cloned at
 `~/arm_manual` beside `~/arm_ws`; cloning this repo does not bring it. On a
 machine without it, `docs/manual-repo.md` says how to get it, how the user
-pushes to it (a github.com key, not this repo's `github.gatech.edu` one),
+pushes to it (a github.com key, which reaches this repo too since 2026-12-08),
 and what in each repo names the other. Commit there; never push, as here.
 
 ## Deployment: two target hosts
@@ -691,7 +691,7 @@ want depends on which:
 | WSL2 dev machine | Gazebo physics | `scripts/run_sim.sh` → `arm_gazebo/launch/sim_teleop.launch.xml` |
 | Station host (x86) | mock, later the real arm | `scripts/run_robot.sh` → `arm_bringup/launch/robot.launch.xml`. **A replacement**: `scripts/new_station_setup.py`, and its `--kit`, the locked restore kit (`docs/station-computer-replacement.md`, D-087; never yet run on it) |
 | Raspberry Pi 4B | *camera capture*; the RPLIDAR C1 from 2026-10-12 until 2026-11-06, when it moved to the arm's Jetson (`docs/lidar.md` s18; `ARM_LIDAR_ON=pi` in `ros.env` puts it back) | `docs/camera-pi-runbook.md` — what to type; `docs/camera-pipeline.md` — why; `docs/lidar.md` — the lidar. **A replacement**: `scripts/new_camera_pi_setup.py` (`camera-pi-runbook.md` s9, D-086; never yet run on a Pi) |
-| Raspberry Pi 4B, the second camera Pi (`orbitalreach-pi3`, user `orbital-reach` with a hyphen, home Wi-Fi `192.168.1.206` by DHCP since 2026-11-19) | *camera capture* for the cameras `cameras.yaml` marks `host: pi3` (D-077), named by `ARM_CAMERA_HOST=pi3` in its `ros.env`; none yet, and not yet in the trailer | `docs/camera-pi-runbook.md` s8 |
+| Raspberry Pi 4B, the second camera Pi (`orbitalreach-pi3`) | **Retired 2026-12-08**, never given a camera (the user: "theres only one camera pi (the one with the cameras on it. the other wont exist after today cause it has no cameras on it lol)"). D-077's `host: pi3` stays in the code, unused | `docs/camera-pi-runbook.md` s8, history |
 | ESP32 (`led-strips.local` since 2026-10-12, was `remote-power.local`) | **the LED strip controller**: sends DMX through a MAX485 to a 12-channel decoder driving 24 V RGB strips. Was the camera Pi's waker until 2026-10-11, replaced by the plug below. ESPHome, USB-powered | `firmware/led_strips/`, `docs/led-strips/`; web page and HTTP at `led-strips.local`. The waker firmware is unchanged in `firmware/remote_power/` (`docs/remote-power.md` s11, s14). **A replacement** (this board or the flashlight's): `scripts/new_board_setup.py` (never yet run with a board) |
 | Matter smart plug (node 1, on `arm-wireless`) | *powers the camera Pi's brick*; restarts it after a clean halt | `chip-tool` snap on the station host, never under sudo, and only through a pipe (into a file it prints nothing and exits 0); `scripts/pi_wake.sh` and RESTART CAMERAS via `camera_pi_power`; with the station closed, all three plugs from the Power Switches icon (`scripts/run_power_switches.sh`, D-055); `docs/remote-power.md` s15, D-023. **A replacement plug**: `scripts/new_plug_setup.py` (s16; never yet run with a plug) |
 | myCobot 280 JN (`192.168.50.2` since 2026-10-07, was `192.168.0.184`; `docs/mycobot-hardware.md` s2) | *the arm itself* — vendor appliance image; holds the internal serial link to the servo bus | nothing is installed on it. `scripts/jetson_relay.py` is piped in over SSH and writes no file; it replaces the vendor relay's reply parser, which lost half the arm's replies (`docs/mycobot-hardware.md` s4). `scripts/mycobot_probe.py`, `scripts/mycobot_raw_serial.py` and `scripts/mycobot_relay_log.py` (it only reads a saved log) do not move it. What does: teleop, through `arm_hardware`'s `mycobot_bridge`, and the `scripts/mycobot_*` test scripts (`move`, `speed`, `stream_timing`, `smoothness`, `jog`, `joint_check`, `shortfall`, `bus_probe` - whose `--tune` also writes servo registers, and `--goto` swings several joints - and `bench`, which runs on the arm's own desktop from a FAT32 stick, s11), and `scripts/teleop_stream_probe.py`, which drives `/joy` unless given `--listen`. `joint_check`, `shortfall` and `speed` have been rehearsed with no arm against `scripts/fake_mycobot_relay.py`; the others have not been tried against it. `docs/mycobot-hardware.md`; the live state is the HANDOFF in `docs/mycobot-teleop-investigation.md` **Power (2026-10-11):** its cord is on Matter plug node 2, which stays OFF after an outage. Cutting it drops an arm that is not parked, and after power-on the serial port is unusable for ~90 s: `docs/mycobot-hardware.md` s13. TURN ARM ON / OFF (`arm_power`, `scripts/arm_stack.sh`, PARK on `/joy` 18) ran on the arm 2026-10-12, two full cycles (D-024). After a power-on, the port is ready only once `nvgetty` has finished: its `getty` hangs the port up as it exits. If it never finishes and the arm is limp, the servo bus is down: s13, 2026-10-20. **The lidar (2026-11-06)** is on its USB hub too, beside the flashlight's ESP32, read through `lidar_relay` piped over SSH, writing nothing (`docs/lidar.md` s18). **A replacement arm** is set up by `scripts/new_arm_setup.py` on the station computer (`docs/mycobot-hardware.md` s15, undo row 22; never yet run on an arm) |
@@ -826,9 +826,12 @@ synced. Before an assistant starts on a doc another machine might also be
 editing, sync first, or it will build on a stale copy and produce exactly this
 kind of divergence.
 
-**The repo is moving off `github.gatech.edu`** (prepared 2026-12-08, not
-yet done): `docs/github-move.md` gives the order, every computer's step, and
-what still names gatech afterwards. `scripts/github_move.sh copy|switch NEW_URL`
+**The repo moved off `github.gatech.edu` on 2026-12-08**, to
+`github.com/orbital-reach/code`, public: `docs/github-move.md` gives every
+computer's step, and what still named gatech afterwards. Since then the
+assistant's shell on the WSL dev machine reads `origin` over SSH (`git
+ls-remote origin main` answered, 2026-12-08), so the "cannot fetch" above
+no longer holds there; pushing is still the user's. `scripts/github_move.sh copy|switch NEW_URL`
 does the git part, and refuses before pushing whenever a plain push would not
 settle a difference. The user runs it, because it pushes.
 

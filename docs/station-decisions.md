@@ -4858,7 +4858,7 @@ the rest pose, and HOME from the rest pose goes up and over like anywhere
 else (D-044, the same date).
 
 ### D-077 · A second camera Pi, `pi3`: each camera Pi starts only the cameras whose `host` is its own
-*2026-11-19. Built and tested offscreen (`8171970`); the board is set up and health-checked (`camera-pi-runbook.md` s8). No camera on it yet, and not yet in the trailer.*
+*2026-11-19. Built and tested offscreen (`8171970`); the board is set up and health-checked (`camera-pi-runbook.md` s8). No camera on it yet, and not yet in the trailer.* **The board retired 2026-12-08** with no camera on it (the user); `host: pi3` stays, unused, for another.
 
 The user, with a second Raspberry Pi 4B (`orbitalreach-pi3`) on hand: "in
 an attempt to reduce lag from cameras, i have acquired another rasp pi 4b

@@ -9,8 +9,7 @@
 > on the Pi 2026-10-22 with no monitor attached; the picture itself has not yet
 > been seen on a monitor.**
 > **Section 8 is the second camera Pi, `orbitalreach-pi3` (2026-11-19 and
-> 20): set up and health-checked from the demo laptop, EMPIRICAL. No camera
-> on it yet.**
+> 20): RETIRED 2026-12-08, never given a camera. Kept as history.**
 > **Section 9, replacing the camera computer (2026-12-07): FORWARD-LOOKING.
 > Two programs, rehearsed on the dev laptop against stand-ins only; neither
 > has run on a Pi.**
@@ -801,6 +800,9 @@ Piped in over SSH (`python3 - --check < scripts/camera_peek.py`), with
 
 > EMPIRICAL where dated. Set up from the demo laptop over the home Wi-Fi,
 > not yet in the trailer, and no camera on it yet.
+
+> **RETIRED 2026-12-08**, the user: "theres only one camera pi (the one with the cameras on it. the other wont exist after today cause it has no cameras on it lol)". Nothing below is still
+> to do. D-077's `host: pi3` stays in the code, unused.
 
 Bought by the user "in an attempt to reduce lag from cameras": a second USB
 2.0 connection for cameras, since the first Pi's one is full with the four

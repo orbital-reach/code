@@ -90,7 +90,7 @@ git remote set-url origin NEW && git fetch --prune origin && git status
 | Computer | What to do |
 |---|---|
 | Dev laptop (`orbitalreach-latitude`) | as the OptiPlex, from `git pull` on |
-| Camera Pi, and the second camera Pi (`orbitalreach-pi3`, cloned from a bundle with gatech as its origin: `camera-pi-runbook.md` s8) | `git -C ~/arm_ws remote set-url origin NEW`. Without a key on the new repo they take commits as a bundle from the OptiPlex (`camera-pi-runbook.md` s5) |
+| Camera Pi (the second, `orbitalreach-pi3`, retired 2026-12-08) | from the OptiPlex: `ssh orbitalreach@192.168.0.246 'git -C ~/arm_ws remote set-url origin https://github.com/orbital-reach/code.git'`. HTTPS: the repo is public and the Pi only pulls, so it needs no key. With no internet on the Pi, it takes commits as a bundle from the OptiPlex whatever its origin (`camera-pi-runbook.md` s5) |
 | Control panel Pi, the myCobot's Jetson | nothing: no clone of this repo |
 | Demo laptop | not set up yet: clone it from `NEW` when it is |
 

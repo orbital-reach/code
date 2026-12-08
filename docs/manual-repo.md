@@ -23,14 +23,16 @@ scripts name those two paths, so keep them.
 It is not a submodule: cloning `~/arm_ws` does not bring it, and nothing
 here records which manual commit goes with which commit of this repo.
 
-Two different GitHubs, two different sign-ins:
+Both are on github.com, in the `orbital-reach` organization, since
+2026-12-08 (the code was on `github.gatech.edu` until then:
+`docs/github-move.md`), and both are public:
 
-| Repo | Host | What gets you in |
-|---|---|---|
-| `~/arm_ws` | `github.gatech.edu` | the Georgia Tech account |
-| `~/arm_manual` | `github.com` | a github.com account in the `orbital-reach` organization |
+| Repo | Where | To read | To push |
+|---|---|---|---|
+| `~/arm_ws` | `github.com/orbital-reach/code` | nothing | a github.com account that can write it |
+| `~/arm_manual` | `github.com/orbital-reach/manual` | nothing | the same, for the manual |
 
-A key or login for one does nothing for the other.
+One github.com key or login does for both, if its account can write both.
 
 ## 2. Get it (any machine, reading only)
 
@@ -96,8 +98,9 @@ ssh -T git@github.com          # says "Hi <account>! You've successfully authent
 git -C ~/arm_manual remote set-url origin git@github.com:orbital-reach/manual.git
 ```
 
-The dev laptop's clone already uses that SSH address. A key that already
-works for `github.gatech.edu` can be added to github.com the same way.
+The dev laptop's clone already uses that SSH address. The same key
+reaches this repo's `orbital-reach/code`, if its account can write that
+one too.
 
 Pushing to `main` rebuilds the website by itself; the repo's Actions tab
 shows each build.
@@ -133,8 +136,8 @@ What in each repo names the other, and has to change with it:
 | `docs/maintain/replace-the-panel-computer.md` | `~/arm_ws/scripts/new_panel_pi_setup.py` and its `--check`; its messages are quoted in its tables |
 | `docs/maintain/replace-a-smart-plug.md` | `~/arm_ws/scripts/new_plug_setup.py` and its `--check`; its messages are quoted in its table |
 | `docs/maintain/replace-a-board.md` | `~/arm_ws/scripts/new_board_setup.py` and its `--check`, and `scripts/install_board_tools.sh`; the wiring pages it links |
-| `docs/maintain/replace-the-router.md` | the four set-up programs' `--check`s; the password sheet's Router Settings, whose template is `docs/handover-sheet.md` here |
-| `docs/fix/lost-passwords.md` and every page that says "the exhibit's password sheet" | `docs/handover-sheet.md`: the sheet's rows, and how each is got back; the Wi-Fi command reads `firmware/led_strips/secrets.yaml` |
+| `docs/maintain/replace-the-router.md` | the four set-up programs' `--check`s; the password list's Router Settings, whose template is `docs/password-list.md` here |
+| `docs/fix/lost-passwords.md` and every page that says "the exhibit's password list" | `docs/password-list.md`: the list's rows, and how each is got back; the Wi-Fi command reads `firmware/led_strips/secrets.yaml` |
 | `docs/software/index.md` | `~/arm_ws` and its packages |
 | `scripts/install-offline.sh` | cites `docs/station-gui-testing.md` here |
 | `docs/reproduce/parts/*/index.md`, "Its tag on the station" | each part's seed object's tag number (`src/arm_station/arm_station/objects_seed/`) |
@@ -334,8 +337,9 @@ card has moved to a new board once, on 2026-12-01, without the page.
 Written untried, each with the replacement pages' warning (manual
 `784882b`). The user's answers that shaped them: "smart plugs: walk
 teacher through. esp32 boards: teachers. router: fine with page", and,
-with the team leaving the project, a private password sheet
-(`docs/handover-sheet.md`, the template).
+with the team leaving the project, a private password list
+(`docs/password-list.md`, the template: a private repository since
+manual `f4a2df4`, not a printed sheet).
 
 - **Smart Plug Replacement**: `new_plug_setup.py` has only met a pretend
   chip-tool. Pair one plug with it, and say how this plug model is factory
@@ -345,18 +349,20 @@ with the team leaving the project, a private password sheet
   `install_board_tools.sh` have only met stand-ins. Flash a spare ESP32
   with each program; check the lights board's log really prints `IP
   Address:` over USB within 45 s.
-- **Router Replacement**: the router's model, for the sheet; whether its
+- **Router Replacement**: the router's model, for the list; whether its
   first login asks for a new admin password and offers to skip the
   internet set-up, as the page says; a reservation for the lights board
   at `.180` (none is recorded today).
 - **Lost Passwords**: the station computer's recovery-screen steps (Esc
   at the Dell logo, Advanced options, recovery mode, root) have not been
   tried on the OptiPlex.
-- **The password sheet itself**: fill it in, give it to the school, and
-  make a station kit the same day (`docs/handover-sheet.md`, "How to make
-  it"). **Getting Help still names the team** (another session's page),
-  and every page's "stop and ask the team" warning with it: when the
-  team leaves, that page needs the school's own contact.
+- **The password list itself**: make the private repository, fill it
+  in, give it to whoever looks after the exhibit, and make a station kit
+  the same day (`docs/password-list.md`, "How to make it").
+- **Getting Help** (manual `25c5de2`) sends a reader to the engineering
+  notes first, then to the team, saying it may not answer, and every
+  page's warning sends a reader there. The school's own contact could
+  go there too.
 
 ### Follow a page once
 

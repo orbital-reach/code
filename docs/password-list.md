@@ -1,30 +1,45 @@
-# The exhibit's password sheet: a template for the handover
+# The exhibit's password list: a private repository on GitHub
 
-> **STATUS: A TEMPLATE (2026-12-08).** Nothing below has been filled in or
-> handed over. The user, 2026-12-08, on what teachers will need once the
-> team has left the project: a private handover sheet, never on the website,
-> with every password, the kit's passphrase and where the kit is kept. The
-> manual's pages say "the exhibit's password sheet" where they need one of
-> these, and its Lost Passwords page says how to get back in without it.
+> **STATUS: A TEMPLATE (2026-12-08).** Nothing below has been filled in, and
+> the private repository does not exist yet. The user, 2026-12-08, on what
+> teachers will need once the team has left the project: first a printed
+> handover sheet (this file's first version, `15304f8`), then, the same day,
+> "i dont want handover sheet. lets do private repo". The list is a private
+> repository in the `orbital-reach` organization,
+> `github.com/orbital-reach/passwords`, with every password, the kit's
+> passphrase and where the kit is kept. The manual's pages say "the
+> exhibit's password list" where they need one of these (manual `f4a2df4`),
+> and its Lost Passwords page says how to get back in without it.
 
 ## How to make it
 
-1. **Print this page's table, or copy it into a document of the school's
-   own** (its own drive, not this repo and not the manual's).
-2. **Fill in each value by hand.** Never type a value into this file, a
-   commit, a chat or the manual: this repo is shared, and the manual is
-   public.
-3. **Give it to whoever looks after the exhibit at the school**, and keep
-   a second copy with someone else at the school.
-4. **Make a new station kit on the day** (`new_station_setup.py --kit`), so
-   the sheet's passphrase and the kit match, and write where it is kept.
+On GitHub's website, signed in as an owner of `orbital-reach`. Not yet
+done: these are GitHub's own steps, not tried here.
 
-When anything on it changes (a new card, a new plug, a new kit), change the
-sheet the same day.
+1. **Close the organization's repositories to members first**: the
+   organization's **Settings**, **Member privileges**, **Base
+   permissions**: **No permission**. A member then sees only the
+   repositories given to them; owners see every one. GitHub's page
+   "Setting base permissions for an organization" says members get Read
+   "by default", and that the setting covers "any of the organization's
+   repositories": read what it says on the day before going on.
+2. **Make the repository**: **New repository** in `orbital-reach`, named
+   `passwords`, **Private**, with a README.
+3. **Copy this page's two tables into its README** (its pencil button), and
+   fill in each value there. Never type a value into this file, a commit
+   of this repo, a chat or the manual: both repos are public.
+4. **Give it to whoever looks after the exhibit**: the repository's
+   **Settings**, **Collaborators and teams**. At least two people, so one
+   lost account does not lose the list.
+5. **Make a new station kit on the day** (`new_station_setup.py --kit`), so
+   the list's passphrase and the kit match, and write where it is kept.
 
-## The sheet
+When anything in it changes (a new card, a new plug, a new kit), change the
+list the same day.
 
-| What | Used for | Value | Where else it can be found, if the sheet is lost |
+## The list
+
+| What | Used for | Value | Where else it can be found, if the list cannot be opened |
 |---|---|---|---|
 | Station computer, user `orbitalreach`: its password | the set-up programs (sudo) | | nowhere: reset from Ubuntu's recovery screen (the manual's Lost Passwords) |
 | Station PIN | the PIN box on the station | | cleared with `rm ~/.config/arm_station/pin`; the next PIN button asks for a new one |
@@ -42,14 +57,14 @@ sheet the same day.
 | Smart plug, ROOM LIGHTS: its pairing code | the same | | the same |
 | The lights board's web password | the station reads it by itself | | on the station computer, in the same `secrets.yaml` |
 
-**Not on the sheet, and never needed by a teacher:** the boards' other
+**Not in the list, and never needed by a teacher:** the boards' other
 ESPHome keys (`ota_password`, `fallback_ap_password`) and the station's SSH
 key. They are on the station computer, and in its kit.
 
 ## Router settings
 
 The manual's Router Replacement sends a teacher here: a new router, or one
-reset with its button, needs these. Addresses and names are on the sheet,
+reset with its button, needs these. Addresses and names are in the list,
 not the public manual, as the manual's hardware page says of them.
 
 | Setting | Value |
@@ -60,7 +75,7 @@ not the public manual, as the manual's hardware page says of them.
 | 2.4 GHz Wi-Fi | on, named `arm-wireless`, WPA2-PSK (AES), visible, with **the same password as before**: the smart plugs and the lights board keep the old one, and join nothing else |
 | 5 GHz Wi-Fi, guest network | off |
 | Address reservation | the lights board (named `led-strips` in the router's client list) at `192.168.0.180`, where the station looks for it (`lights.toml`) |
-| Admin password | a new one, written on the sheet |
+| Admin password | a new one, written in the list |
 
 Nothing else needs a reservation: the station computer (`.220` and
 `.50.220`, on its USB adapter), the camera computer (`.246`, D-086) and the
