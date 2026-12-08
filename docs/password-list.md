@@ -1,7 +1,9 @@
 # The exhibit's password list: a private repository on GitHub
 
-> **STATUS: A TEMPLATE (2026-12-08).** Nothing below has been filled in, and
-> the private repository does not exist yet. The user, 2026-12-08, on what
+> **STATUS: A TEMPLATE (2026-12-08).** Nothing below has been filled in.
+> The private repository exists (the user made it that day); what is still
+> to find out at the exhibit is "Checks at the exhibit", below, which a
+> session walks the user through. The user, 2026-12-08, on what
 > teachers will need once the team has left the project: first a printed
 > handover sheet (this file's first version, `15304f8`), then, the same day,
 > "i dont want handover sheet. lets do private repo". The list is a private
@@ -37,6 +39,167 @@ done: these are GitHub's own steps, not tried here.
 
 When anything in it changes (a new card, a new plug, a new kit), change the
 list the same day.
+
+## Checks at the exhibit (open, 2026-12-08)
+
+The user, 2026-12-08: "document these as password related questions i can
+solve when i get to the physical system so i can send a simple prompt and
+you can walk me through what i need". The prompt:
+
+> walk me through the password checks in docs/password-list.md
+
+**For the session walking the user through:** one check at a time, in
+this order: say what to type and what each result means, then wait. **Never
+ask for a value, and never repeat one**: the user types values only into the
+private list on GitHub. Ask "did it match?", "did it log in?". Each command
+runs in a terminal on the OptiPlex (**Ctrl+Alt+T**) unless the step says
+otherwise, and none of them moves the arm. When a check is done, tick it
+here in a commit, with no value. Where a step says a decision is the user's,
+ask; do not choose.
+
+- [ ] **0. The list is ready for values.** The repository exists: the user
+  made `orbital-reach/passwords` on 2026-12-08 (private: a read with no
+  sign-in is refused, and an owner's key lists its `main`). Still to check,
+  on GitHub's website: the organization's **Settings**, **Member
+  privileges**, **Base permissions** says **No permission** (How to make
+  it, step 1: what GitHub's default covers was not confirmed); its README
+  is the template below (step 3); and who it is given to, under its
+  **Settings**, **Collaborators and teams** (step 4: at least two people).
+  No value goes in before the first of these.
+
+- [ ] **1. The station computer's password** (user `orbitalreach`). The
+  station logs in by itself, so this may be forgotten.
+
+  ```bash
+  sudo -k; sudo true
+  ```
+
+  It asks `[sudo] password for orbitalreach:`. Back to the prompt with no
+  `Sorry, try again.`: it is right; into the list. If nobody knows it: the
+  manual's Lost Passwords, Station Computer Password (Ubuntu's recovery
+  screen) sets a new one. That restarts the station computer: the station
+  closed first, and the user's decision when.
+
+- [ ] **2. The station PIN.** Kept only as a hash (`pin.py`,
+  `pbkdf2_sha256`): nothing can read it back. If someone knows it, try it
+  in the station's PIN box, then into the list. If not: the manual's Lost
+  PIN (the PIN file deleted; the next PIN button asks for a new one), and
+  the new one into the list.
+
+- [ ] **3. The router: which password the user has, and its model.** The
+  user has "a password that goes with the router" and does not know which
+  it is. The router has two: the **admin** password, for its settings page,
+  made the first time that page was opened (2026-09-28: the Archer ships
+  with none, `camera-pipeline.md`, "Setting the Archer up"); and the
+  **Wi-Fi** password of `arm-wireless`. The router came as `TP-Link_B3C8`
+  with its Wi-Fi password on the label underneath; whether that password
+  was changed when the network was renamed is not recorded.
+
+  a. The Wi-Fi password the station keeps. This names the file
+     (normally `~/arm_ws/firmware/led_strips/secrets.yaml`):
+
+     ```bash
+     grep -h secrets ~/.config/arm_station/lights.toml
+     ```
+
+     then `grep wifi_password <that file>`. The same as the user's: it is
+     the **Wi-Fi** password.
+  b. Firefox on the OptiPlex, `http://192.168.0.1`, the user's password:
+     if it logs in, it is the **admin** password.
+  c. The label underneath the router: its **model** (into the list), and
+     its factory Wi-Fi password. The same as the user's: the factory one,
+     still in use.
+
+  It can be both. Into the list: the model, the Wi-Fi password (from a),
+  and the admin password if (b) let the user in. If the admin password is
+  still unknown, leave it unknown: only the router's reset button gets
+  back in, and a reset clears the Wi-Fi too, so the plugs and the lights
+  board join nothing until it is set back exactly (the manual's Router
+  Replacement). Resetting it is the user's decision, not part of these
+  checks.
+
+- [ ] **4. The lights board's web password.** `grep web_password <the
+  file from 3a>`, into the list. Nobody types it: the station reads it
+  from that file. It guards the board's own page,
+  `http://led-strips.local/` (user `admin`), and was set when the firmware
+  was made (`eb3cc53`, 2026-10-12).
+
+- [ ] **5. The arm's password** (user `er`). Not recorded
+  (`mycobot-hardware.md`, "Not known yet"). Elephant's myCobot 280 JN
+  guide gives `Elephant` as the default; their troubleshooting page also
+  lists `elephant` and `aibot1234`, and says that if none works it was
+  changed. Someone logged in by password on 2026-10-07
+  (`mycobot-hardware.md`: a laptop cabled to the arm, and VNC). The arm on
+  (its plug on, booted). This logs in and out, and moves nothing:
+
+  ```bash
+  ssh -o PreferredAuthentications=password -o PubkeyAuthentication=no er@192.168.50.2 true
+  ```
+
+  Right: back to the prompt with no message. Wrong: `Permission denied,
+  please try again.` (three tries per run). Into the list, with a note in
+  `mycobot-hardware.md`'s "Not known yet" that it is known (not the value).
+  If none works, write that in the list: the station does not need it (it
+  logs in with its key), and a replacement arm comes with its own default.
+
+- [ ] **6. The camera computer's password** (user `orbitalreach`). The
+  camera computer on:
+
+  ```bash
+  ssh -o PreferredAuthentications=password -o PubkeyAuthentication=no orbitalreach@192.168.0.246 true
+  ```
+
+  Read as in 5. If nobody knows it, write that in the list: the station
+  logs in with its key, and a new card sets a new one (the manual's Camera
+  Computer Replacement, New Card).
+
+- [ ] **7. The control panel computer's password** (user `pi`). The
+  factory default, `raspberry`, is written in this public repo already
+  (`control-panel.md` s15, "Getting in"; `demo-laptop.md`), and
+  `new_station_setup.py` and `new_panel_pi_setup.py` ask for it. Check it
+  the same way:
+
+  ```bash
+  ssh -o PreferredAuthentications=password -o PubkeyAuthentication=no pi@192.168.0.73 true
+  ```
+
+  Into the list. Whether to change it from a default the public repo
+  names is the user's decision, after checking what else logs in with it.
+
+- [ ] **8. The three smart plugs' pairing codes**: CAMERAS (node 1), REAL
+  ARM (node 2), ROOM LIGHTS (node 3). **Written down nowhere**: on
+  2026-12-08 every commit on every branch, and this WSL machine's
+  assistant transcripts, held no code but the test's stand-in, and the
+  plugs were paired with the code typed into a hidden prompt
+  (`remote-power.md` s15), so the OptiPlex's shell history has none
+  either. Each is printed on its plug and on its box, 11 digits beside the
+  QR code, and nowhere else: without it, a plug can never be paired again
+  after a factory reset. The plugs are on the surge protector inside the
+  enclosure (`enclosure.md`, "The three smart plugs").
+  - Read each label where the plug is. **Never press the button on a
+    plug's side**: it switches that plug's power.
+  - If a label can only be read with the plug out, switch that plug off
+    first, safely. The arm's: the station's **TURN ARM OFF**, which parks
+    the arm before cutting its power (D-024). **Not** Power Switches,
+    which switches the arm off where it stands (D-055), and an arm that is
+    not parked drops (`mycobot-hardware.md` s13). The cameras' and the
+    lights': Power Switches' **TURN OFF**, with the station closed; it
+    shuts the camera computer down before cutting its plug (D-055).
+  - Photograph each label, QR code and digits. Type the digits into the
+    list; the photo can go into the private repository too (**Add file**,
+    **Upload files**). The boxes, if kept, carry the same code.
+  - A plug with neither label nor box: write "none" in the list.
+
+- [ ] **9. The station kit.** None has been made (`new_station_setup.py
+  --kit` has never run on the station). Making one: the manual's Station
+  Kit (the station closed, a USB stick, `~/arm_ws/scripts/new_station_setup.py
+  --kit`; at the passphrase prompt, **Enter** makes one and shows it once).
+  Where to keep it is the user's decision: the private repository's
+  releases (GitHub takes release files up to 2 GB; the kit's size is not
+  known until one is made, and the kit would then sit behind the same lock
+  as its passphrase), or a stick kept at the school. The place and the
+  passphrase go into the list. Then `station-computer-replacement.md` s2's
+  "The team keeps it on a private shared drive" changes to say where.
 
 ## The list
 

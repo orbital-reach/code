@@ -1,0 +1,96 @@
+# The next visit to the station computer (December 2026)
+
+> **STATUS: FORWARD-LOOKING (2026-12-08).** A plan; none of it done yet.
+> Each step points at the section that holds its detail, and those are as
+> trusted as their own banners say: `github-move.md` s2 was rehearsed only
+> against local repos, and `new_station_setup.py --kit` has never run on the
+> station.
+
+The user, 2026-12-08: "it seems like right now i have to find passwords, do
+kit, and switch repo. can you write steps up for me". The prompt for a
+session to walk them through it:
+
+> walk me through docs/optiplex-visit-2026-12.md
+
+**For the session walking the user through:** one step at a time, and wait.
+Read each step's linked section before giving it, not from memory. **Never
+ask for a password or repeat one**: values go only into the private list on
+GitHub (`docs/password-list.md`). Tick each step here in a commit when the
+user says it is done. Nothing here moves the arm except where a step says
+so, and then only as written there.
+
+**Bring:** a phone (for photos of the smart plugs' labels), a USB stick (for
+the kit), the router password the user already has, and internet on the
+OptiPlex (the pull and the push need it).
+
+## Why this order
+
+The **kit** records the computer's repository address when it is made
+(`new_station_setup.py`, `ORIGIN_URL`, from `git remote get-url origin`),
+and copies the PIN and the boards' passwords. So it comes **after** the
+repository switch and the password checks, or it restores a station that
+points at `github.gatech.edu`, or holds a PIN that was then changed.
+`github_move.sh` does not make a kit: it only copies the branches and
+points the computer at the new repository.
+
+## Steps
+
+- [ ] **1. Before going, on the dev laptop: push.** Both repos had commits
+  the other computers need on 2026-12-08: this page, the password checks,
+  the manual's changes.
+
+  ```bash
+  cd ~/arm_ws && git push
+  cd ~/arm_manual && git push
+  ```
+
+  `git status -sb` in each then says nothing about "ahead". The manual's
+  push rebuilds its website.
+
+- [ ] **2. At the OptiPlex: switch its code to the new repository.**
+  `github-move.md` s2, "At the OptiPlex", with
+  `NEW=git@github.com:orbital-reach/code.git`. Close the station first: the
+  pull changes the code it runs. In short: `ssh -T git@github.com` (a
+  `Permission denied (publickey)` means s3, a key), `git status` (commit
+  anything uncommitted first), `git pull` (from gatech: brings the script),
+  `scripts/github_move.sh copy $NEW` (ends `COPIED`),
+  `scripts/github_move.sh switch $NEW` (ends `SWITCHED`, and lists what the
+  new repository lacks). Then `git pull` again, now from the new
+  repository, which brings step 1's commits; and `git push` only if the
+  switch listed `main`. The next start of the icon builds what came in
+  (D-081).
+
+- [ ] **3. The camera Pi, from the OptiPlex.** The camera computer on:
+
+  ```bash
+  ssh orbitalreach@192.168.0.246 'git -C ~/arm_ws remote set-url origin https://github.com/orbital-reach/code.git && git -C ~/arm_ws remote get-url origin'
+  ```
+
+  It prints `https://github.com/orbital-reach/code.git`. It changes where
+  the Pi looks for updates, not the code it runs (`github-move.md` s2's
+  table). The second camera Pi is retired: nothing to do there.
+
+- [ ] **4. The manual's offline copy on the OptiPlex.** `manual-repo.md`
+  s2:
+
+  ```bash
+  cd ~/arm_manual && git pull && scripts/install-offline.sh --build
+  ```
+
+- [ ] **5. The password checks.** `password-list.md`, "Checks at the
+  exhibit", checks 0 to 8: the list ready, then each password, and the
+  plugs' pairing codes off their labels. Check 8's arm plug needs the
+  station open (TURN ARM OFF parks the arm first); the rest do not care.
+
+- [ ] **6. The station kit.** `password-list.md` check 9, last: the station
+  closed, the USB stick, `~/arm_ws/scripts/new_station_setup.py --kit`.
+  Where it is kept is the user's decision; the place and the passphrase go
+  into the list.
+
+- [ ] **7. Afterwards, at the dev laptop: what changed goes back in.** Tell
+  a session which steps were done; it ticks them here and in
+  `password-list.md`, with no values, and changes
+  `station-computer-replacement.md` s2 to say where the kit is kept. When
+  every computer has switched, the gatech repository can be archived and
+  `git remote remove gatech` run on each (`github-move.md` s4, the end):
+  the user's decision when.
