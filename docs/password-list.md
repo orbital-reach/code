@@ -194,8 +194,10 @@ ask; do not choose.
     **Upload files**). The boxes, if kept, carry the same code.
   - A plug with neither label nor box: write "none" in the list.
 
-- [ ] **9. The station kit.** None has been made (`new_station_setup.py
-  --kit` has never run on the station). Making one: the manual's Station
+- [ ] **9. The station kit.** One was made on 2026-12-08 at 17:22, before
+  checks 0-8 (`optiplex-visit-2026-12.md` step 6 has its record); its
+  passphrase into the list and the kit into Releases are still to do.
+  Making one: the manual's Station
   Kit (the station closed, a USB stick, `~/arm_ws/scripts/new_station_setup.py
   --kit`; at the passphrase prompt, **Enter** makes one and shows it once).
   The passphrase goes into the list, and the kit into the private

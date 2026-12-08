@@ -116,6 +116,16 @@ points the computer at the new repository.
   repository's Releases (the manual's Station Kit, step 6) and its
   passphrase into the list.
 
+  **Kit made 2026-12-08 17:22**, by the user, before step 5's checks:
+  `station-kit-2026-12-08-1722.gpg` on the ARMTEST stick, 84,513,906
+  bytes. Its record
+  (`~/.local/share/arm_station/new_station_setup/2026-12-08_172148.log`)
+  ends `[ OK ]`: code `499e424`, 306 files, the plugs' pairing and the SSH
+  key in it, and it made its own passphrase. **Still to do:** the
+  passphrase into the list, and the kit into the passwords repository's
+  Releases. If step 5 changes anything the kit holds (a new PIN in check
+  2), make the kit again after it.
+
 - [ ] **7. Afterwards, at the dev laptop: what changed goes back in.** Tell
   a session which steps were done; it ticks them here and in
   `password-list.md`, with no values. When
