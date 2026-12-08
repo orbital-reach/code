@@ -25,9 +25,10 @@ done: these are GitHub's own steps, not tried here.
    repositories": read what it says on the day before going on.
 2. **Make the repository**: **New repository** in `orbital-reach`, named
    `passwords`, **Private**, with a README.
-3. **Copy this page's two tables into its README** (its pencil button), and
-   fill in each value there. Never type a value into this file, a commit
-   of this repo, a chat or the manual: both repos are public.
+3. **Paste the [README template](#the-readme-template) below as its
+   README** (its pencil button), and fill in each `FILL IN` there. Never
+   type a value into this file, a commit of this repo, a chat or the
+   manual: both repos are public.
 4. **Give it to whoever looks after the exhibit**: the repository's
    **Settings**, **Collaborators and teams**. At least two people, so one
    lost account does not lose the list.
@@ -84,6 +85,133 @@ name, whatever address they get (`remote-power.md` s15). **But the camera
 computer holds `.246` itself only once `new_camera_pi_setup.py` has run on
 its card** (D-086); until then it takes it from a reservation on its
 board's network card, `d8:3a:dd:40:01:08`, which a new router lacks.
+
+## The README template
+
+The same rows as the two tables above, written for a teacher: each
+says what it is for, and links the manual's page for when it is lost.
+Paste it whole; the values go only into the copy on GitHub. Its
+rendering was checked with Python-Markdown (2026-12-08): 15 `FILL IN`
+values as code, the router table's 7 rows, 12 links. GitHub's own
+rendering, and its `[!CAUTION]` box, not yet seen.
+
+```markdown
+# Exhibit Passwords
+
+The passwords and settings of the Orbital Reach robot arm exhibit. The
+teachers' manual, <https://orbital-reach.github.io/manual/>, sends you here
+whenever one of its pages needs one of them.
+
+> [!CAUTION]
+> **This page is private. Keep it that way.** Never copy anything from it
+> into the manual, the code, an email or a chat: the manual and the code are
+> public.
+
+## Changing a Line
+
+1. Press the **pencil** button at the top right of this page's text.
+2. Change only the words between the two backtick marks (`` ` ``), and keep
+   the marks: they make GitHub show the value exactly as you type it.
+3. Press **Commit changes...**, then **Commit changes** in the box that
+   opens.
+
+Change it the **same day** anything changes: a new password, a new card, a
+new smart plug, a new station kit. A line still saying `FILL IN` has never
+been filled in.
+
+**Who can see this page:** the owners of the `orbital-reach` organization,
+and the people given it under this repository's **Settings**,
+**Collaborators and teams**. Keep at least two people on it, so that one lost
+account does not lose this page.
+
+If this page cannot be opened, every value on it can be got back or
+replaced: the manual's
+[Lost Passwords](https://orbital-reach.github.io/manual/fix/lost-passwords.html).
+
+## Station Computer
+
+- **Its password** (user `orbitalreach`): `FILL IN`  
+  For the set-up programs; the station itself never asks for it. If lost:
+  [Station Computer Password](https://orbital-reach.github.io/manual/fix/lost-passwords.html#station-computer-password).
+- **The station PIN:** `FILL IN`  
+  For the station's PIN-protected buttons. Keep it out of the students'
+  sight. If lost: [Lost PIN](https://orbital-reach.github.io/manual/operate/the-pin.html#lost-pin).
+- **Where the station kit is kept:** `FILL IN`  
+  Needed only to set up a new disk. If lost: make a new kit from the working
+  station: [Station Kit](https://orbital-reach.github.io/manual/maintain/replace-the-station-computer.html#station-kit).
+- **The station kit's passphrase:** `FILL IN`  
+  Opens the kit. Whoever has the kit and its passphrase can switch the
+  exhibit's smart plugs and log in to its arm. If lost: make a new kit, with a new
+  passphrase, as above.
+
+## Other Computers
+
+- **The camera computer's password** (user `orbitalreach`): `FILL IN`  
+  For its set-up program. If lost: a new card, with a new password:
+  [New Card](https://orbital-reach.github.io/manual/maintain/replace-the-camera-computer.html#new-card).
+- **The control panel computer's password** (user `pi`): `FILL IN`  
+  For its set-up program. If lost: a new card, with a new password:
+  [New Card](https://orbital-reach.github.io/manual/maintain/replace-the-panel-computer.html#new-card).
+- **The arm's password** (user `er`): `FILL IN`  
+  For [Arm Replacement](https://orbital-reach.github.io/manual/maintain/replace-the-arm.html).
+  If lost: Elephant Robotics' instructions, in the arm's box.
+
+## Network
+
+- **The router's model:** `FILL IN`  
+  For buying the same one. If lost: the label underneath the router.
+- **The router's admin password:** `FILL IN`  
+  For its settings page, `http://192.168.0.1`. If lost: its reset button,
+  then [Router Replacement](https://orbital-reach.github.io/manual/maintain/replace-the-router.html)
+  with the settings below.
+- **The Wi-Fi's name:** `arm-wireless`  
+  The smart plugs and the lights board join it.
+- **The Wi-Fi's password:** `FILL IN`  
+  For the same, and for a new router. If lost: the station computer keeps it:
+  [Wi-Fi Password](https://orbital-reach.github.io/manual/fix/lost-passwords.html#wi-fi-password).
+
+## Smart Plugs
+
+Each plug's pairing code is 11 digits, printed on the plug and on its box,
+beside its QR code. It is needed to pair the plug again. **With neither the
+code here nor the one on the plug or its box, that plug can never be paired
+again**: buy a new one
+([Smart Plug Replacement](https://orbital-reach.github.io/manual/maintain/replace-a-smart-plug.html)).
+
+- **CAMERAS:** `FILL IN`
+- **REAL ARM:** `FILL IN`
+- **ROOM LIGHTS:** `FILL IN`
+
+## Lights Board
+
+- **Its web password:** `FILL IN`  
+  The station uses it by itself. If lost: the station computer keeps it, in
+  the same file as the Wi-Fi password.
+
+## Router Settings
+
+A new router, or the old one reset with its button, is set up with these:
+[Router Replacement](https://orbital-reach.github.io/manual/maintain/replace-the-router.html).
+
+| Setting | Value |
+|---|---|
+| Its own address (LAN IP) | `192.168.0.1`, mask `255.255.255.0` |
+| Internet (WAN) | none: leave its internet socket empty, and skip any internet set-up |
+| DHCP server | on; the address pool as it comes, if it leaves out `.220` and `.246` (TP-Link's is usually `.100` to `.199`) |
+| 2.4 GHz Wi-Fi | on, named `arm-wireless`, WPA2-PSK (AES), visible, with **the same password as before** (in Network, above): the smart plugs and the lights board remember the old one, and join nothing else |
+| 5 GHz Wi-Fi, guest network | off |
+| Address reservation | the lights board (named `led-strips` in the router's client list) at `192.168.0.180` |
+| Admin password | a new one, written in Network, above |
+
+Nothing else needs a reservation: the station computer, the camera computer
+and the arm set their own addresses, and the smart plugs are found by name.
+If the camera computer does not come back at `192.168.0.246`, reserve that
+address for its network card, `d8:3a:dd:40:01:08`.
+
+**Not on this page, and never needed by a teacher:** the boards' other
+keys and the station's SSH key. They are on the station computer, and in
+its kit.
+```
 
 ## Where each comes from today
 
