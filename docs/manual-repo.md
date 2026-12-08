@@ -325,6 +325,20 @@ card has moved to a new board once, on 2026-12-01, without the page.
   the page's table.
 - Follow the page once, start to finish, and fix what differs.
 
+### Follow a page once
+
+Asked which of the rest should go the same way, the user said of these
+three: "make a note of these and remove from manual" (manual commit
+`7f84e79`). The pages' screenshot and photo items stay in the manual.
+
+- **Adding Part Files**, Using a Web Browser (not yet followed by
+  anyone): follow the steps once, start to finish, and fix anything
+  that differs.
+- **Printing a Tag** (nobody had followed it on the real station):
+  follow it once, start to finish, and fix anything that differs.
+- **Software**: set up a spare computer from scratch with its Fresh
+  Computer Setup steps, and correct anything that differs.
+
 ### New, from the same day's answers: not tried
 
 - **Switch 1 after surge protector A has been off.** The user recommends,
