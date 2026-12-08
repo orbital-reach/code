@@ -28,15 +28,26 @@ PASSPHRASE = 'correct horse battery staple'
 
 STUB = textwrap.dedent("""\
     #!/usr/bin/env python3
-    \"\"\"sudo, systemctl and snap, as the restore script meets them.\"\"\"
-    import os, sys
+    \"\"\"sudo, systemctl, snap and id, as the restore script meets them.\"\"\"
+    import os, subprocess, sys
     name = os.path.basename(sys.argv[0])
     args = sys.argv[1:]
+    group = os.environ['STUB_LOG'] + '.dialout'
+    if name == 'id':
+        # The real id, but a user that usermod put in dialout is in it.
+        if args[:1] == ['-nG'] and os.path.exists(group):
+            out = subprocess.run(['/usr/bin/id'] + args, capture_output=True, text=True).stdout
+            print(out.strip() + ' dialout')
+            sys.exit(0)
+        os.execv('/usr/bin/id', ['id'] + args)
     with open(os.environ['STUB_LOG'], 'a') as f:
         f.write(' '.join([name] + args) + '\\n')
     if name == 'systemctl':
         sys.exit(0)
     if args[:1] in (['-v'], ['-n']) or args[:1] in (['systemctl'], ['dpkg']):
+        sys.exit(0)
+    if args[:2] == ['usermod', '-aG']:
+        open(group, 'w').close()
         sys.exit(0)
     if args[:1] == ['env']:
         sys.exit(0)
@@ -147,14 +158,14 @@ class Rig:
         stub = self.bin / 'stub.py'
         stub.write_text(STUB)
         stub.chmod(0o755)
-        for name in ('sudo', 'systemctl'):
+        for name in ('sudo', 'systemctl', 'id'):
             (self.bin / name).symlink_to(stub)
         self.log = tmp_path / 'stub.log'
         self.os_release = tmp_path / 'os-release'
         self.os_release.write_text('PRETTY_NAME="Ubuntu 24.04.3 LTS"\nVERSION_CODENAME=noble\n')
         self.marks = tmp_path / 'marks'
         self.marks.mkdir()
-        for name in ('bootstrap', 'voice'):
+        for name in ('bootstrap', 'voice', 'board'):
             script = tmp_path / ('%s.sh' % name)
             script.write_text('#!/bin/bash\ntouch "%s/%s"\n' % (self.marks, name))
             script.chmod(0o755)
@@ -179,7 +190,8 @@ class Rig:
                'ARM_RESTORE_CHIP_TOOL': str(self.tmp / 'chip-tool'),
                'ARM_RESTORE_MANUAL_URL': str(self.tmp / 'manual'),
                'ARM_RESTORE_BOOTSTRAP': str(self.tmp / 'bootstrap.sh'),
-               'ARM_RESTORE_VOICE': str(self.tmp / 'voice.sh')}
+               'ARM_RESTORE_VOICE': str(self.tmp / 'voice.sh'),
+               'ARM_RESTORE_BOARD_TOOLS': str(self.tmp / 'board.sh')}
         env.update(extra)
         return subprocess.run(['bash', str(self.downloads / folder / 'station_restore.sh')],
                               input=answer, capture_output=True, text=True, env=env,
@@ -213,7 +225,7 @@ def test_a_new_disk_is_restored_end_to_end(rig):
     assert 'sudo snap install chip-tool' in calls
     assert any(c.startswith('sudo env DEBIAN_FRONTEND=noninteractive apt-get')
                and c.endswith('-y full-upgrade') for c in calls)
-    assert {p.name for p in rig.marks.iterdir()} == {'bootstrap', 'voice', 'manual'}
+    assert {p.name for p in rig.marks.iterdir()} == {'bootstrap', 'voice', 'manual', 'board'}
     assert (rig.home / 'arm_manual' / '.git').is_dir()
     assert 'ROS in every terminal (scripts/station_restore.sh)' in \
         (rig.home / '.bashrc').read_text()

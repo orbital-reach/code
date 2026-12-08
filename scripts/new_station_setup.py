@@ -119,6 +119,17 @@ def kit_files(home):
     for name in KIT_FILES:
         if (home / name).is_file():
             found.append(name)
+    # The boards' git-ignored secrets.yaml (Wi-Fi and passwords): the code's
+    # bundle cannot carry them, and the lights node and the plug pairing read
+    # them (lights.toml's `secrets`, new_plug_setup.py).
+    try:
+        repo = REPO.resolve().relative_to(home.resolve())
+    except ValueError:
+        repo = None
+    if repo is not None:
+        for path in (home / repo / 'firmware').glob('*/secrets.yaml'):
+            if path.is_file() and not path.is_symlink():
+                found.append(str(path.relative_to(home)))
     return sorted(found)
 
 
