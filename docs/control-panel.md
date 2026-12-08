@@ -38,6 +38,9 @@
 > the user's picture of the panel's top and mapped to the station's. The
 > knobs' small words are unconfirmed, and which job BIG MOVE and SMALL
 > MOVE should do, light E's rule and the screen's names are left open.**
+> **Section 26 (2026-12-08): replacing the panel's computer,
+> `scripts/new_panel_pi_setup.py`. FORWARD-LOOKING: tested against a
+> pretend Pi only, never run on the panel's.**
 > **Section 13 (D-079, built 2026-11-22) is BUILT, tested offscreen, and
 > in `main`, so live at the station's next start: switch 6 is SCREEN MODE,
 > overtaking section 11's switch 6. Never run with the panel, and never
@@ -4325,3 +4328,70 @@ manual page's number or letter.
   takes the printed ends as the ends the station reads.
 - **LIGHTS twice.** Switch 4 is the room's lights; the LIGHTS slider is
   `pot_3`, the flashlight on the arm. The manual says so beside each.
+
+## 26. Replacing the panel's computer (2026-12-08, FORWARD-LOOKING)
+
+> Written on the dev laptop. `scripts/new_panel_pi_setup.py` was rehearsed
+> against a pretend Pi (`src/arm_station/test/test_new_panel_pi_setup.py`,
+> 16 tests; six breaks of the program on a scratch copy, each failing 2 to
+> 6 of them). **Never run on the panel's Pi.** The teachers' steps are the
+> manual's "Control Panel Computer Replacement".
+
+The user, 2026-12-07, asked for a way to replace each computer in the
+exhibit, "including what to plug in where".
+
+**An old card in a new Pi needs nothing.** On 2026-12-01 the panel's card
+moved from the Pi 1 B+ to a Pi 3 B+ and ran as it was: the same host key,
+hostname and fallback address (s14). Nothing reaches the Pi by its board's
+MAC: it is on the direct cable at `192.168.0.73`, taken from its card.
+The program's `--check` confirms such a card.
+
+**A new card** is written with Raspberry Pi Imager (the user `pi`, SSH on,
+a password; the manual's steps), and then the program, on the station
+computer, with the panel's cable in its built-in port:
+
+1. **This computer**: the station closed, `192.168.0.221` up on the panel's
+   port (else: `new_station_setup.py` first), and that port's MAC.
+2. **Find it**: at `192.168.0.73`, else a Raspberry Pi MAC among the
+   cable's IPv6 link-local neighbours (`ping -6 ff02::1%<port>`, then `ip -6
+   neigh`), as `demo-laptop.md` reached the old Pi before its fallback.
+3. **Log in** by password, always: the Pi refuses the station's key (s14),
+   and this program does not add it, the Pi being the teammate's. A
+   throwaway `known_hosts`, since a new card's host key is new.
+4. **Set it up**, each only when missing, s15's table exactly: the sender
+   (`~/arm_panel/panel_sender.py`), its service with `--wake-mac` set to
+   THIS station computer's port (not the repo's copy, which names the
+   OptiPlex's), enabled, and the halt hook, mode 755; config.txt's two I2C
+   lines (`/boot/firmware/config.txt` where that exists, else
+   `/boot/config.txt`); the fixed address, as `demo-laptop.md` s2's dhcpcd
+   fallback on a card that runs dhcpcd, else a NetworkManager profile
+   `panel-cable` with `192.168.0.73/24` (not brought up: the login may be on
+   the link-local address it would change). Each changed file is backed up
+   once, as `<name>.before-panel-setup`.
+5. **Restart it**, when anything changed or the sender is not running, and
+   wait for it at `192.168.0.73`.
+6. **Check it**: the service active, and the sender's `RAW` lines read on
+   port 9200 for 3 s (a `-` in `adc=` is a warning); then the Pi's host
+   keys written into the station's `known_hosts` for `.73`, because
+   `panel/starter.py`'s `StrictHostKeyChecking=accept-new` refuses a key
+   that changed.
+
+**The Python modules are the one thing it cannot add.** `panel_sender.py`
+imports `RPi.GPIO` and `smbus`, and the Pi has no internet on its cable. A
+card without them is named, with `sudo apt install -y python3-rpi.gpio
+python3-smbus` to run where the Pi has internet. The card there now has
+both, since the sender runs on it (s15).
+
+### Not known
+
+- Which Raspberry Pi OS a new card should carry. The card there now is
+  Raspberry Pi OS 11 (Bullseye) with the desktop (s9); whether Imager still
+  offers it, and whether a newer one ships `RPi.GPIO` and `smbus`, was not
+  looked into.
+- Whether a newer Raspberry Pi OS lets the first user, made by Imager, use
+  `sudo -n` (the card there now has `/etc/sudoers.d/010_pi-nopasswd`, s15).
+  Without it the program sends the password to `sudo -S`, tried only
+  against the pretend Pi.
+- How the panel's wires go onto a new Pi's header. They went from the Pi 1
+  B+ to the Pi 3 B+, which have the same 40-pin header, by 2026-12-01
+  (s14); who moved them, and how, is not recorded.
