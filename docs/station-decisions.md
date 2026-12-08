@@ -5499,8 +5499,8 @@ not the team's notes, for the path that starts from a new disk.
 - **Kept off the public manual.** It holds the plugs' fabric key
   (`remote-power.md` s15: "Whoever has them controls the plug") and the SSH
   key the arm, the camera computer and the panel's Pi trust. The team keeps
-  it on a private shared drive; the manual says where only as a box to
-  fill in, beside the passwords.
+  it on a private shared drive; the manual says to ask the team for it
+  and its passphrase.
 - **Restored in two stages,** as the camera computer is (D-086): the kit's
   restore script where there is internet (Ubuntu's updates, ROS 2,
   chip-tool, the voices, the offline manual), then `new_station_setup.py`

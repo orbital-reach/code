@@ -67,8 +67,9 @@ gpg runs in a home of its own (`GNUPGHOME` in the temporary folder),
 nothing is left in `~/.gnupg`, and no agent remembers it.
 
 **Kept off the public manual** (D-087). The team keeps it on a private
-shared drive; the manual's page has a box to fill in for where, beside the
-passwords. `--kit` refuses while the station is open, so no mission is
+shared drive; the manual's page says to ask the team for the kit and its
+passphrase, and lists the check that the first kit is made in this repo's
+`manual-repo.md` s5. `--kit` refuses while the station is open, so no mission is
 half saved (`missions/store.py` swaps a save in by two renames).
 
 ## 3. `station_restore.sh`, somewhere with internet
@@ -154,7 +155,9 @@ Six steps, each changing only what is missing:
   OptiPlex models that is usually *Wake on LAN* on and *Deep Sleep Control*
   off (ESTIMATED: not read on this one, and `control-panel.md` s14 says the
   OptiPlex waking to the Pi's packet "has not been tried"). The manual's
-  page lists them as a box to check.
+  page gives them, says they are unread there, and says to press the
+  computer's own button if switch 1 does not start it; the check is in
+  `manual-repo.md` s5.
 - **A plug that was never paired with this computer**: without the kit,
   `remote-power.md` s15's pairing recipe, by the team.
 - **The camera computer's and the arm's trust of a new key**: without the

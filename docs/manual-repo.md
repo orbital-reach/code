@@ -173,6 +173,9 @@ recorded as done.** The user has done most of the first list and will
 come back to it; nobody has followed either replacement page. Each item
 is as the manual had it, by page. The two replacement pages keep a
 warning that they are untried, and to ask the team if anything differs.
+The station and control panel computer pages, written the same day on
+branch `part-replacement`, were made to follow the same rule in the
+manual's `78c25ec`; their checks are under their own headings below.
 
 ### Watch it once, at the station
 
@@ -285,6 +288,41 @@ have only been run against a pretend one.
 - Whether Raspberry Pi Imager's and Ubuntu's first-start screens ask what
   New Card says they ask.
 - The times on the page are guesses (it now says "estimates").
+- Follow the page once, start to finish, and fix what differs.
+
+### Station Computer Replacement
+
+Nobody has replaced the station computer, and both programs on the page
+(`scripts/new_station_setup.py`, and the kit's `station_restore.sh`) have
+only been run against a pretend one (`station-computer-replacement.md`).
+
+- Run its Check-Only Run on the station computer there now. If it names
+  the router's port (that profile's autoconnect priority has never been
+  read), run it once without `--check`.
+- Make the first station kit, and keep it and its passphrase where the
+  team keeps passwords (the page says to ask the team for both).
+- The setup screen settings the page gives (Wake on LAN/WLAN: LAN Only;
+  Deep Sleep Control: Disabled) on the station computer there now, and
+  whether switch 1 wakes it from off.
+- Where its disk is and how it comes out (photo).
+- Whether Raspberry Pi Imager, writing Ubuntu's `.iso`, and Ubuntu's
+  installer ask what New Disk says.
+- The times on the page are guesses (it says "estimates").
+- Follow the page once, start to finish, and fix what differs.
+
+### Control Panel Computer Replacement
+
+Nobody has followed the page, and `scripts/new_panel_pi_setup.py` has
+only been run against a pretend Pi (`control-panel.md` s26). The old
+card has moved to a new board once, on 2026-12-01, without the page.
+
+- Run its Check-Only Run with the panel there now: it should end READY.
+- How the panel opens, and where its computer sits (photos); how the
+  panel's wires reach the Pi: one ribbon cable to the red breakout board,
+  or wire by wire (photo).
+- Which system Raspberry Pi Imager should write, whether it carries
+  `RPi.GPIO` and `smbus`, and whether Imager's settings screen matches
+  the page's table.
 - Follow the page once, start to finish, and fix what differs.
 
 ### New, from the same day's answers: not tried
