@@ -272,9 +272,11 @@ run against a pretend arm.
 Nobody has replaced the camera computer, and both programs on the page
 have only been run against a pretend one.
 
-- Run the Check-Only Run on the camera computer there now: every line
-  should say OK but one WARN, about the router. Then run it once without
-  `--check`, so the card keeps its network address itself.
+- Run the Check-Only Run on the camera computer there now: it should
+  end READY, with one WARN, about the router (the wording of the
+  manual's `24eb6ba`, on branch `part-replacement`, which changed this
+  line as the box came out). Then run it once without `--check`, so the
+  card keeps its network address itself.
 - Where the camera computer sits, whether it is in a case, and how the
   case opens (photos); which of its USB sockets the cameras' hub goes
   into (photo).
