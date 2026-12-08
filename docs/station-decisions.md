@@ -5441,3 +5441,39 @@ hardware on, or the loading screen to say something else while switch 2
 is off; `monitors.sh` not reaching both monitors (display 2 refused D6 01
 at the boot of 2026-12-02, 08:42); or GNOME blanking the screens under a
 standing loading screen.
+
+### D-086 · The camera computer holds 192.168.0.246 itself, not by the router's reservation
+*2026-12-07. On branch `part-replacement`; tested against a fake camera
+computer only, never yet run on a Pi. `camera-pi-runbook.md` s9.*
+
+The user asked for a way to replace each computer in the exhibit, "with
+like a script and stuff". The camera computer had its address only from
+the Archer's reservation for its board's network card (`d8:3a:dd:40:01:08`,
+`camera-pipeline.md` s9). The station, Power Switches, RESTART CAMERAS,
+`pi_wake.sh` and its own `fastdds.xml` all name `192.168.0.246`, so a new
+board, even with the old card in it, would have come up somewhere else
+and been found by none of them.
+
+- **A NetworkManager profile on the camera computer, `arm-lan`,** holds
+  `192.168.0.246/24` (manual, no gateway, no DNS, priority 100), as
+  `new_arm_setup.py` gives the arm `192.168.50.2` (`laptop-direct`).
+  `scripts/new_camera_pi_setup.py` makes it on whatever card is in the
+  board, and a card prepared by `scripts/camera_pi_prepare.sh` has it
+  from the start.
+- **The reservation stays** on the old card's MAC. It keeps the router
+  from handing `.246` to anything else, and moving it needs the router's
+  admin password, which a teacher should not need.
+
+**Rejected:**
+- *Moving the router's reservation to each new board*: a login to the
+  router's page at every replacement, and a password on the teacher's
+  side of the manual.
+- *A search for the camera computer by the station at every start*:
+  every place that names `.246` would change, for a board that changes
+  once in years.
+
+**What would overturn it:** the Archer's DHCP pool reaching `.246` with
+no reservation holding it (a new router at factory settings: TP-Link's
+pool is usually `.100` to `.199`, not read on this one); or a second
+camera computer that needs the same treatment and a numbering of its
+own.
