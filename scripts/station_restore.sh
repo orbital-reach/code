@@ -24,6 +24,8 @@
 #      pairing, the SSH keys, the screens' layout
 #   7. scripts/bootstrap.sh: ROS 2 and the build
 #   8. the voices, the manual's offline copy, and ROS in every terminal
+#   9. the board tools, for flashing a new lights or flashlight board at the
+#      exhibit (install_board_tools.sh), and the serial ports' dialout group
 #
 # Safe to run again: each step checks first, and files the kit would change
 # are kept beside it as <name>.before-restore. Once it says DONE it deletes
@@ -49,7 +51,8 @@ WS="$HOME/arm_ws"
 MANUAL="$HOME/arm_manual"
 BOOTSTRAP="${ARM_RESTORE_BOOTSTRAP:-$WS/scripts/bootstrap.sh}"
 VOICE="${ARM_RESTORE_VOICE:-$WS/scripts/install_voice.sh}"
-TOTAL=8
+BOARD_TOOLS="${ARM_RESTORE_BOARD_TOOLS:-$WS/scripts/install_board_tools.sh}"
+TOTAL=9
 FAILED=()
 CHANGED=()
 
@@ -252,6 +255,22 @@ else
     echo '[ -f ~/arm_ws/scripts/station_env.sh ] && . ~/arm_ws/scripts/station_env.sh'
   } >> "$HOME/.bashrc"
   changed 'Its terminals now start with ROS (~/.bashrc)'
+fi
+
+# --- 9. the board tools ------------------------------------------------------------
+
+step 9 'the board tools, for a new lights or flashlight board'
+if id -nG "$(id -un)" | tr ' ' '\n' | grep -qx dialout; then
+  ok 'Its user can use the USB serial ports (dialout).'
+elif sudo usermod -aG dialout "$(id -un)"; then
+  changed 'Its user can now use the USB serial ports (dialout), from its next login'
+else
+  fail 'Could not add its user to the dialout group.'
+fi
+if "$BOARD_TOOLS"; then
+  ok "The board tools are installed, with both boards' programs built once."
+else
+  fail 'Could not install the board tools (above): a new board could not be flashed at the exhibit.'
 fi
 
 summary

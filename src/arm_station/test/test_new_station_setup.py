@@ -491,6 +491,21 @@ def test_the_kit_carries_the_stations_own_files_and_nothing_else(nss, tmp_path):
     assert nss.kit_files(tmp_path) == KEPT
 
 
+def test_the_kit_carries_the_boards_secrets_which_git_does_not(nss, tmp_path, monkeypatch):
+    """firmware/*/secrets.yaml is git-ignored, so only the kit's files can carry it."""
+    station_home(tmp_path)
+    repo = tmp_path / 'arm_ws'
+    for board in ('led_strips', 'remote_power'):
+        (repo / 'firmware' / board).mkdir(parents=True)
+        (repo / 'firmware' / board / 'secrets.yaml').write_text('wifi_password: "x"\n')
+    (repo / 'firmware' / 'led_strips' / 'led-strips.yaml').write_text('esphome:\n')
+    monkeypatch.setattr(nss, 'REPO', repo)
+    assert nss.kit_files(tmp_path) == sorted(KEPT + [
+        'arm_ws/firmware/led_strips/secrets.yaml', 'arm_ws/firmware/remote_power/secrets.yaml'])
+    ignored = (WS_ROOT / '.gitignore').read_text()
+    assert 'firmware/**/secrets.yaml' in ignored
+
+
 class KitShell:
     """The real commands, but the station closed and its ports pretend."""
 
