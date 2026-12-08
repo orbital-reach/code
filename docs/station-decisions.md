@@ -5477,3 +5477,43 @@ no reservation holding it (a new router at factory settings: TP-Link's
 pool is usually `.100` to `.199`, not read on this one); or a second
 camera computer that needs the same treatment and a numbering of its
 own.
+
+### D-087 · The station computer is replaced from a locked kit that teachers download
+*2026-12-08. On branch `part-replacement`. A stub: the programs are being
+written; nothing has run on the station computer.*
+
+The user, offered a backup USB stick for the station computer's state,
+2026-12-08: "instead of backup usb stick, could we make a zip or something
+like an image or something that can be downlaoded by teachers so we dont
+have to be there to help them re set up?", and chose the teachers' manual,
+not the team's notes, for the path that starts from a new disk.
+
+- **One file, `station-kit-<date>.gpg`,** made on the working station
+  computer by `scripts/new_station_setup.py --kit`: a tar of the code (a
+  git bundle), `~/.config/arm_station`, `~/.local/share/arm_station`
+  (missions, tagged objects, music), chip-tool's pairing files and
+  certificates, `~/.ssh`'s keys and `known_hosts`, `~/.config/monitors.xml`,
+  and the restore script, locked with `gpg --symmetric` (AES-256) and a
+  passphrase.
+- **Kept off the public manual.** It holds the plugs' fabric key
+  (`remote-power.md` s15: "Whoever has them controls the plug") and the SSH
+  key the arm, the camera computer and the panel's Pi trust. The team keeps
+  it on a private shared drive; the manual says where only as a box to
+  fill in, beside the passwords.
+- **Restored in two stages,** as the camera computer is (D-086): the kit's
+  restore script where there is internet (Ubuntu's updates, ROS 2,
+  chip-tool, the voices, the offline manual), then `new_station_setup.py`
+  at the exhibit (the network ports, the panel Pi's Wake-on-LAN address,
+  and checks). An old disk in a new computer needs only the second.
+
+**Rejected:**
+- *A USB stick with the same contents* (the first offer): the user's point
+  was that teachers fetch it themselves, without the team there.
+- *A whole-disk image*: tens of GB, out of date at the first mission a
+  teacher edits, and made only by taking the station down to a live USB.
+- *The kit unlocked, or anywhere public*: whoever has it can switch the
+  plugs and log in to the arm.
+
+**What would overturn it:** nowhere to keep the file that teachers can
+reach and the public cannot; or the station's own files (music, pictures)
+growing past what is reasonable to download.
