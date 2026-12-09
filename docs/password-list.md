@@ -236,6 +236,10 @@ ask; do not choose.
 | Smart plug, REAL ARM: its pairing code | the same | | the same |
 | Smart plug, ROOM LIGHTS: its pairing code | the same | | the same |
 | The lights board's web password | the station reads it by itself | | on the station computer, in the same `secrets.yaml` |
+| GitHub: the organization's own account, its username, password and 16 recovery codes | signing in as the organization when no owner can (the manual's GitHub Access, The Organization's Own Account) | | its password: GitHub's **Forgot password?**, to the email below |
+| GitHub: whose phone gets that account's two-factor codes, in Duo Mobile (a name, not a number) | signing in as it | | none: ask whoever has them |
+| Email: the Gmail account that account was made with, its address and password | that account's password resets | | Google's **Forgot password?**, to its recovery phone |
+| Email: whose phone is its recovery phone (a name, not a number) | the same | | none |
 
 **Not in the list, and never needed by a teacher:** the boards' other
 ESPHome keys (`ota_password`, `fallback_ap_password`) and the station's SSH
@@ -271,8 +275,11 @@ The same rows as the two tables above, written for a teacher: each
 says what it is for, and links the manual's page for when it is lost.
 Paste it whole; the values go only into the copy on GitHub. Its
 rendering was checked with Python-Markdown (2026-12-08): 14 `FILL IN`
-values as code, the router table's 7 rows, 13 links. GitHub's own
-rendering, and its `[!CAUTION]` box, not yet seen.
+values as code, the router table's 7 rows, 13 links. And again on
+2026-12-09, with GitHub and Email added: 21, 7 and 17. GitHub's own
+rendering, and its `[!CAUTION]` box, not yet seen. **GitHub and Email**
+went to the user in chat the same day with `\` line ends in place of
+the two spaces, which GitHub reads alike.
 
 ```markdown
 # Exhibit Passwords
@@ -369,6 +376,36 @@ again**: buy a new one
   The station uses it by itself. If lost: the station computer keeps it, in
   the same file as the Wi-Fi password.
 
+## GitHub and Email
+
+The organization's own GitHub account, an owner of `orbital-reach`, and
+the email account it was made with. Day to day, everyone signs in with
+their own account; this one is for when no owner can:
+[The Organization's Own Account](https://orbital-reach.github.io/manual/maintain/github-access.html#organization-account).
+
+- **GitHub username:** `FILL IN`
+- **GitHub password:** `FILL IN`  
+  If lost: **Forgot password?** at <https://github.com/login> sends a link
+  to the email address below.
+- **GitHub's two-factor codes go to:** `FILL IN`  
+  The name of the person whose phone has them, in Duo Mobile. To sign in
+  as the organization, ask them for the code it shows, or use a recovery
+  code below. Before they leave the exhibit, move the codes to someone
+  who stays:
+  [Moving Its Codes to Your Phone](https://orbital-reach.github.io/manual/maintain/github-access.html#organization-codes).
+- **GitHub's recovery codes:** `FILL IN`  
+  Each one signs in once, without that phone: at sign-in, **More
+  options**, then **2FA recovery code**. Delete each one from here once it
+  is used.
+- **Email address:** `FILL IN`
+- **Email password:** `FILL IN`  
+  If lost: **Forgot password?** on Google's sign-in page, which asks for
+  the recovery phone below.
+- **The email's recovery phone belongs to:** `FILL IN`  
+  The name of the person, not the number. Before they leave the exhibit,
+  change it to someone who stays:
+  [Its Gmail Account](https://orbital-reach.github.io/manual/maintain/github-access.html#organization-gmail).
+
 ## Router Settings
 
 A new router, or the old one reset with its button, is set up with these:
@@ -406,3 +443,9 @@ its kit.
   recorded.
 - The secrets files: `firmware/*/secrets.yaml`, git-ignored, mode 600, on the
   station computer and in its kit (D-087).
+- The organization's own GitHub account and its Gmail: the user, 2026-12-09,
+  "password for orbital reach github, which i created from orbital reach
+  gmail account", and its codes in Duo Mobile ("tell teachers how to use
+  duo mobile to get the two factor authentication on their phones"). That
+  it is an owner of `orbital-reach` is assumed from that, not checked. The
+  manual's steps for it are GitHub Access, from manual `71b5062`.

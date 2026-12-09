@@ -397,6 +397,36 @@ names from GitHub's help pages read that day. Nobody has followed them on
   **Draft a new release**.
 - Take a person off a repository, and an owner off the organization.
 
+### Two-factor, the organization's own account, Internet Connection (2026-12-09)
+
+Written from GitHub's, Duo's and Google's help pages, read that day
+(manual `71b5062`). Nobody has followed them.
+
+- GitHub Access, Two-Factor Codes on a Phone: turn two-factor on with Duo
+  Mobile, sign in with a code and with a recovery code, and move the codes
+  to another phone (**Edit** beside **Authenticator app**). Duo's page
+  names **Add** and **Use QR code**, and says to tap "the indicator" beside
+  an account for its code, where the manual says to tap the account's
+  row. Whether the old phone's codes stop working after a move, GitHub's
+  page does not say.
+- That the organization's own account is an owner of `orbital-reach`: the
+  manual and the password list say so, from the user's "orbital reach
+  github, which i created from orbital reach gmail account"; not checked.
+- Its Gmail: Google's **Security & sign-in**, **Recovery phone**, **Edit**;
+  and **Set up authenticator** at
+  `https://myaccount.google.com/two-step-verification/authenticator`, which
+  Google's help described for Android only, and without saying whether it
+  shows a QR code.
+- Internet Connection: joining a phone's hotspot from the Wi-Fi menu at the
+  top right while the station is open, and whether the station's windows
+  leave that corner in sight; then `git pull` and `install-offline.sh
+  --build` over it. `install-offline.sh` ran on the station on 2026-12-08
+  on its Wi-Fi (this file's banner), and nothing came in to pull. That the
+  station keeps running on its cables while joined follows from its wired
+  connection being never-default (`control-panel.md` s11, the `nmcli`
+  lines), not from a test; the 14 drops are `control-panel.md` s21, "On
+  the way (2026-12-04)".
+
 ### Follow a page once
 
 Asked which of the rest should go the same way, the user said of these
