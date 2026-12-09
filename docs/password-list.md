@@ -1,6 +1,9 @@
 # The exhibit's password list: a private repository on GitHub
 
-> **STATUS: A TEMPLATE (2026-12-08).** Nothing below has been filled in.
+> **STATUS: A TEMPLATE (2026-12-08).** No value is written in this file,
+> ever. The private list's README was filled in by 2026-12-09 (the user:
+> "the passwords readme is filled in"); each check below says whether it
+> was run.
 > The private repository exists (the user made it that day); what is still
 > to find out at the exhibit is "Checks at the exhibit", below, which a
 > session walks the user through. The user, 2026-12-08, on what
@@ -198,9 +201,11 @@ ask; do not choose.
     **Upload files**). The boxes, if kept, carry the same code.
   - A plug with neither label nor box: write "none" in the list.
 
-- [ ] **9. The station kit.** One was made on 2026-12-08 at 17:22, before
-  checks 0-8 (`optiplex-visit-2026-12.md` step 6 has its record); its
-  passphrase into the list and the kit into Releases are still to do.
+- [x] **9. The station kit.** One was made on 2026-12-08 at 17:22, before
+  checks 0-8 (`optiplex-visit-2026-12.md` step 6 has its record).
+  **Done 2026-12-09**: its passphrase in the list and the kit in the
+  private repository's Releases (the user; step 6 there has what was
+  checked). If check 2 sets a new PIN, the kit is made again after it.
   Making one: the manual's Station
   Kit (the station closed, a USB stick, `~/arm_ws/scripts/new_station_setup.py
   --kit`; at the passphrase prompt, **Enter** makes one and shows it once).

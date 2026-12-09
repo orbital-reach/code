@@ -1,11 +1,11 @@
 # The next visit to the station computer (December 2026)
 
 > **STATUS: FORWARD-LOOKING (2026-12-08).** A plan; steps 2, 3 and 4 done
-> the same day (their notes say how), the rest not yet.
-> Each step points at the section that holds its detail, and those are as
-> trusted as their own banners say: `github-move.md` s2 was rehearsed only
-> against local repos, and `new_station_setup.py --kit` has never run on the
-> station.
+> the same day, 1 and 6 by 2026-12-09 (their notes say how), the rest not
+> yet. Each step points at the section that holds its detail, and those are
+> as trusted as their own banners say: `github-move.md` s2 was rehearsed
+> only against local repos, and `new_station_setup.py --kit` first ran on
+> the station on 2026-12-08 (step 6).
 
 The user, 2026-12-08: "it seems like right now i have to find passwords, do
 kit, and switch repo. can you write steps up for me". The prompt for a
@@ -36,7 +36,7 @@ points the computer at the new repository.
 
 ## Steps
 
-- [ ] **1. Before going, on the dev laptop: push.** Both repos had commits
+- [x] **1. Before going, on the dev laptop: push.** Both repos had commits
   the other computers need on 2026-12-08: this page, the password checks,
   the manual's changes.
 
@@ -47,6 +47,9 @@ points the computer at the new repository.
 
   `git status -sb` in each then says nothing about "ahead". The manual's
   push rebuilds its website.
+  **Done by 2026-12-09**: `git ls-remote origin main` on the dev laptop
+  gave each repository's local `main` (arm_ws `806a5e0`, manual
+  `efd8330`), and `git status -sb` said nothing about "ahead" in either.
 
 - [x] **2. At the OptiPlex: switch its code to the new repository.**
   `github-move.md` s2, "At the OptiPlex", with
@@ -117,7 +120,7 @@ points the computer at the new repository.
   plugs' pairing codes off their labels. Check 8's arm plug needs the
   station open (TURN ARM OFF parks the arm first); the rest do not care.
 
-- [ ] **6. The station kit.** `password-list.md` check 9, last: the station
+- [x] **6. The station kit.** `password-list.md` check 9, last: the station
   closed, the USB stick, `~/arm_ws/scripts/new_station_setup.py --kit`.
   Then, on any computer with internet, the kit goes into the passwords
   repository's Releases (the manual's Station Kit, step 6) and its
@@ -128,10 +131,14 @@ points the computer at the new repository.
   bytes. Its record
   (`~/.local/share/arm_station/new_station_setup/2026-12-08_172148.log`)
   ends `[ OK ]`: code `499e424`, 306 files, the plugs' pairing and the SSH
-  key in it, and it made its own passphrase. **Still to do:** the
-  passphrase into the list, and the kit into the passwords repository's
-  Releases. If step 5 changes anything the kit holds (a new PIN in check
-  2), make the kit again after it.
+  key in it, and it made its own passphrase.
+  **Done 2026-12-09**, the user: "the passwords readme is filled in and
+  the kit is uploaded". `git ls-remote` on the passwords repository lists
+  the tag `station-kit-2026-12-08-1722`; the release's file and its size
+  were not read from the dev laptop (it has no GitHub CLI). If step 5
+  changes anything the kit holds (a new PIN in check 2), make the kit
+  again after it, and replace this release (the manual's Station Kit,
+  step 6).
 
 - [ ] **7. Afterwards, at the dev laptop: what changed goes back in.** Tell
   a session which steps were done; it ticks them here and in
