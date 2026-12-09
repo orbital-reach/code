@@ -146,6 +146,7 @@ What in each repo names the other, and has to change with it:
 | `docs/maintain/replace-the-panel-computer.md` | `~/arm_ws/scripts/new_panel_pi_setup.py` and its `--check`; its messages are quoted in its tables |
 | `docs/maintain/replace-a-smart-plug.md` | `~/arm_ws/scripts/new_plug_setup.py` and its `--check`; its messages are quoted in its table |
 | `docs/maintain/replace-a-board.md` | `~/arm_ws/scripts/new_board_setup.py` and its `--check`, and `scripts/install_board_tools.sh`; the wiring pages it links |
+| `docs/maintain/internet-connection.md` | `git pull --ff-only` in `~/arm_ws`, and `~/arm_ws/scripts/install_sync.py`, whose `built in` and `the build FAILED` it quotes |
 | `docs/maintain/replace-the-router.md` | the four set-up programs' `--check`s; the password list's Router Settings, whose template is `docs/password-list.md` here |
 | `docs/fix/lost-passwords.md` and every page that says "the exhibit's password list" | `docs/password-list.md`: the list's rows, and how each is got back; the Wi-Fi command reads `firmware/led_strips/secrets.yaml` |
 | `docs/software/index.md` | `~/arm_ws` and its packages |
@@ -409,9 +410,8 @@ Written from GitHub's, Duo's and Google's help pages, read that day
   an account for its code, where the manual says to tap the account's
   row. Whether the old phone's codes stop working after a move, GitHub's
   page does not say.
-- That the organization's own account is an owner of `orbital-reach`: the
-  manual and the password list say so, from the user's "orbital reach
-  github, which i created from orbital reach gmail account"; not checked.
+- That the organization's own account is an owner of `orbital-reach`:
+  the user, the same day, "yes, it is owner".
 - Its Gmail: Google's **Security & sign-in**, **Recovery phone**, **Edit**;
   and **Set up authenticator** at
   `https://myaccount.google.com/two-step-verification/authenticator`, which
@@ -426,6 +426,24 @@ Written from GitHub's, Duo's and Google's help pages, read that day
   connection being never-default (`control-panel.md` s11, the `nmcli`
   lines), not from a test; the 14 drops are `control-panel.md` s21, "On
   the way (2026-12-04)".
+- Internet Connection, Updating the Station's Code (manual `38f2a7b`, the
+  user: "include how to update code from phone hotspot"): `git pull
+  --ff-only` in `~/arm_ws`, then `scripts/install_sync.py` by hand after
+  sourcing ROS, then the station; and Going Back, `git reset --hard` to
+  the commit its `Before:` line printed. Rehearsed on a scratch clone of
+  this repo on the dev laptop the same day: the `Before:` and `Now:`
+  lines, `Already up to date.`, `HEAD is now at`, `fatal: Not possible to
+  fast-forward, aborting.` after a local commit, and `error: Your local
+  changes to the following files would be overwritten by merge:` after a
+  local edit, as the page's table has them. Never run on the station
+  computer, and `install_sync.py` not run from a teacher's terminal
+  there. It updates the station computer only: how a teacher updates the
+  camera computer's or the control panel computer's code, with no
+  internet on either, is not written.
+- GitHub Access, Signing In and Opening the Organization: GitHub's
+  **Sign in** is from its help pages; the emailed code for an account
+  without two-factor is from GitHub's "verify a new device via email",
+  not seen.
 
 ### Follow a page once
 

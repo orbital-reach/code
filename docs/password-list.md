@@ -446,6 +446,6 @@ its kit.
 - The organization's own GitHub account and its Gmail: the user, 2026-12-09,
   "password for orbital reach github, which i created from orbital reach
   gmail account", and its codes in Duo Mobile ("tell teachers how to use
-  duo mobile to get the two factor authentication on their phones"). That
-  it is an owner of `orbital-reach` is assumed from that, not checked. The
-  manual's steps for it are GitHub Access, from manual `71b5062`.
+  duo mobile to get the two factor authentication on their phones"). It is
+  an owner of `orbital-reach` (the user, the same day: "yes, it is owner").
+  The manual's steps for it are GitHub Access, from manual `71b5062`.
