@@ -236,7 +236,7 @@ ask; do not choose.
 | Smart plug, REAL ARM: its pairing code | the same | | the same |
 | Smart plug, ROOM LIGHTS: its pairing code | the same | | the same |
 | The lights board's web password | the station reads it by itself | | on the station computer, in the same `secrets.yaml` |
-| GitHub: the organization's own account, its username, password and 16 recovery codes | signing in as the organization when no owner can (the manual's GitHub Access, The Organization's Own Account) | | its password: GitHub's **Forgot password?**, to the email below |
+| GitHub: the organization's own account, its username, password and 16 recovery codes | whoever looks after the exhibit signs in with it (the manual's GitHub Access, The Organization's Own Account) | | its password: GitHub's **Forgot password?**, to the email below |
 | GitHub: whose phone gets that account's two-factor codes, in Duo Mobile (a name, not a number) | signing in as it | | none: ask whoever has them |
 | Email: the Gmail account that account was made with, its address and password | that account's password resets | | Google's **Forgot password?**, to its recovery phone |
 | Email: whose phone is its recovery phone (a name, not a number) | the same | | none |
@@ -378,9 +378,9 @@ again**: buy a new one
 
 ## GitHub and Email
 
-The organization's own GitHub account, an owner of `orbital-reach`, and
-the email account it was made with. Day to day, everyone signs in with
-their own account; this one is for when no owner can:
+The exhibit's own GitHub account, an owner of `orbital-reach`, and the
+email account it was made with. Whoever looks after the exhibit signs in
+with it, and needs no GitHub account of their own:
 [The Organization's Own Account](https://orbital-reach.github.io/manual/maintain/github-access.html#organization-account).
 
 - **GitHub username:** `FILL IN`

@@ -486,5 +486,11 @@ three: "make a note of these and remove from manual" (manual commit
 - Classes can go on without the gripper (Floppy Arm: TOOL Nothing).
 - Part files: teachers without a GitHub account keep them.
 - No suggested mission order: Mission Guides groups them by kind.
+- The organization's own account (2026-12-09, manual `babbbda`): "it is
+  technically an owner and a new account does not need to be created for
+  it", so whoever looks after the exhibit uses it, and personal accounts
+  are for more people. And the user's address, the one Getting Help
+  gives, "so they can email me if they want access to orbital reach
+  email": the one place GitHub Access sends a reader to a person.
 - BIG MOVE and SMALL MOVE: to be decided later; the manual's check stays.
 - The code repository's address is on the Software page.
