@@ -276,7 +276,8 @@ says what it is for, and links the manual's page for when it is lost.
 Paste it whole; the values go only into the copy on GitHub. Its
 rendering was checked with Python-Markdown (2026-12-08): 14 `FILL IN`
 values as code, the router table's 7 rows, 13 links. And again on
-2026-12-09, with GitHub and Email added: 21, 7 and 17. GitHub's own
+2026-12-09, with GitHub and Email added: 21, 7 and 17, then 18 links
+with its Installing Duo Mobile link. GitHub's own
 rendering, and its `[!CAUTION]` box, not yet seen. **GitHub and Email**
 went to the user in chat the same day with `\` line ends in place of
 the two spaces, which GitHub reads alike.
@@ -391,7 +392,9 @@ with it, and needs no GitHub account of their own:
   The name of the person whose phone has them, in Duo Mobile. To sign in
   as the organization, ask them for the code it shows, or use a recovery
   code below. Before they leave the exhibit, move the codes to someone
-  who stays:
+  who stays, who installs Duo Mobile first:
+  [Installing Duo Mobile](https://orbital-reach.github.io/manual/maintain/github-access.html#install-duo),
+  then
   [Moving Its Codes to Your Phone](https://orbital-reach.github.io/manual/maintain/github-access.html#organization-codes).
 - **GitHub's recovery codes:** `FILL IN`  
   Each one signs in once, without that phone: at sign-in, **More
