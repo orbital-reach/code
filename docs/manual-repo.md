@@ -445,6 +445,44 @@ Written from GitHub's, Duo's and Google's help pages, read that day
   without two-factor is from GitHub's "verify a new device via email",
   not seen.
 
+### Student Handouts (2026-12-09)
+
+Three short pages for elementary students (manual `48af1ff`): Startup
+Checklist, Screens and Missions, Flying the Arm. The user, the same day:
+"we should make short and simple ones. maybe also a simple startup
+sequence that tells them what switches to flip to turn things on and
+when", and the hands-in-the-box rule dropped, "they wont have access
+anyway". Written from the station's code: `panel/startup.py`,
+`panel.yaml` (`flipped: [switch_6]`, so switch 6 on flies the arm and
+light J goes out), `student_logs.yaml`'s titles, and `BANNER_TEXT` in
+`ui/screen_pointer.py`. Nobody has followed them with students, or on
+the panel. The section's front page says they are untried.
+
+- **Startup Checklist, once from everything off**: switches 1 to 6, then
+  GO HOME, and each step's "wait until" seen: STANDBY, then PLEASE WAIT
+  (`control-panel.md` s20: "Never seen on the monitors"), CAMERA FEED
+  OFF going from the cameras window, the enclosure's lights coming on,
+  REAL ARM ON, the SCREEN MODE banner going.
+- **The lights beside switches 2-6 in daily use.** Each step says its
+  light "stays on". They light only once the panel's Pi runs its sender
+  with `--outputs` (`control-panel.md` s22), and `station-roadmap.md`
+  still has "Each switch and light tried on the panel" open. Dark lights
+  leave the screen signs in each step true and the light lines not.
+- **Which way is on for switches 2-6.** Only switch 1 has OFF and ON
+  printed on the panel. If students cannot tell, a photo of one switch
+  each way.
+- **"This can take a few minutes"** for switch 5 is the arm's own start,
+  about two minutes from the station's opening (Daily Startup), not timed
+  from switch 5.
+- **Read each page with a student**, and change any word they trip on.
+- **Flying the Arm**: every row tried on the panel. BIG MOVE and SMALL
+  MOVE are still to be decided (below, the user's answers); the page
+  gives them as the Control Panel page does.
+- **Printing**: 2, 2 and 3 letter pages from headless Chrome on the WSL
+  dev machine (`BensAcer`), 2026-12-09, with the print layout
+  `extra.css` gives pages titled `{ .handout }`. Not printed from the
+  station's Firefox.
+
 ### Follow a page once
 
 Asked which of the rest should go the same way, the user said of these
