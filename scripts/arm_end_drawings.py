@@ -308,11 +308,47 @@ def each_part(parts, out):
              elev=28, azim=-50, square=True)
 
 
+# The plate on the arm's end, assembled, from above and from its two long
+# sides: what a photo of the real one would show, for putting a plate back
+# the same way round (the manual's Arm End Plate). (file, elev, azim, the
+# column the camera's labels go in)
+VIEWS = [('arm-end-above.png', 90, AZIM, 'right'),
+         ('arm-end-side-1.png', 0, AZIM, 'right'),
+         ('arm-end-side-2.png', 0, AZIM + 180, 'left')]
+
+
+def views(parts, out):
+    """Draw the assembled plate from above and from each long side."""
+    keys = [('arm', 'arm_end_v1')] + PLATE
+    for file_name, elev, azim, camera_side in VIEWS:
+        light_side = 'left' if camera_side == 'right' else 'right'
+        if elev == 90:
+            # The arm's end and the cable guard are under the plate, out of sight.
+            spots = [('flashlight_v1', light_side, 'middle'),
+                     ('camera-mount-bottom_v1', light_side, 'edge'),
+                     ('camera-mount_v4', light_side, 'bottom'),
+                     ('lego-pin_v1', camera_side, 'middle'),
+                     ('camera', camera_side, 'middle')]
+        else:
+            # The arm's end is between the flashlight and the cable guard,
+            # so no line reaches it without crossing one: the manual's
+            # caption names it.
+            spots = [('flashlight_v1', light_side, 'bottom'),
+                     ('camera-mount_v4', light_side, 'edge'),
+                     ('lego-pin_v1', camera_side, 'middle'),
+                     ('camera', camera_side, 'middle'),
+                     ('cable-reinforce-top_v1', camera_side, 'edge')]
+        labels = [(NAMES[p][0], vertices(parts, key_of(p)), c, a) for p, c, a in spots]
+        draw(moved_pieces(parts, keys), out / file_name, labels=labels,
+             elev=elev, azim=azim, size=(11, 7), zoom=1.4)
+
+
 def main():
     """Draw every picture, or the one asked for."""
     p = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     p.add_argument('out', type=pathlib.Path)
-    p.add_argument('--only', choices=('assembled', 'exploded', 'lidar', 'magnet', 'parts'))
+    p.add_argument('--only', choices=('assembled', 'exploded', 'lidar', 'magnet', 'parts',
+                                      'views'))
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     parts = load()
@@ -326,6 +362,7 @@ def main():
                                      ['magnet-mnt_v1', 'magnet_v2'], 'arm-end-magnet.png',
                                      1.1),
         'parts': lambda: each_part(parts, args.out),
+        'views': lambda: views(parts, args.out),
     }
     for name, job in jobs.items():
         if args.only in (None, name):
