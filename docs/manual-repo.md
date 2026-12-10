@@ -128,13 +128,32 @@ shows each build.
   into `nav` in `zensical.toml`, or it is not in the menu.
 - **Commit each repo's changes in that repo.** A change that touches both
   is two commits, one in each, and neither can see the other.
+- **No photos: drawings and words instead** (the user, 2026-12-09: "i was
+  unable to get good pictures of things for the manuals. so where
+  necessary, can we give helpful descriptions/representative diagrams
+  instead?"). Every `!!! photo` box went in manual `afa24d6`. A drawing
+  says it is one, and shows nothing the notes do not hold: which of the
+  camera Pi's USB sockets the hub is in is known only as a path
+  (`1-1.1`), and which OptiPlex 5060 case the station has is not
+  recorded, so neither is drawn (the camera page says to mark the
+  socket; the station's sockets are drawn by shape). Nothing here
+  renders an SVG (`rsvg-convert` and `cairosvg` are not installed);
+  Playwright's Chromium, in `~/.cache/ms-playwright/`, does:
+  `chrome-headless-shell --no-sandbox --window-size=W,H
+  --screenshot=OUT.png file://IN.svg`.
+- **The archive keeps dated copies of the manual's drawings**
+  (`~/arm_archive`, `github.com/orbital-reach/archive`, since archive
+  `12e0194`): `diagrams/README.md` lists each, and where it is kept up to
+  date, and `network/README.md` the addresses, with no password. A
+  drawing changed in the manual is copied there again, under its new
+  date. The manual's Project Records page points to it.
 
 What in each repo names the other, and has to change with it:
 
 | In this repo | Names in the manual |
 |---|---|
 | `src/arm_station/arm_station/resources/student_logs.yaml` (`manual:`) and `src/arm_station/test/test_student_logs.py` (`MANUAL_PAGES`) | page titles from the manual's `zensical.toml` `nav`. Rename a page there, rename it in both files here |
-| `scripts/arm_end_drawings.py` | writes its drawings into `~/arm_manual/docs/hardware/images/arm-end` (`docs/arm-end.md`) |
+| `scripts/arm_end_drawings.py` | writes its drawings into `~/arm_manual/docs/hardware/images/arm-end` (`docs/arm-end.md`); `--only views`, the plate from above and from each long side, for the manual's Arm End Plate (2026-12-09) |
 | `src/arm_station/arm_station/manual.py` (OPTIONS, "Open the teachers' manual...") | opens `~/arm_manual/site/index.html`, the copy `install-offline.sh` builds, else the website's address |
 | `src/arm_station/arm_station/objects_seed/tag_479` to `tag_496` | one seed object per part on the Parts page, named as its page is (not linked: below) |
 
