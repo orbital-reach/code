@@ -1307,6 +1307,23 @@ A-E. The decision and what was rejected: D-072.
 nothing to do with software. s10's rule stands: switch 1 off, wait for
 the panel to go dark, then the master switch.
 
+**Overtaken 2026-12-10 (the user): there is no master switch.** "any
+master swtich that exists is likely the on off on the surge protector ...
+cause there is no independent switch on the 12v power supply or pi
+supply". The Pi's 5 V supply and the lights' 12 V supply both plug into
+surge protector A, which feeds the OptiPlex through B as well, so the
+rule is now: switch 1 off, wait for the panel to go dark, then surge
+protector A. Switch 1 is the key ("ignition key is switch 1"): toward a
+green dot is ON, toward a red dot OFF, in a teammate's notes the user
+passed on. The manual says all this since manual `c41dd1b`, with a
+Troubleshooting page of its own, Control Panel Problems; and
+`new_panel_pi_setup.py`'s two messages that named the master switch now
+name surge protector A. `panel_sender.py`'s docstring still says "the
+master switch on, switch 1 off": left as it is, because the set-up
+program compares that file's md5 with the Pi's copy (`set_up`, read, not
+run), and after a comment alone its `--check` would say the sender `is
+different from the code`.
+
 | Switch | The user's words | What the station does | Where |
 |---|---|---|---|
 | 1 POWER | Wired to the panel Pi's wake pin: on wakes the Pi, which wakes the OptiPlex; off shuts the OptiPlex down, confirms, then the Pi | The Pi sends Wake-on-LAN; off, the GUI runs SHUT DOWN (with the real arm standing, a box first: below), the OptiPlex powers off once the station has closed, and the Pi halts once the OptiPlex has gone. **Since 2026-12-02 (s16, D-085)** the screens are this switch's: on, the screens and then the loading screen once the OptiPlex is up; off, the screens off before the power-off | GPIO 3, not the chips: `wake=` on the RAW line. `panel_sender.py`, `panel_keeper` |
@@ -3018,7 +3035,7 @@ or calls it off. The master switch is the exception, below.
 | Switch 3 or 4 flicked | Every camera view (since `c9b829c`) or the room's lights flashed as fast as the switch was flicked | Each move counts once it has stayed put `SWITCH_SETTLE_S` (0.5 s), from the panel or the screen's page: at most two changes a second, one flash, under the three a second that can trigger seizures |
 | Switch 5 flicked | While arm_power is busy, the last position is acted on once it settles. Not busy, each move is acted on: a flick on with the arm off turned it on | The same settle: a flick turns nothing on. Off has never cut the arm's power, before or now |
 | Switch 6 flicked | The arm frozen and let go; nothing moves | The same |
-| The master switch | Cuts the Pi's power: the one switch that can harm its card | The same. Open: guard or hide it, or a read-only card on the Pi (not decided) |
+| The master switch | Cuts the Pi's power: the one switch that can harm its card | The same. Open: guard or hide it, or a read-only card on the Pi (not decided). **There is none (the user, 2026-12-10, s14)**: surge protector A, or the Pi's supply unplugged, is this row now |
 
 **Still left alone: the maintenance route** (s3, the user 2026-10-15). The
 OptiPlex started by its own button with switch 1 off all along: the Pi

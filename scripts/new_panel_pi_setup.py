@@ -238,10 +238,11 @@ class Setup:
             ui.fail("More than one Raspberry Pi answers on the panel's cable (%s): only the "
                     "panel's computer should be on it." % ', '.join(found))
             return None
-        ui.fail("The control panel's computer was not found. Check: the panel is switched "
-                "on (its master switch); its cable goes into this computer's own network "
-                'port; it has had two minutes to start; and a new card has SSH turned on '
-                "(Raspberry Pi Imager's settings, as the manual says).")
+        ui.fail("The control panel's computer was not found. Check: switch 1 is on, and "
+                "the panel's two supplies are plugged into surge protector A; its cable goes "
+                "into this computer's own network port; it has had two minutes to start; and "
+                "a new card has SSH turned on (Raspberry Pi Imager's settings, as the manual "
+                'says).')
         return None
 
     # 3 -------------------------------------------------------------------------
@@ -464,8 +465,9 @@ class Setup:
             ui.wait('waiting for it to come back', self.clock.monotonic() - start)
             self.clock.sleep(3)
         ui.end_wait()
-        ui.fail('It did not come back at %s. Switch the panel off and on (its master switch), '
-                'wait two minutes, and run this again.' % PANEL_HOST)
+        ui.fail("It did not come back at %s. Unplug both of the panel's supplies from surge "
+                'protector A, plug them back in, wait two minutes, and run this again.'
+                % PANEL_HOST)
         return None
 
     # 6 -------------------------------------------------------------------------
