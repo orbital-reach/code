@@ -214,14 +214,25 @@ which the user exported from SolidWorks on 2026-12-11.
 
 The builders' KiCad schematic of the panel (revision 4, 2026-12-10, in
 the archive's `diagrams/control-panel/`) made revision 2 of the manual's
-schematic (manual `73debd7`, archive `857c125`): the fuse's rating,
-GPIO 18's pull-up to every 74HC595's ~OE, the 68 kOhm ISET resistors,
-and the encoder's CLK and DT. KiCad is not installed in WSL; the
+schematic (manual `73debd7` and `48852c8`, archive `857c125` and
+`abe4b3c`): the fuse's rating, GPIO 18's pull-up to every 74HC595's ~OE,
+the 68 kOhm ISET resistors, the encoder's CLK and DT, and the ADC's ADDR
+on GND. Every other sheet of rev 4 agrees with the manual's schematic,
+except where the manual's is measured: IR1.D, which rev 4 draws as a
+used input and the 2026-12-01 press test found nothing on, and which
+output lights which light. KiCad is not installed in WSL; the
 Windows KiCad 10.0.7 on this laptop exported it, its `kicad-cli.exe`
 run through a wrapper that turns each path argument into a Windows one
 with `wslpath -w`, and `scripts/panel_schematic.py --symbols-from`,
 which takes the symbols from the drawn schematic, because KiCad 10's
 own libraries are not laid out the way `kicadlib.py` reads them.
+
+The panel's build files (`Orbital_Reach_Build_Files.zip`, received
+2026-12-11) are in the archive's
+`fabrication/2026-12-11-control-panel-build-files/` (`376cb4a`); the
+clear cover's, printed top's and computer shelf's files, and buy links
+from its parts list, are on the manual's Control Panel Part Replacement
+page (`e88a562`).
 
 ## 5. Checks taken out of the manual (2026-12-08)
 
