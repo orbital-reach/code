@@ -181,21 +181,30 @@ objects and from the simulation's things: do not link them. Since
 its name and words with its own picture and tag, and no file shared: a
 part renamed here is renamed there by hand, if at all.
 
-**The STEP and SolidWorks files are still owed (2026-12-01).** Only
-the STLs are in the manual. The team's OneDrive download came as three
-zips (still in the user's Windows `Downloads`): the STLs, 169 MB, and
-`OneDrive_2026-12-01.zip` (142 bytes) and `OneDrive_2026-12-01 (1).zip`
-(138 bytes), each holding one EMPTY folder, `.SLDPRT files/` and
-`.STEP files/`. The user checked: the folders are empty on OneDrive
-too, and has asked the group member who made them. When they come,
-`scripts/parts.py sort --dry-run <unzipped folder>` in the manual, then
-without `--dry-run`, files each one beside the part's STL of the same
-name (`add-a-part.md` there, "STEP and SolidWorks files for parts
-already here"); then tick its "Still to come" box.
+**The STEP and SolidWorks files came on 2026-12-11**, in the team's
+*Draft Submission Documentation*, for the team's own seven parts (the
+double wall peg, electromagnet end effector, female wall mount, fishing
+line clip, half digger, payload clip and wall platform): STEP, SLDPRT,
+SLDDRW, and the drawing as a JPG, which the manual wraps in a PDF
+(manual `e2a51fc`, by `scripts/parts.py sort`). The other parts are
+other people's models and have only their STLs. Its STLs were the
+manual's, byte for byte.
 
-Both were written from the team's 3D Model Catalog (2026-11-16), kept
-here at `additional cad/3D_Model_Catalog.docx`: each part's size,
-material, source and pictures, and the Moon floor's laying steps.
+The part pages were first written from the team's 3D Model Catalog of
+2026-11-16 (`additional cad/3D_Model_Catalog.docx` here). Its 2026-12-07
+edition, a PDF, is in the archive's `guides/`, beside the team's other
+teacher guides of the same delivery; the manual's Payload Setup, Backdrop
+Posters and Control Panel Part Replacement pages come from them (manual
+`d3aead6`, archive `552bc26`). Three things found on the way, measured
+from the files:
+
+- The Moon floor's four centre tiles each lack a rectangle about
+  77 x 93 mm, so the hole is about 6 x 7.25 in, as the 2026-12-07
+  catalog says, not the 2.5 in round hole the first pages gave.
+- Bennu's and OSIRIS-REx's STLs are in inches; their pages now say so.
+- The package's arm-end STLs ("Camera Mount Print") are in inches too;
+  the copies in a team member's ME 4783 folder, in the archive's
+  `cad/2026-12-11-me4783`, are in millimetres.
 
 ## 5. Checks taken out of the manual (2026-12-08)
 
