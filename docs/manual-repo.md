@@ -206,6 +206,23 @@ from the files:
   the copies in a team member's ME 4783 folder, in the archive's
   `cad/2026-12-11-me4783`, are in millimetres.
 
+The arm end plate's eight printed parts have an STL and a SolidWorks
+part each on the manual's Arm End Plate page (manual `95e96f7`): six
+STLs from the ME 4783 folder, matching their SolidWorks parts in size
+and surface area, and the flashlight strap's and the magnet post's,
+which the user exported from SolidWorks on 2026-12-11.
+
+The builders' KiCad schematic of the panel (revision 4, 2026-12-10, in
+the archive's `diagrams/control-panel/`) made revision 2 of the manual's
+schematic (manual `73debd7`, archive `857c125`): the fuse's rating,
+GPIO 18's pull-up to every 74HC595's ~OE, the 68 kOhm ISET resistors,
+and the encoder's CLK and DT. KiCad is not installed in WSL; the
+Windows KiCad 10.0.7 on this laptop exported it, its `kicad-cli.exe`
+run through a wrapper that turns each path argument into a Windows one
+with `wslpath -w`, and `scripts/panel_schematic.py --symbols-from`,
+which takes the symbols from the drawn schematic, because KiCad 10's
+own libraries are not laid out the way `kicadlib.py` reads them.
+
 ## 5. Checks taken out of the manual (2026-12-08)
 
 The user, on the manual's to-check items: "im ignore the at the station:
