@@ -256,6 +256,22 @@ teachers pick the one that looks like their button. The log's level
 shifter is an SN74AHCT125N, where both builders' drawings say 74HCT125;
 the wiring page now says both.
 
+Both OneDrive folders, *Draft Submission Documentation* and *Final
+Teacher Documentation*, were downloaded again on the evening of
+2026-12-11, to see whether anything had changed. Nothing already filed
+had: every guide, STL, STEP and SolidWorks file was the manual's or the
+archive's byte for byte (by SHA-1), the build files zip was the
+archive's, its `2026-12-11-bom (3).xlsx` was the archive's purchase log
+cell for cell, and the seven parts' drawing pictures matched the
+manual's PDFs to within JPEG re-encoding (no 8 x 8 pixel block more
+than 4 grey levels apart). The two enclosure guides had moved from the
+second folder to the first, unchanged. New, and filed in the archive
+(`7017ee4`): the control panel's box in SolidWorks (22 parts and an
+assembly), five sheets of drawings of the box, and the SolidWorks
+drawings of the enclosure's frame and lid, with pictures of them. The
+manual's Control Panel Part Replacement page points to the box's
+drawings and model (`71d175f`).
+
 ## 5. Checks taken out of the manual (2026-12-08)
 
 The user, on the manual's to-check items: "im ignore the at the station:
