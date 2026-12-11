@@ -220,7 +220,11 @@ the 68 kOhm ISET resistors, the encoder's CLK and DT, and the ADC's ADDR
 on GND. Every other sheet of rev 4 agrees with the manual's schematic,
 except where the manual's is measured: IR1.D, which rev 4 draws as a
 used input and the 2026-12-01 press test found nothing on, and which
-output lights which light. KiCad is not installed in WSL; the
+output lights which light. Rev 4's 12 V connector, a barrel jack, is
+the supply's end of the panel's 12 V cable, whose other end is the
+screw terminal the manual draws (the user, 2026-12-11; manual
+`ef662dd`, archive `f470722`, and `control-panel.md` s11).
+KiCad is not installed in WSL; the
 Windows KiCad 10.0.7 on this laptop exported it, its `kicad-cli.exe`
 run through a wrapper that turns each path argument into a Windows one
 with `wslpath -w`, and `scripts/panel_schematic.py --symbols-from`,

@@ -1324,6 +1324,15 @@ program compares that file's md5 with the Pi's copy (`set_up`, read, not
 run), and after a comment alone its `--check` would say the sender `is
 different from the code`.
 
+**The 12 V cable (the user, 2026-12-11):** "12v is screw terminal to
+board, then barrel jack connectors to 12v power supply". The builders'
+KiCad schematic (rev 4) draws only the barrel jack, J2, "12V supply";
+the manual's draws the screw terminal, J1, and since manual `ef662dd`
+says the cable meets the supply at a barrel-jack connector. Control
+Panel Problems' Panel Lights Dark checks both: the barrel jack pushed
+together, and the teammate's "green connector" inside the panel, read
+there as that screw terminal.
+
 | Switch | The user's words | What the station does | Where |
 |---|---|---|---|
 | 1 POWER | Wired to the panel Pi's wake pin: on wakes the Pi, which wakes the OptiPlex; off shuts the OptiPlex down, confirms, then the Pi | The Pi sends Wake-on-LAN; off, the GUI runs SHUT DOWN (with the real arm standing, a box first: below), the OptiPlex powers off once the station has closed, and the Pi halts once the OptiPlex has gone. **Since 2026-12-02 (s16, D-085)** the screens are this switch's: on, the screens and then the loading screen once the OptiPlex is up; off, the screens off before the power-off | GPIO 3, not the chips: `wake=` on the RAW line. `panel_sender.py`, `panel_keeper` |
