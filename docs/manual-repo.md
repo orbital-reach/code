@@ -243,6 +243,19 @@ clear cover's, printed top's and computer shelf's files, and buy links
 from its parts list, are on the manual's Control Panel Part Replacement
 page (`e88a562`).
 
+The project's purchase log (`bom.xlsx`, the user's, received
+2026-12-11) is in the archive's `fabrication/2026-12-11-bom.xlsx`
+(`b3be517`), its Purchaser column, one order-invoice link and the
+file's author taken out. The user: "my purchasing log is correct as far
+as i know", so the manual's buy links for the panel follow it where the
+build files' parts list differs (manual `40b5af9`): the key switch, the
+toggles and their covers, the lit buttons and the indicator lights. The
+log names the buttons only "Panel Button 1" to "4", and Amazon refused
+every fetch of the listings (503), so the manual links all four and has
+teachers pick the one that looks like their button. The log's level
+shifter is an SN74AHCT125N, where both builders' drawings say 74HCT125;
+the wiring page now says both.
+
 ## 5. Checks taken out of the manual (2026-12-08)
 
 The user, on the manual's to-check items: "im ignore the at the station:
