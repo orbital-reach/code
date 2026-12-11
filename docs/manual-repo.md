@@ -214,13 +214,18 @@ which the user exported from SolidWorks on 2026-12-11.
 
 The builders' KiCad schematic of the panel (revision 4, 2026-12-10, in
 the archive's `diagrams/control-panel/`) made revision 2 of the manual's
-schematic (manual `73debd7` and `48852c8`, archive `857c125` and
-`abe4b3c`): the fuse's rating, GPIO 18's pull-up to every 74HC595's ~OE,
-the 68 kOhm ISET resistors, the encoder's CLK and DT, and the ADC's ADDR
-on GND. Every other sheet of rev 4 agrees with the manual's schematic,
-except where the manual's is measured: IR1.D, which rev 4 draws as a
-used input and the 2026-12-01 press test found nothing on, and which
-output lights which light. Rev 4's 12 V connector, a barrel jack, is
+schematic (manual `73debd7`, `48852c8` and `676180d`, archive `857c125`,
+`abe4b3c` and `e1fc78c`): the fuse's rating, GPIO 18's pull-up to every
+74HC595's ~OE, the 68 kOhm ISET resistors, the encoder's CLK and DT, the
+ADC's ADDR on GND, and the 74HCT125's unused fourth gate with its ~OE on
+GND (the hand drawing had +5 V). Every other sheet of rev 4 agrees with
+the manual's schematic, except which control or light is on which chip
+pin, which the builders do not know (the user, 2026-12-11: "the only
+thing they dont know is what lights/buttons go on what registers"):
+there the manual's is measured, so IR1.D, which rev 4 draws as a used
+input and the 2026-12-01 press test found nothing on, stays free, and
+the lights follow the 2026-12-04 map (`control-panel.md` s22), not rev
+4's seven lights and a spare socket per chip. Rev 4's 12 V connector, a barrel jack, is
 the supply's end of the panel's 12 V cable, whose other end is the
 screw terminal the manual draws (the user, 2026-12-11; manual
 `ef662dd`, archive `f470722`, and `control-panel.md` s11).
