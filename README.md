@@ -1,6 +1,6 @@
-# mr_roboto-capstone-fall26
+# orbital_reach-capstone-fall26
 
-Repo for the Nickijack Elementary space-themed trailer refurbishment capstone
+Code repo for the Nickijack Elementary space-themed trailer refurbishment capstone
 project.
 
 This workspace holds the **robot arm** part of that project: a ROS 2 Jazzy
