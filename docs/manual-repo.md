@@ -141,12 +141,24 @@ shows each build.
   Playwright's Chromium, in `~/.cache/ms-playwright/`, does:
   `chrome-headless-shell --no-sandbox --window-size=W,H
   --screenshot=OUT.png file://IN.svg`.
-- **The archive keeps dated copies of the manual's drawings**
+- **The archive keeps one dated copy of each of the manual's drawings**
   (`~/arm_archive`, `github.com/orbital-reach/archive`, since archive
-  `12e0194`): `diagrams/README.md` lists each, and where it is kept up to
-  date, and `network/README.md` the addresses, with no password. A
-  drawing changed in the manual is copied there again, under its new
-  date. The manual's Project Records page points to it.
+  `12e0194`). Since archive `d0fd768` (2026-12-11) it has one folder for
+  each part of the exhibit (`enclosure/`, `arm/`, `control-panel/`,
+  `control-station/`, `computers/`, `network/`,
+  `payloads-and-backdrops/`, and `project/` for the whole project), and
+  each folder's README lists its drawings and where each is kept up to
+  date; `network/README.md` holds the addresses, with no password. The
+  user, 2026-12-11: "diagrams should not be duplicated ever in the
+  archive repo". So a drawing changed in the manual replaces its copy
+  there, under its new date, and no second copy of a drawing goes in,
+  in any form: another format, a preview picture, a compilation. An
+  editable source (KiCad, a SolidWorks drawing, PowerPoint) sits beside
+  its one picture. `to-remove/` holds the enclosure wiring PDF of
+  2026-12-11 (archive `c7d2a25`), a compilation of drawings already
+  there; the user: "make a note to remove the pdf later. put in a to
+  remove folder but dont delete yet". The manual's Project Records page
+  points to the archive.
 
 What in each repo names the other, and has to change with it:
 
@@ -192,8 +204,9 @@ manual's, byte for byte.
 
 The part pages were first written from the team's 3D Model Catalog of
 2026-11-16 (`additional cad/3D_Model_Catalog.docx` here). Its 2026-12-07
-edition, a PDF, is in the archive's `guides/`, beside the team's other
-teacher guides of the same delivery; the manual's Payload Setup, Backdrop
+edition, a PDF, is in the archive's `payloads-and-backdrops/`; the
+team's other teacher guides of the same delivery are each in the
+archive's folder of what they are about; the manual's Payload Setup, Backdrop
 Posters and Control Panel Part Replacement pages come from them (manual
 `d3aead6`, archive `552bc26`). Three things found on the way, measured
 from the files:
@@ -204,7 +217,8 @@ from the files:
 - Bennu's and OSIRIS-REx's STLs are in inches; their pages now say so.
 - The package's arm-end STLs ("Camera Mount Print") are in inches too;
   the copies in a team member's ME 4783 folder, in the archive's
-  `cad/2026-12-11-me4783`, are in millimetres.
+  `arm/end-plate/cad`, are in millimetres, and the archive keeps only
+  the inch STLs that have no millimetre copy, in its `stl-in-inches`.
 
 The arm end plate's eight printed parts have an STL and a SolidWorks
 part each on the manual's Arm End Plate page (manual `95e96f7`): six
@@ -213,7 +227,7 @@ and surface area, and the flashlight strap's and the magnet post's,
 which the user exported from SolidWorks on 2026-12-11.
 
 The builders' KiCad schematic of the panel (revision 4, 2026-12-10, in
-the archive's `diagrams/control-panel/`) made revision 2 of the manual's
+the archive's `control-panel/schematic/`) made revision 2 of the manual's
 schematic (manual `73debd7`, `48852c8` and `676180d`, archive `857c125`,
 `abe4b3c` and `e1fc78c`): the fuse's rating, GPIO 18's pull-up to every
 74HC595's ~OE, the 68 kOhm ISET resistors, the encoder's CLK and DT, the
@@ -238,13 +252,13 @@ own libraries are not laid out the way `kicadlib.py` reads them.
 
 The panel's build files (`Orbital_Reach_Build_Files.zip`, received
 2026-12-11) are in the archive's
-`fabrication/2026-12-11-control-panel-build-files/` (`376cb4a`); the
+`control-panel/box/2026-12-11-build-files/` (`376cb4a`); the
 clear cover's, printed top's and computer shelf's files, and buy links
 from its parts list, are on the manual's Control Panel Part Replacement
 page (`e88a562`).
 
 The project's purchase log (`bom.xlsx`, the user's, received
-2026-12-11) is in the archive's `fabrication/2026-12-11-bom.xlsx`
+2026-12-11) is in the archive's `project/2026-12-11-purchase-log.xlsx`
 (`b3be517`), its Purchaser column, one order-invoice link and the
 file's author taken out. The user: "my purchasing log is correct as far
 as i know", so the manual's buy links for the panel follow it where the
