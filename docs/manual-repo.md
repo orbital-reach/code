@@ -311,8 +311,11 @@ $4,600.35 is not what its rows add to ($4,590.41, the archive's
 $4,536.72 and the three). The archive's log counts each row's cost
 times its quantity, except four rows (the aluminium frame, the
 plexiglass, the joystick grippers and the extra keys), which add their
-cost once. Whether the three
-purchases go into the archive's log is the user's to say.
+cost once. The user said to add the three purchases: they are at the
+end of the archive's log (`9a5b4e1`), with no dates, the Amazon numbers
+from the team's links, and quantity 1 for the STM32 board, as that copy
+and the report's Appendix D give it (an earlier print, `III.a.v.pdf`,
+gives 5).
 
 ## 5. Checks taken out of the manual (2026-12-08)
 
