@@ -286,6 +286,34 @@ drawings of the enclosure's frame and lid, with pictures of them. The
 manual's Control Panel Part Replacement page points to the box's
 drawings and model (`71d175f`).
 
+Both folders were downloaded once more on 2026-12-13, beside the team's
+final report (`Orbital Reach Final Report.pdf`), and compared the same
+way with the archive, the manual and the 2026-12-11 download: of 177
+files, 136 were already filed (one of them the enclosure wiring PDF in
+the archive's `to-remove/`, now in the team's own folder too) and 13 were
+2026-12-11 files left out then, unchanged. Filed in the archive (`0df86bf`): the report, as
+received; the SolidWorks drawings of the enclosure's frame, lid, floor,
+inside wall and seven outer walls, as PDFs numbered 1 to 11 (the team's
+replacement for the frame's and lid's pictures, which went) and as
+`.SLDDRW` files, with a newer `Lid.SLDDRW`; the enclosure's parts list;
+the brainstorm's edition of the evening of 2026-12-11 (`II.e.docx`); a team member's
+lesson plan ideas; and the panel's parts list in a later edition, with
+part numbers, the box's materials and its made parts.
+
+**Not filed: the team's edition of the purchase log** (`2026-12-11-bom
+(3).xlsx`, saved at 22:14 on 2026-12-11; the report's Appendix D shows it,
+and `III.a.v.pdf` prints part of it). It drops the two date columns and
+adds three purchases with no dates: an H-bridge motor driver ($6.49), an
+STM32 board ($37.21) and an enclosure fan ($9.99). Its running total is
+not the archive's: it counts one of the two cameras on row 5 and the
+other on row 14, and each new row adds $21.21 whatever its cost, so its
+$4,600.35 is not what its rows add to ($4,590.41, the archive's
+$4,536.72 and the three). The archive's log counts each row's cost
+times its quantity, except four rows (the aluminium frame, the
+plexiglass, the joystick grippers and the extra keys), which add their
+cost once. Whether the three
+purchases go into the archive's log is the user's to say.
+
 ## 5. Checks taken out of the manual (2026-12-08)
 
 The user, on the manual's to-check items: "im ignore the at the station:
