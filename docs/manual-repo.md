@@ -151,8 +151,12 @@ shows each build.
   the builders' two drawings and `unbuilt-circuit-board/`). Beside them:
   `computers-and-network/` (whose README holds the addresses, with no
   password), `reports-and-logs/` (final report, purchase log, AI usage
-  record), `future-ideas/`, `unsorted-cad/` (the ME 4783 parts whose use
-  is unrecorded) and `to-remove/`. The user, 2026-12-13: "enclosure prob
+  record), `future-ideas/`, `miscellaneous-cad/` (since archive
+  `bf08b4f`; the ME 4783 parts the user did not place: "dont label
+  them as unknown but rather miscelaneous", 2026-12-13, when they
+  placed four others: the ceiling camera mount in `enclosure/`, the
+  arm-end electronics box, gripper test boxes and flashlight light cap
+  in `enclosure/arm/`) and `to-remove/`. The user, 2026-12-13: "enclosure prob
   needs to include like payloards and backdrops and arm etc because they
   are part of it", and "not a fan of the fact that files are named with
   dates in them". So **no file or folder name carries a date**; a date
