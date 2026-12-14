@@ -141,24 +141,36 @@ shows each build.
   Playwright's Chromium, in `~/.cache/ms-playwright/`, does:
   `chrome-headless-shell --no-sandbox --window-size=W,H
   --screenshot=OUT.png file://IN.svg`.
-- **The archive keeps one dated copy of each of the manual's drawings**
+- **The archive keeps one copy of each of the manual's drawings**
   (`~/arm_archive`, `github.com/orbital-reach/archive`, since archive
-  `12e0194`). Since archive `d0fd768` (2026-12-11) it has one folder for
-  each part of the exhibit (`enclosure/`, `arm/`, `control-panel/`,
-  `control-station/`, `computers/`, `network/`,
-  `payloads-and-backdrops/`, and `project/` for the whole project), and
-  each folder's README lists its drawings and where each is kept up to
-  date; `network/README.md` holds the addresses, with no password. The
-  user, 2026-12-11: "diagrams should not be duplicated ever in the
-  archive repo". So a drawing changed in the manual replaces its copy
-  there, under its new date, and no second copy of a drawing goes in,
-  in any form: another format, a preview picture, a compilation. An
-  editable source (KiCad, a SolidWorks drawing, PowerPoint) sits beside
-  its one picture. `to-remove/` holds the enclosure wiring PDF of
-  2026-12-11 (archive `c7d2a25`), a compilation of drawings already
-  there; the user: "make a note to remove the pdf later. put in a to
-  remove folder but dont delete yet". The manual's Project Records page
-  points to the archive.
+  `12e0194`). Since archive `710a558` (2026-12-13) it has a folder for
+  each half of the exhibit, holding everything that is part of it:
+  `enclosure/` (`structure/`, `power-and-lights/`, `arm/`,
+  `payloads-and-backdrops/`) and `control-station/` (the desk, and
+  `control-panel/`, whose `electronics/` holds its wiring, its schematic,
+  the builders' two drawings and `unbuilt-circuit-board/`). Beside them:
+  `computers-and-network/` (whose README holds the addresses, with no
+  password), `reports-and-logs/` (final report, purchase log, AI usage
+  record), `future-ideas/`, `unsorted-cad/` (the ME 4783 parts whose use
+  is unrecorded) and `to-remove/`. The user, 2026-12-13: "enclosure prob
+  needs to include like payloards and backdrops and arm etc because they
+  are part of it", and "not a fan of the fact that files are named with
+  dates in them". So **no file or folder name carries a date**; a date
+  that says something goes in the README line, and files the team named
+  (CAD, the panel's build files) keep their names. Each README that
+  lists a folder says where each drawing is kept up to date. Paths named
+  in the entries below from before `710a558` are the old layout's
+  (`d0fd768`, 2026-12-11: one folder per part, `project/` for the rest,
+  names dated). The user, 2026-12-11: "diagrams should not be duplicated
+  ever in the archive repo". So a drawing changed in the manual replaces
+  its copy there, under the same name, and no second copy of a drawing
+  goes in, in any form: another format, a preview picture, a
+  compilation. An editable source (KiCad, a SolidWorks drawing,
+  PowerPoint) sits beside its one picture. `to-remove/` holds the
+  enclosure wiring PDF of 2026-12-11 (archive `c7d2a25`), a compilation
+  of drawings already there; the user: "make a note to remove the pdf
+  later. put in a to remove folder but dont delete yet". The manual's
+  Project Records page points to the archive.
 
 What in each repo names the other, and has to change with it:
 
